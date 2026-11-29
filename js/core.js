@@ -136,7 +136,7 @@ export const onSave = fn => saveHooks.push(fn);
 // alarm set, from now on. Worked out on every save, so they
 // always match the plan; the Shortcut asks for them and gets each one only once.
 const ALARM_KIND = { lectures: 'New lectures', revision: 'Revision', anki: 'Anki', qbank: 'Q-bank', pyq: 'PYQs', notes: 'Notes', other: 'Study' };
-function alarmsOut() {
+export function alarmsOut(st = S) {
   const out = [], now = Date.now(), t = today();
   const push = (d, from, before, label, tag) => {
     const [hh, mm] = String(from).split(':').map(Number);
@@ -146,13 +146,13 @@ function alarmsOut() {
   };
   // Everything planned ahead (up to 60 days) is listed, so alarms reach the Shortcut on time even
   // if the app isn't opened for days; the Shortcut only creates the ones due in the next 36 hours.
-  const days = new Set([...Object.keys(S.duty || {}), ...Object.keys(S.blocks || {})].filter(d => d >= addDays(t, -1) && d <= addDays(t, 60)));
+  const days = new Set([...Object.keys(st.duty || {}), ...Object.keys(st.blocks || {})].filter(d => d >= addDays(t, -1) && d <= addDays(t, 60)));
   for (const d of days) {
-    for (const x of shiftsOf(S.duty?.[d])) if (x.alarm != null) push(d, x.from, x.alarm, `Duty ${x.from}–${x.to}${x.alarm ? ` (in ${x.alarm} min)` : ''}`, 'duty');
-    for (const b of S.blocks?.[d] || []) if (b.alarm != null) push(d, b.from, b.alarm, `Study: ${ALARM_KIND[b.kind] || 'Study'} at ${b.from}${b.alarm ? ` (in ${b.alarm} min)` : ''}`, `b${b.id}`);
+    for (const x of shiftsOf(st.duty?.[d])) if (x.alarm != null) push(d, x.from, x.alarm, `Duty ${x.from}–${x.to}${x.alarm ? ` (in ${x.alarm} min)` : ''}`, 'duty');
+    for (const b of st.blocks?.[d] || []) if (b.alarm != null) push(d, b.from, b.alarm, `Study: ${ALARM_KIND[b.kind] || 'Study'} at ${b.from}${b.alarm ? ` (in ${b.alarm} min)` : ''}`, `b${b.id}`);
   }
   // A test alarm from Settings, a few minutes ahead.
-  if (S.testAlarm && Date.parse(S.testAlarm.at) > now) out.push({ id: `${iso(new Date(S.testAlarm.at))}|test|${S.testAlarm.at}`, at: S.testAlarm.at, local: (() => { const a = new Date(S.testAlarm.at); return `${iso(a)} ${pad(a.getHours())}:${pad(a.getMinutes())}`; })(), label: 'PG 2027 test alarm' });
+  if (st.testAlarm && Date.parse(st.testAlarm.at) > now) out.push({ id: `${iso(new Date(st.testAlarm.at))}|test|${st.testAlarm.at}`, at: st.testAlarm.at, local: (() => { const a = new Date(st.testAlarm.at); return `${iso(a)} ${pad(a.getHours())}:${pad(a.getMinutes())}`; })(), label: 'PG 2027 test alarm' });
   return out.sort((a, b) => a.at.localeCompare(b.at));
 }
 export function save() {

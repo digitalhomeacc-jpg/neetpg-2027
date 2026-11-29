@@ -2,7 +2,7 @@
 // Sign in with email + password; each account sees only its own row (row-level security).
 // The whole study state is one JSON document per account. When two devices both changed
 // it, the two are merged so nothing logged on either is lost.
-import { S, save, onSave, replaceState, mergeState } from './core.js';
+import { S, save, onSave, replaceState, mergeState, alarmsOut } from './core.js';
 import { SYNC } from './config.js';
 import { startHistory } from './history.js';
 
@@ -118,6 +118,11 @@ export function merge(mine, theirs, theirsNewer, base = null) {
   out.history = byId(older.history, newer.history).sort((x, y) => y.at.localeCompare(x.at)).slice(0, 5000);
   for (const k of ['plan', 'notes', 'health', 'days', 'goals', 'badges', 'reflect', 'runtimes', 'duty', 'revTime', 'pytLinks', 'mastery', 'blocks']) out[k] = base ? dict3(mine[k], theirs[k], base[k]) : { ...(older[k] || {}), ...(newer[k] || {}) };
   out.settings = base ? dict3(mine.settings, theirs.settings, base.settings) : { ...older.settings, ...newer.settings };
+  // The test alarm: the one set most recently wins, whichever device set it.
+  const ta = [mine.testAlarm, theirs.testAlarm].filter(x => x?.at).sort((x, y) => y.at.localeCompare(x.at))[0];
+  if (ta) out.testAlarm = ta; else delete out.testAlarm;
+  // The alarm list is derived: rebuild it from the merged plan, never copy either side's.
+  try { out.alarmsOut = alarmsOut(out); } catch { /* keep going */ }
   return out;
 }
 
