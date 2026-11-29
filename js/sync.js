@@ -222,7 +222,7 @@ document.addEventListener('pg27:pack', () => syncNow());
 
 // Apple Health sent in the background: the Shortcut writes sleep times to your own health row
 // (with a private key); the app applies them here, once per new delivery.
-const HEALTH_AT = 'pg27.healthAt', PARSER = 'p2';
+const HEALTH_AT = 'pg27.healthAt', PARSER = 'p3';
 const missingHealth = e => /pg27_health/i.test(e.message) && /exist|schema|relation|could not find/i.test(e.message);
 async function syncHealth(tk) {
   try {

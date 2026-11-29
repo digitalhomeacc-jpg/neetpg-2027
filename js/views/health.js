@@ -83,8 +83,12 @@ export function sleepByDay(ss, se, at) {
   iv.sort((x, y) => x[0] - y[0]);
   const merged = [];
   for (const x of iv) { const l = merged[merged.length - 1]; if (l && x[0] <= l[1]) l[1] = Math.max(l[1], x[1]); else merged.push([...x]); }
-  const runDay = iso(new Date(at)), days = {};
-  for (const d of [addDays(runDay, -1), runDay]) {
+  // Every day the samples reach into, except the first (the Shortcut's window starts partway
+  // through it). With "last 2 days" that's yesterday and today; a longer window fills history.
+  const runDay = iso(new Date(at)), days = {}, first = merged.length ? iso(new Date(merged[0][0])) : runDay;
+  const list = [];
+  for (let d = [addDays(first, 1), addDays(runDay, -1)].sort()[0]; d <= runDay; d = addDays(d, 1)) list.push(d);
+  for (const d of list) {
     const d0 = dayStart(d), d1 = dayStart(addDays(d, 1));
     const segs = merged.map(([a, b]) => [Math.max(a, d0), Math.min(b, d1)]).filter(([a, b]) => b > a).map(([a, b]) => [Math.round((a - d0) / 60000), Math.round((b - d0) / 60000)]);
     days[d] = { mins: segs.reduce((t, [a, b]) => t + b - a, 0), segs, upTo: d === runDay ? Math.round((at - d0) / 60000) : 1440 };
@@ -105,6 +109,8 @@ export function applyHealth(q, at = Date.now()) {
         const o = d === runDay ? rec : { ...(S.health[d] || {}), src: 'health' };
         // Today with no sleep yet (the Shortcut ran before you slept) isn't "0h": leave it open.
         if (d === runDay && !x.mins) { delete o.sleep; delete o.slp; delete o.err; delete o.raw; continue; }
+        // Older days with nothing recorded (no Watch that night): leave what's there.
+        if (d < addDays(runDay, -1) && !x.mins) continue;
         o.sleep = Math.round(x.mins / 6) / 10; o.slp = x.segs; o.upTo = x.upTo; delete o.err; delete o.raw;
         if (d !== runDay) S.health[d] = o;
       }
@@ -228,7 +234,7 @@ export function healthSettings() {
       <p class="hint">Shared your Shortcut with someone? It carried your key. <button class="linkish" data-act="hk-newkey">Make a new key</button>, then paste it into the <code>k</code> field of both Get Contents of URL actions. Friends use the key from their own app.</p>
       <p class="hint">The URLs now include the apikey, so the Shortcut doesn't need an apikey header. If you already added one, it can stay; just paste the new URLs in both Get Contents of URL actions.</p>
       <details class="setup" open><summary>Build the Shortcut (10 minutes, once)</summary><ol class="small">
-        <li><b>Find Health Samples</b>: Type <i>Sleep</i>, Start Date <i>is in the last</i> <b>2 days</b>. With an Apple Watch, add two filters <i>Value · is not</i> and type <code>In Bed</code> and <code>Awake</code>. Without a Watch, no filters.</li>
+        <li><b>Find Health Samples</b>: Type <i>Sleep</i>, Start Date <i>is in the last</i> <b>14 days</b> (each run then also fills any day a run missed; to load your whole prep once, set it to the days since you started, run it, then back to 14). With an Apple Watch, add two filters <i>Value · is not</i> and type <code>In Bed</code> and <code>Awake</code>. Without a Watch, no filters.</li>
         <li><b>Get Details of Health Samples</b> → <i>Start Date</i>. Then <b>Format Date</b> → Date Format <i>ISO 8601</i>, <i>Include Time</i> on. Then <b>Combine Text</b> → <i>Custom</i>, type a comma <code>,</code>. Then <b>Set Variable</b> named <code>Starts</code>.</li>
         <li>Again for the end: <b>Get Details of Health Samples</b> → <i>End Date</i> (tap its input and pick the <i>Health Samples</i> from step 1), <b>Format Date</b> ISO 8601, <b>Combine Text</b> with <code>,</code>, <b>Set Variable</b> <code>Ends</code>.</li>
         <li><b>Get Contents of URL</b>: paste the URL above. Tap <i>Show More</i>: Method <b>POST</b>. No header needed (the URL carries it). Request Body <b>JSON</b>: add Text fields <code>k</code> (your key), <code>ss</code> = variable <i>Starts</i>, <code>se</code> = variable <i>Ends</i>.</li>
