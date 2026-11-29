@@ -201,9 +201,9 @@ function alarmSetup(c) {
     <details class="setup"><summary>Add alarms to your Shortcut (5 minutes, once)</summary><ol class="small">
       <li>In the <b>Sleep</b> Shortcut, at the end, add another <b>Get Contents of URL</b>: paste the Alarms URL, <b>›</b> → Method <b>POST</b> (no header needed), Request Body <b>JSON</b> with one Text field <code>k</code> = your key.</li>
       <li>Add <b>Repeat with Each</b>; it repeats with each item in <i>Contents of URL</i>.</li>
-      <li>Inside the repeat: <b>Get Dictionary Value</b> → Value for <code>local</code> in <i>Repeat Item</i>. Then <b>Get Dates from Input</b>.</li>
+      <li>Inside the repeat: <b>Get Dictionary Value</b> → Value for <code>local</code> in <i>Repeat Item</i>. Then <b>Get Dates from Input</b>. Then <b>Get Item from List</b> → <i>First Item</i> of <i>Dates</i> (one alarm needs exactly one date; without this, iPhone may ask "Alarm for when?").</li>
       <li>Still inside: <b>Get Dictionary Value</b> → Value for <code>label</code> in <i>Repeat Item</i>.</li>
-      <li>Still inside: <b>Create Alarm</b>. Tap its time and <b>don't type</b>: tap <b>Select Variable</b> (or the blue <i>Dates</i> chip above the keyboard) so it becomes a blue <i>Dates</i> pill. Do the same for the label with the second <i>Dictionary Value</i>. Turn off repeating.</li>
+      <li>Still inside: <b>Create Alarm</b>. Tap its time and <b>don't type</b>: tap <b>Select Variable</b> and pick <i>Item from List</i>, so it becomes a blue <i>Item from List</i> pill. Do the same for the label with the second <i>Dictionary Value</i>. Turn off repeating.</li>
       <li>Your automations already run this Shortcut a few times a day, so each new alarm reaches the Clock app within hours of you setting it. Run it by hand after planning if the alarm is soon.</li>
     </ol><p class="hint">Each alarm is sent once, so running the Shortcut often never duplicates it. If you change or remove a block after its alarm was created, delete that alarm in the Clock app yourself: Shortcuts can't remove alarms.</p></details>
     <p class="hint">The account owner runs <code>tools/supabase_alarms.sql</code> once in Supabase first.</p></div>`;
@@ -224,6 +224,7 @@ export function healthSettings() {
       <button class="btn primary block" data-act="hk-setup">Turn on automatic Health</button>`;
   else top = `<p class="small" style="margin:0 0 10px">${st.health?.at ? `Last delivery: <b>${new Date(st.health.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</b>.` : 'Waiting for the first delivery from your Shortcut.'} Copy these three into the Shortcut (they're yours: don't share the key).</p>
       ${field('URL', rpc, 'url')}${field('k (your key)', st.healthKey, 'key')}
+      <p class="hint">Shared your Shortcut with someone? It carried your key. <button class="linkish" data-act="hk-newkey">Make a new key</button>, then paste it into the <code>k</code> field of both Get Contents of URL actions. Friends use the key from their own app.</p>
       <p class="hint">The URLs now include the apikey, so the Shortcut doesn't need an apikey header. If you already added one, it can stay; just paste the new URLs in both Get Contents of URL actions.</p>
       <details class="setup" open><summary>Build the Shortcut (10 minutes, once)</summary><ol class="small">
         <li><b>Find Health Samples</b>: Type <i>Sleep</i>, Start Date <i>is in the last</i> <b>2 days</b>. With an Apple Watch, add two filters <i>Value · is not</i> and type <code>In Bed</code> and <code>Awake</code>. Without a Watch, no filters.</li>
@@ -262,6 +263,11 @@ export const actions = {
   'hk-resend': async () => {
     try { await sync.syncNow(); await sync.resendAlarms(); toast('Done. The next Shortcut run creates all upcoming alarms again.'); }
     catch (e) { toast(/alarms_sent/.test(e.message) ? 'Run tools/supabase_alarms.sql in Supabase first' : `Couldn't do that: ${e.message}`); }
+  },
+  'hk-newkey': async () => {
+    if (!confirm('Make a new key? The old one stops working right away, so paste the new key into your Shortcut.')) return;
+    try { await sync.newHealthKey(); document.dispatchEvent(new Event('pg27:render')); toast('New key made. Copy it into the k field of both URL actions in your Shortcut.'); }
+    catch (e) { toast(`Couldn't make a new key: ${e.message}`); }
   },
   'hk-copy': el => { const c = sync.syncConf(), k = el.dataset.k; copy(k === 'url' ? `${c.url}/rest/v1/rpc/pg27_health_push?apikey=${c.key}` : k === 'alarms' ? `${c.url}/rest/v1/rpc/pg27_alarms?apikey=${c.key}` : k === 'apikey' ? c.key : sync.status.healthKey, 'Copied'); },
 };

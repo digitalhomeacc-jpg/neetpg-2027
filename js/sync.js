@@ -256,6 +256,15 @@ export async function healthSetup() {
   await call('/rest/v1/pg27_health', { method: 'POST', token: tk, headers: { Prefer: 'return=minimal' }, body: { user_id: auth.uid, key } });
   return (status.healthKey = key);
 }
+// Replace the private key (e.g. after sharing a Shortcut that had it). The old key stops working
+// at once; the "already sent" list is cleared so alarms someone else collected come back.
+export async function newHealthKey() {
+  const tk = await token();
+  const b = crypto.getRandomValues(new Uint8Array(18));
+  const key = btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  await call(`/rest/v1/pg27_health?user_id=eq.${auth.uid}`, { method: 'PATCH', token: tk, headers: { Prefer: 'return=minimal' }, body: { key, alarms_sent: [] } });
+  return (status.healthKey = key);
+}
 export const syncConf = () => conf();
 // Hand out the upcoming alarms again (after a Shortcut run that collected them but failed to
 // create them). Clears the "already sent" list on your own health row.
