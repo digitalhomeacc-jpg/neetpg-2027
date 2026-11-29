@@ -201,9 +201,10 @@ function alarmSetup(c) {
     <details class="setup"><summary>Add alarms to your Shortcut (5 minutes, once)</summary><ol class="small">
       <li>In the <b>Sleep</b> Shortcut, at the end, add another <b>Get Contents of URL</b>: paste the Alarms URL, <b>›</b> → Method <b>POST</b> (no header needed), Request Body <b>JSON</b> with one Text field <code>k</code> = your key.</li>
       <li>Add <b>Repeat with Each</b>; it repeats with each item in <i>Contents of URL</i>.</li>
-      <li>Inside the repeat: <b>Get Dictionary Value</b> → Value for <code>local</code> in <i>Repeat Item</i>. Then <b>Get Dates from Input</b>. Then <b>Get Item from List</b> → <i>First Item</i> of <i>Dates</i> (one alarm needs exactly one date; without this, iPhone may ask "Alarm for when?").</li>
+      <li>Inside the repeat: <b>Get Dictionary Value</b> → Value for <code>secs</code> in <i>Repeat Item</i>.</li>
+      <li>Still inside: <b>Adjust Date</b> → <b>Add</b> <i>Dictionary Value</i> <b>seconds</b> to <b>Current Date</b>. (No date text is read, so it works in any language or region.)</li>
       <li>Still inside: <b>Get Dictionary Value</b> → Value for <code>label</code> in <i>Repeat Item</i>.</li>
-      <li>Still inside: <b>Create Alarm</b>. Tap its time and <b>don't type</b>: tap <b>Select Variable</b> and pick <i>Item from List</i>, so it becomes a blue <i>Item from List</i> pill. Do the same for the label with the second <i>Dictionary Value</i>. Turn off repeating.</li>
+      <li>Still inside: <b>Create Alarm</b>. Tap its time and <b>don't type</b>: tap <b>Select Variable</b> and pick <i>Adjusted Date</i>. For the name pick the second <i>Dictionary Value</i> (the label). Turn off repeating.</li>
       <li>Your automations already run this Shortcut a few times a day, so each new alarm reaches the Clock app within hours of you setting it. Run it by hand after planning if the alarm is soon.</li>
     </ol><p class="hint">Each alarm is sent once, so running the Shortcut often never duplicates it. If you change or remove a block after its alarm was created, delete that alarm in the Clock app yourself: Shortcuts can't remove alarms.</p></details>
     <p class="hint">The account owner runs <code>tools/supabase_alarms.sql</code> once in Supabase first.</p></div>`;

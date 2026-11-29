@@ -12,7 +12,9 @@ begin
   if k is null or length(k) < 20 then return '[]'::jsonb; end if;
   select user_id, alarms_sent into uid, sent from public.pg27_health where key = k;
   if uid is null then return '[]'::jsonb; end if;
-  select coalesce(jsonb_agg(a order by a->>'at'), '[]'::jsonb) into fresh
+  -- secs: seconds from now until the alarm (+30 s so it lands inside the right minute). The
+  -- Shortcut adds this to Current Date, so no date text has to be read on the phone.
+  select coalesce(jsonb_agg(a || jsonb_build_object('secs', floor(extract(epoch from ((a->>'at')::timestamptz - now()))) + 30) order by a->>'at'), '[]'::jsonb) into fresh
     from public.pg27_state s, jsonb_array_elements(coalesce(s.data->'alarmsOut', '[]'::jsonb)) a
    where s.user_id = uid
      and (a->>'at')::timestamptz > now()
