@@ -1430,3 +1430,34 @@ button.wd { font: inherit; color: inherit; background: none; border: 0; padding:
 .wl-steps b { display: block; font-size: 16px; margin-top: 2px; white-space: nowrap; }
 .wl-steps em { display: block; font-style: normal; font-size: 11.5px; color: var(--muted); margin-top: 2px; line-height: 1.3; }
 .past-body > p.small { margin: 0 0 10px; }
+
+/* Past days: reality check ------------------------------------------- */
+.rck { padding: 16px; border: 1.5px solid transparent; }
+.rck-bad { border-color: var(--bad); background: linear-gradient(180deg, var(--bad-soft), transparent 70%), var(--surface); }
+.rck-good { border-color: var(--accent); background: linear-gradient(180deg, var(--accent-soft), transparent 70%), var(--surface); }
+.rck-k { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--bad); }
+.rck-good .rck-k { color: var(--accent); }
+.rck-big { font-size: 17px; font-weight: 600; margin-top: 4px; }
+.rck-big b { font-size: 40px; font-weight: 800; letter-spacing: -.02em; margin-right: 4px; }
+.rck-bad .rck-big b { color: var(--bad); }
+.rck-sub { font-size: 14px; color: var(--muted); margin-top: 2px; }
+.rck-sub b { color: var(--text); }
+.rck-meter { display: grid; gap: 6px; margin: 12px 0 4px; }
+.rck-meter > div { display: grid; grid-template-columns: 74px 1fr; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.rck-track { height: 8px; border-radius: 99px; background: var(--ring-track); overflow: hidden; }
+.rck-track i { display: block; height: 100%; border-radius: 99px; min-width: 2px; }
+.rck-time { background: var(--muted); }
+.rck-done { background: var(--accent); }
+.rck-list { margin: 12px 0 0; padding-left: 18px; }
+.rck-list li + li { margin-top: 7px; }
+.rck-exh { margin: 14px 0 6px; }
+.rck-exl { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.rck-ex { display: grid; grid-template-columns: minmax(0, 1.3fr) 1fr 44px; align-items: center; gap: 8px; }
+.rck-ex em { font-style: normal; color: var(--muted); }
+.rck-exbar { height: 6px; border-radius: 99px; background: var(--ring-track); overflow: hidden; }
+.rck-exbar i { display: block; height: 100%; background: var(--bad); border-radius: 99px; min-width: 2px; }
+.rck-ex b { text-align: right; }
+.rck-next { display: flex; align-items: center; gap: 10px; padding: 10px 0 0; border-top: 1px solid var(--line); }
+.rck-next .t { font-weight: 600; }
+.rck-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+.rck-acts .btn { width: 100%; justify-content: center; white-space: nowrap; }
