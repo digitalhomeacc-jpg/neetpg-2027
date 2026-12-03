@@ -48,7 +48,7 @@ export function videoItem(v, { showSubject = false, showBlock = true, real = nul
   if (showSubject) bits.push(h(v.subject));
   if (showBlock && !done) bits.push(`Block ${v.block}`);
   if (done) bits.push(`<span class="stamp">✓ Watched ${fmtDow(p.fr.d)}${p.fr.t ? ` · ${clockTime(p.fr.t)}` : ''}</span> ${sp(p.fr.s)}`);
-  else bits.push(`${mins(v.mins)} · ${mins(real ?? v.mins / S.settings.speed)} at ${sp(S.settings.speed)}`);
+  else bits.push(`${mins(v.mins)} runtime · ${mins(real ?? v.mins / S.settings.speed)} at ${sp(S.settings.speed)}`);
   if (note) bits.push(`<span class="warn-t">${h(note)}</span>`);
   const open = S.mistakes.filter(x => x.video === v.id && !x.done).length;
   return `<li class="item${done ? ' done' : ''}">

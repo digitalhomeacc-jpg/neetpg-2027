@@ -1,6 +1,6 @@
 // Backlogs and self-improvement: what skipping costs, today and as a habit, what's piled up,
 // and what your own data says to change. All numbers come from your plan and history.
-import { S, VIDS, BY, PASSES, REV, prog, passMins, metrics, simulate, hoursNeeded, phases, roadmap, revisionsDue, studyDays, isRest, addDays, dayDiff, today, parse,
+import { S, VIDS, BY, PASSES, REV, prog, passMins, metrics, needAtStart, simulate, hoursNeeded, phases, roadmap, revisionsDue, studyDays, isRest, addDays, dayDiff, today, parse,
   DOW_LONG, h, mins, hrs, pct, fmtDay, fmtDayYear } from '../core.js';
 import { sectionH, closeSheet } from '../ui.js';
 
@@ -9,12 +9,15 @@ import { sectionH, closeSheet } from '../ui.js';
 // curve, R = 0.9^(elapsed / interval)). It's an estimate to show the trend, not a measurement.
 const recall = (interval, late) => Math.pow(0.9, (interval + late) / Math.max(1, interval));
 
+// Past study days: what each needed when it began (needAtStart, the same figure Past days shows)
+// against the first-read runtime watched that day ÷ speed. Works for days the app wasn't opened.
 function dayRows(m, n) {
-  const out = [];
+  const out = [], fr = {};
+  for (const v of VIDS) { const f = prog(v.id).fr; if (f) fr[f.d] = (fr[f.d] || 0) + v.mins / m.planSpeed; }
   for (let i = 1; i <= n; i++) {
     const d = addDays(m.t, -i);
-    if (isRest(d) || d < S.settings.start) continue;
-    const tgt = S.days[d]?.t, real = (m.byDay[d] || 0) + (m.sessDay[d] || 0);
+    if (isRest(d) || d < S.settings.start || d > S.settings.target) continue;
+    const tgt = needAtStart(d), real = fr[d] || 0;
     out.push({ d, tgt, real, met: tgt ? real >= tgt * 0.9 : real > 0, missed: tgt ? real < tgt * 0.5 : !real });
   }
   return out;
@@ -149,7 +152,7 @@ export function view() {
 
   ${sectionH('If you skip today')}
   <section class="card skip">
-    <p class="small" style="margin:0 0 12px">Today needs <b>${mins(m.goal)}</b>${due.length ? `: ${mins(T)} of new videos and ${due.length} revision${due.length > 1 ? 's' : ''} (${mins(m.dueMins)})` : ' of new videos'}. Skipping it means:</p>
+    <p class="small" style="margin:0 0 12px">Today needs <b>${mins(m.goal)}</b>${due.length ? `: ${mins(T)} of watching new videos and ${due.length} revision${due.length > 1 ? 's' : ''} (${mins(m.dueMins)})` : ' of new videos'}. Skipping it means:</p>
     <ul class="conseq">
       <li><b>Every remaining study day gets heavier.</b> Your new-video target goes from ${mins(perDayNow)} to <b>${mins(perDaySkip)}</b> a day for the next ${Math.max(0, left - 1)} study days, until ${fmtDay(st.target)}.</li>
       ${due.length ? `<li><b>${due.length} revision${due.length > 1 ? 's' : ''} land on tomorrow</b> on top of tomorrow's own, and every later revision of ${due.length > 1 ? 'those videos' : 'that video'} slides a day too.</li>
@@ -184,7 +187,7 @@ export function view() {
   <section class="card pull">
     <p class="small" style="margin:0 0 10px">${w.plannedDays ? `You've planned ${w.plannedDays} of this week's ${w.days.length} study days: <b>${hrs(w.weekPlan)}</b> of new videos against <b>${hrs(w.base)}</b> needed.
       ${w.planExtra > 5 ? ` <span class="good-t">Finish this plan and you pull back <b>${hrs(Math.min(w.backlog, w.planExtra))}</b>${w.backlog > 1 ? ` (${pct(Math.min(1, w.planExtra / w.backlog))} of your backlog)` : ''}.</span>` : w.planExtra < -5 ? ` <span class="warn-t">The plan is ${hrs(-w.planExtra)} short of what the week needs, so the backlog would grow.</span>` : ' It covers what the week needs.'}`
-      : `Nothing planned for this week yet. Each study day needs ${mins(w.T)} of new videos.`}</p>
+      : `Nothing planned for this week yet. Each study day needs ${mins(w.T)} of watching new videos.`}</p>
     <label class="lbl" for="pull-x">Extra each study day this week: <b class="num" id="pull-v">+${mins(x)}</b></label>
     <input id="pull-x" type="range" min="0" max="${max}" step="5" value="${x}" class="pull-range">
     <div id="pull-out">${pullOut(w, x)}</div>

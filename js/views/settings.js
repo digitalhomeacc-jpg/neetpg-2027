@@ -1,4 +1,4 @@
-import { S, VIDS, D, metrics, DOW, DOW_LONG, SPEEDS, save, today, h, hrs, sp, mergeState, replaceState, resetProgress } from '../core.js';
+import { S, VIDS, D, metrics, speedLabel, DOW, DOW_LONG, SPEEDS, save, today, h, hrs, sp, mergeState, replaceState, resetProgress } from '../core.js';
 import { seg, sectionH, toast, copy, ICON } from '../ui.js';
 import { pushSupported, isInstalled, isIOS, enablePush, testNotification, summaryLine } from '../notify.js';
 import * as sync from '../sync.js';
@@ -92,6 +92,14 @@ export function view() {
       <p class="hint">Pre-selected when you mark a video.</p>
       ${(() => { const m = metrics(); return m.avgSpeed && m.wMins >= 120 ? `<span class="lbl" style="margin-top:12px">Plan targets with</span>${seg('planby', [['real', `Real pace ${sp(Math.round(m.avgSpeed * 100) / 100)}`], ['set', `Set speed ${sp(st.speed)}`]], st.planBy === 'set' ? 'set' : 'real')}
       <p class="hint">Real pace is runtime ÷ the time you actually took (pauses included), from ${hrs(m.wMins)} of lectures. It's usually the more honest number. Daily targets, backlog and forecasts all use the one chosen here.</p>` : '<p class="hint">After 2 hours of lectures, you can plan with your real pace (pauses included) instead.</p>'; })()}</div>
+    <div class="field"><span class="lbl">How times are counted</span>
+      <ul class="small" style="margin:6px 0 0;padding-left:18px;line-height:1.45">
+        <li><b>Lecture runtime</b>: a video's length at 1×, as in the Library ("1h 8m runtime").</li>
+        <li><b>Watching time</b>: runtime ÷ ${(() => { const m = metrics(); return speedLabel(m); })()}. Daily targets, "behind schedule", the roadmap's first read and Past days are all in watching time.</li>
+        <li><b>Progress toward today's target</b>: runtime watched today ÷ that same speed, plus revision minutes. So finishing the ring keeps tomorrow's need where it is.</li>
+        <li><b>Revisions</b>: real minutes, each with a limit (50% of runtime for R1, 35% R2, 25% R3, 15% R4; 30% less in the last 6 weeks).</li>
+        <li><b>Clock time</b>: the minutes you actually spent (timer or your entry). Shown as "studied" and "clock time".</li>
+      </ul></div>
     <div class="field" style="margin-bottom:0"><span class="lbl">Questions in a full test</span>${seg('questions', [[200, '200'], [180, '180']], st.questions)}
       <p class="hint">Reports conflict on whether 2026 had 180 or 200 questions. This only sets the default when you log a test.</p></div>
   </section>

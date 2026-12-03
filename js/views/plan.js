@@ -1,8 +1,8 @@
 import {
-  S, VIDS, PASSES, metrics, forecast, simulate, finishDate, roadmap, ROAD, nextExam, exams, hoursNeeded, phases, currentPhase, save, dayDiff, addDays, weekStart, studyDays, revInfo,
+  S, VIDS, PASSES, metrics, forecast, simulate, finishDate, roadmap, ROAD, nextExam, exams, hoursNeeded, phases, currentPhase, save, dayDiff, addDays, weekStart, studyDays, revInfo, deadlineFor, speedLabel,
   h, mins, hrs, sp, fmtDay, fmtDow, fmtDayYear, subjDot, MON, parse,
 } from '../core.js';
-import { sectionH, CHECK, seg, more, tools } from '../ui.js';
+import { sectionH, CHECK, seg, more, tools, toast } from '../ui.js';
 
 // Roadmap: each stage's hours a day (a slider) → how many days → its dates; one bar of the stages
 // with your exams marked, what each exam catches you with, and the note about questions.
@@ -24,7 +24,7 @@ function roadmapCard(m, t) {
         : s.k === 'fr' && s.mins > 0 ? `<div class="road-ctl"><input type="range" min="30" max="720" step="1" value="${Math.round(s.h * 60)}" data-road="fr" data-unit="min" aria-label="First read minutes a day"><span class="road-v num">${mins(Math.round(s.h * 60))}</span></div>`
         : s.mins > 0 ? `<div class="road-ctl"><input type="range" min="0.5" max="12" step="0.5" value="${s.h}" data-road="${s.k}" aria-label="${s.label} hours a day"><span class="road-v num">${s.h}h/day</span></div>` : ''}
       <div class="road-out small num">${s.from ? `<b>${s.days} study day${s.days > 1 ? 's' : ''}</b> · ${range(s.from, s.to)}` : s.k === 'btr' ? 'Set its days once BTR details are in' : '<span class="good-t">Done</span>'}
-        ${s.k === 'fr' && s.to && s.to > st.target ? ` · <span class="warn-t">after your ${fmtDay(st.target)} deadline, which needs ${mins(Math.ceil(s.needH * 60))} a day</span> <button class="link" data-act="road-fit">Use it</button>` : ''}</div>
+        ${s.k === 'fr' && s.mins > 0 ? `<div class="hint">Watching time at ${speedLabel(m)}: ${hrs(s.mins * m.planSpeed)} of lecture runtime left. This pace is set by your WOR deadline (${fmtDay(st.target)}); moving it moves the deadline, and Today's target follows.</div>` : ''}</div>
     </div>`).join('')}
     ${R.exams.length ? `<div class="road-exams">${R.exams.map(e => `<div class="road-exam"><b>${h(e.name)}</b> <span class="small muted num">${fmtDay(e.date)} · ${dayDiff(t, e.date)} days</span>
       <div class="small">${e.all ? '<span class="good-t">Everything done before it.</span>' : `${e.done.length ? `Done by then: ${e.done.join(', ')}.` : 'Nothing finished by then.'}${e.part.length ? ` In progress: ${e.part.map(p => `${p.label} (${Math.min(99, p.pct)}%)`).join(', ')}.` : ''}`}</div></div>`).join('')}</div>` : ''}
@@ -179,6 +179,14 @@ function icsFile(days, revBy) {
 }
 
 export function onChange(e) {
+  if (e.target.dataset?.road === 'fr') {
+    // The first-read pace sets your WOR deadline (it must stay before the exam).
+    if (Math.round(+e.target.value) === Math.round(metrics().perDay)) return true; // back where it was: keep the deadline
+    const d = deadlineFor(+e.target.value), st = S.settings;
+    if (d && d < st.exam) { const was = st.target; st.target = d; if (st.road) delete st.road.fr; save(); toast(`WOR deadline moved to ${fmtDay(d)}. Today's target follows.`, () => { st.target = was; save(); }); }
+    else { toast(`That pace would end after your exam (${fmtDay(st.exam)}). Choose a faster pace.`); document.dispatchEvent(new Event('pg27:render')); }
+    return true;
+  }
   if (e.target.dataset?.road) { const k = e.target.dataset.road, v = +e.target.value; (S.settings.road ||= {})[k] = e.target.dataset.unit === 'min' ? v / 60 : v; save(); return true; }
   if (e.target.hasAttribute?.('data-btr-days')) { const n = Math.round(+e.target.value); if (n >= 10 && n <= 150) { S.settings.btrDays = n; save(); } return true; }
   const k = e.target.dataset?.round; if (!k) return false;
@@ -190,7 +198,6 @@ export function onChange(e) {
 }
 
 export const actions = {
-  'road-fit': () => { if (S.settings.road) delete S.settings.road.fr; save(); },
   'whatif-rev': el => { S.ui.whatifRev = el.dataset.v === '1'; },
   'ics': () => {
     const m = metrics(), t = m.t, revBy = {};

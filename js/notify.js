@@ -1,7 +1,7 @@
 // Reminders. The phone keeps a small summary of the next two weeks in the cache.
 // A daily push from GitHub Actions wakes the service worker (sw.js), which turns
 // that summary into "today: revise these, at least this much". No server holds your data.
-import { S, VIDS, metrics, forecast, revInfo, addDays, today, mins, save } from './core.js';
+import { S, metrics, forecast, revisionsDue, needsAhead, addDays, today, mins, save } from './core.js';
 
 export const VAPID_PUBLIC = 'BFKylOuFRAn3heoYUOXzrYXdJvk-8uJgZDkLbbeE-gkhvU5Guokxo8Ny6_gdwJgXDGuMM-etVowG4VXVy8rohnU';
 
@@ -9,29 +9,25 @@ export const pushSupported = () => 'serviceWorker' in navigator && 'PushManager'
 export const isInstalled = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 export const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
 
+// Each day's numbers use exactly the formula the app uses (needsOn): today's are today's, and a
+// later day's are what the app will show that morning if nothing more is logged before then.
+// Whenever you log something the app rewrites this summary, so it never goes stale silently.
 export function buildSummary() {
   const m = metrics(), t = m.t;
   const fc = forecast(m);
-  const revBy = {};
-  for (const v of VIDS) {
-    const r = revInfo(v, t);
-    if (r?.k && r.due) { const d = r.due < t ? t : r.due; (revBy[d] ||= []).push({ title: v.title, k: r.k.toUpperCase(), m: r.budget }); }
-  }
   const days = {};
   for (let i = 0; i < 14; i++) {
     const d = addDays(t, i);
     const fd = fc.find(x => x.date === d);
-    const rev = revBy[d] || [];
-    const revM = rev.reduce((a, x) => a + x.m, 0);
-    const newM = fd ? fd.total : 0;
+    const N = i === 0 ? { goal: m.goal, minimum: m.minimum } : needsAhead(d);
+    const rev = (i === 0 ? m.due : revisionsDue(d)).map(({ v, r }) => ({ title: v.title, k: r.k.toUpperCase(), m: r.budget }));
     days[d] = {
-      min: i === 0 ? Math.round(m.minimum) : Math.round(newM * 0.5 + Math.min(120, revM)),
-      goal: i === 0 ? Math.round(m.goal) : Math.round(newM + revM),
+      min: Math.round(N.minimum), goal: Math.round(N.goal),
       rev: rev.slice(0, 6), revN: rev.length,
       news: fd ? fd.items.slice(0, 4).map(x => x.v.title) : [], newN: fd ? fd.items.length : 0,
     };
   }
-  return { updated: new Date().toISOString(), today: t, real: { [t]: Math.round(m.realToday) }, streak: m.streak, days };
+  return { updated: new Date().toISOString(), today: t, real: { [t]: Math.round(m.doneToday) }, streak: m.streak, days };
 }
 
 let timer;

@@ -1,7 +1,7 @@
 // Duty hours: enter each day's hospital duty for the next two weeks and see the free time
 // you'll have against what that day needs (new videos + revisions due). It only informs:
 // your targets and plan stay as they are. Move lectures yourself in the planner.
-import { S, VIDS, PASSES, shiftsOf, metrics, today, addDays, isRest, revisionsOn, revisionsDue, freeMinutes, dutyOn, dutyHours, shiftMins, passMins, iso, save, h, mins, hrs, fmtDow, fmtDay } from '../core.js';
+import { S, VIDS, PASSES, passBudget, shiftsOf, metrics, today, addDays, isRest, revisionsOn, revisionsDue, freeMinutes, dutyOn, dutyHours, shiftMins, passMins, iso, save, h, mins, hrs, fmtDow, fmtDay } from '../core.js';
 import { sectionH, more, openSheet, closeSheet, toast } from '../ui.js';
 
 /* ---------- where the day went: sleep, duty, study, everything else ---------- */
@@ -86,8 +86,10 @@ const CHIPS = [0, 4, 6, 8, 10, 12, 24];
 
 function needOn(m, d) {
   // Today: what's still due plus what you've already revised today (the whole day's need).
-  const rev = d === m.t ? m.dueMins + m.revDoneToday : revisionsOn(d).reduce((a, x) => a + x.r.budget, 0);
-  const fresh = isRest(d) ? 0 : d === m.t ? m.target : m.perDay;
+  // Later days: revisions falling due that day, at that day's limit (passBudget, which tightens
+  // in the last 6 weeks); new videos = each study day's share up to the deadline.
+  const rev = d === m.t ? m.dueMins + m.revDoneToday : revisionsOn(d).reduce((a, x) => a + passBudget(x.v, x.r.k, d), 0);
+  const fresh = isRest(d) ? 0 : d === m.t ? m.target : d > S.settings.target && !m.overdue ? 0 : m.perDay;
   return { rev, fresh, total: rev + fresh };
 }
 

@@ -10,7 +10,7 @@ import { rehearsalCard, finalCard } from './extras.js';
 import { backlogCard } from './backlog.js';
 import { todayCard as dayCard } from './dayview.js';
 import { account } from '../sync.js';
-import { finishDate, studyDays, dayDiff, pace, hoursNeeded, blockMode, exams, roadmap } from '../core.js';
+import { finishDate, studyDays, dayDiff, pace, hoursNeeded, blockMode, exams, roadmap, needAtStart, revInfo, speedLabel, passBudget } from '../core.js';
 import { revTimeChips, upNextHtml } from './revtime.js';
 import { todayCard } from './pyt.js';
 
@@ -29,7 +29,7 @@ function catchUp(m, st) {
   return `<section class="card catchup">
     <div class="cu-h">⚠️ At your last two weeks' pace you finish WOR ${p.finish ? `on <b>${fmtDay(m.projected)}</b>` : '<b>after the exam</b>'}, ${late} day${late > 1 ? 's' : ''} after your deadline.</div>
     <div class="cu-opts">
-      <button class="cu-opt" data-act="plan-day" data-v="${addDays(m.t, 1)}"><b>+${mins(Math.max(0, needReal - nowReal))} a day</b><span>Study ${mins(needReal)} a day in all, revisions included (now ${mins(nowReal)}), and keep ${fmtDay(st.target)}. Plan tomorrow →</span></button>
+      <button class="cu-opt" data-act="plan-day" data-v="${addDays(m.t, 1)}"><b>+${mins(Math.max(0, needReal - nowReal))} a day</b><span>Study about ${mins(needReal)} a day in all (to the nearest 15 min), revisions included (now ${mins(nowReal)}), and keep ${fmtDay(st.target)}. Plan tomorrow →</span></button>
       ${m.projected < addDays(st.exam, -60) ? `<button class="cu-opt" data-act="cu-deadline" data-v="${m.projected}"><b>Move deadline to ${fmtDay(m.projected)}</b><span>Keep your current pace. Later phases shift too.</span></button>`
         : `<div class="cu-opt"><b>Moving the deadline won't fix it</b><span>At this pace the first watch ends ${p.finish ? `on ${fmtDay(p.finish)}, too close to the exam` : 'after the exam'}. Study time a day has to go up.</span></div>`}
       ${m.planSpeed < 2 ? `<button class="cu-opt" data-act="cu-speed"><b>Watch at 2×</b><span>New videos take ${Math.round((1 - m.planSpeed / 2) * 100)}% less time than at ${sp(m.planSpeed)}. Revision limits stay the same.</span></button>` : ''}
@@ -69,17 +69,25 @@ function greeting() {
   return hr < 5 ? 'Late night' : hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
 }
 
-function weekStrip(m, fc) {
-  const ws = weekStart(m.t);
-  const plan = Object.fromEntries(fc.map(d => [d.date, d.planned ? d.total : d.cap]));
+// The week at a glance. Past days: what that day needed when it began (needAtStart) against the
+// first-read runtime watched that day ÷ speed; "missed" = a study day with nothing studied.
+// Today: today's ring. Later days: each study day's share from here (assuming today's is done)
+// plus the revisions falling due that day.
+function weekStrip(m) {
+  const ws = weekStart(m.t), st = S.settings;
+  const frByDay = {}; for (const v of VIDS) { const f = S.progress[v.id]?.fr; if (f) frByDay[f.d] = (frByDay[f.d] || 0) + v.mins; }
+  const revOn = {}; for (const { v, r } of VIDS.map(v => ({ v, r: revInfo(v) }))) if (r?.k && r.due > m.t) revOn[r.due] = (revOn[r.due] || 0) + passBudget(v, r.k, r.due);
   let cells = '';
   for (let i = 0; i < 7; i++) {
-    const d = addDays(ws, i), real = (m.byDay[d] || 0) + (m.sessDay[d] || 0);
-    const tgt = d === m.t ? m.target : d < m.t ? S.days[d]?.t : plan[d];
-    const rest = isRest(d);
-    const frac = tgt ? real / tgt : real ? 1 : 0;
+    const d = addDays(ws, i), real = (m.byDay[d] || 0) + (m.sessDay[d] || 0), rest = isRest(d);
+    const inPlan = d >= st.start && d <= st.target;
+    let tgt, got;
+    if (d === m.t) { tgt = m.goal; got = m.doneToday; }
+    else if (d < m.t) { tgt = inPlan ? needAtStart(d) : 0; got = (frByDay[d] || 0) / m.planSpeed; }
+    else { tgt = (rest || d > st.target ? 0 : m.perDay) + (revOn[d] || 0); got = 0; }
+    const frac = tgt ? got / tgt : real ? 1 : 0;
     const cls = [d === m.t ? 'now' : '', d > m.t ? 'future' : '', rest ? 'rest' : ''].join(' ');
-    const sub = rest && !real ? 'rest' : d > m.t ? (tgt ? mins(tgt).replace(' min', 'm') : '') : real ? mins(real).replace(' min', 'm') : d < m.t && tgt ? 'missed' : '';
+    const sub = rest && !real ? 'rest' : d > m.t ? (tgt ? mins(tgt).replace(' min', 'm') : '') : real ? mins(real).replace(' min', 'm') : d < m.t && inPlan && !rest ? 'missed' : '';
     cells += `<button class="wd ${cls}" data-act="day" data-d="${d}" aria-label="Open ${d}"><div class="wl">${DOW[parse(d).getDay()]}</div>${miniRing(frac, rest ? 'restring' : '')}
       <div class="wn num">${parse(d).getDate()}</div><div class="ws num">${sub}</div></button>`;
   }
@@ -91,14 +99,16 @@ export function view() {
   const fc = forecast(m);
   const phase = currentPhase(m.t);
   let status, line;
-  const goal = m.goal, min = m.minimum, real = m.realToday;
+  const goal = m.goal, min = m.minimum, real = m.doneToday; // progress = runtime watched ÷ speed + revision minutes
+  const spTxt = speedLabel(m);
+  const clock = Math.abs(m.realToday - real) >= 2 ? ` Clock time so far: ${mins(m.realToday)}.` : '';
   const frac = goal ? real / goal : (real ? 1 : 0);
   const nDue = m.due.length;
   if (m.remaining <= 0 && !nDue) { status = 'All caught up'; line = 'WOR is watched and no revisions are due today.'; }
   else if (m.restToday && !nDue) { status = 'Rest day'; line = real ? `You still put in ${mins(real)}.` : 'Nothing due today. Enjoy it.'; }
-  else if (real >= goal) { status = 'Target done'; line = `${mins(real)} today. Anything extra lowers the days ahead.`; }
-  else if (real > 0) { status = `${mins(goal - real)} to go`; line = `${mins(real)} of today's ${mins(goal)} done.`; }
-  else { status = `${mins(goal)} today`; line = `${nDue ? `${nDue} revision${nDue > 1 ? 's' : ''} + ` : ''}${mins(m.target)} of new videos, to finish WOR by ${fmtDay(st.target)}.`; }
+  else if (real >= goal) { status = 'Target done'; line = `${mins(real)} today. Anything extra lowers the days ahead.${clock}`; }
+  else if (real > 0) { status = `${mins(goal - real)} to go`; line = `${mins(real)} of today's ${mins(goal)} done.${clock}`; }
+  else { status = `${mins(goal)} today`; line = `${nDue ? `${nDue} revision${nDue > 1 ? 's' : ''} + ` : ''}${mins(m.target)} of watching new videos at ${spTxt} (${mins(m.target * m.planSpeed)} of lecture runtime), to finish WOR by ${fmtDay(st.target)}.`; }
 
   const behindCls = m.behind / m.planSpeed > 60 ? 'bad' : m.behind > 0 ? 'warn' : 'good';
   // In hours of watching at your speed, like today's target and the Backlog card.
@@ -204,7 +214,7 @@ export function view() {
     <div class="end"><span class="pill">${reason[x.reason]}</span></div></li>`).join('')}</ul>` : ''}
 
   ${doneToday.length ? `
-  ${sectionH('Done today', `<span class="num">${mins(m.realToday)}</span>`)}
+  ${sectionH('Done today', `<span class="num">${mins(m.realToday)} clock time</span>`)}
   <ul class="card flush list">${doneToday.map(v => videoItem(v)).join('')}</ul>` : ''}
 
   ${frTodayVids.length ? `
