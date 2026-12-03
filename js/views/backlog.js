@@ -1,7 +1,7 @@
 // Backlogs and self-improvement: what skipping costs, today and as a habit, what's piled up,
 // and what your own data says to change. All numbers come from your plan and history.
 import { S, VIDS, BY, PASSES, REV, prog, passMins, metrics, needAtStart, simulate, hoursNeeded, phases, roadmap, revisionsDue, studyDays, isRest, addDays, dayDiff, today, parse,
-  DOW_LONG, h, mins, hrs, pct, fmtDay, fmtDayYear } from '../core.js';
+  DOW_LONG, h, mins, hrs, pct, fmtDay, fmtDayYear, fmtDayFar } from '../core.js';
 import { sectionH, closeSheet } from '../ui.js';
 
 // Memory model for the "what happens to recall" lines: each revision is timed for ~90% recall
@@ -167,11 +167,11 @@ export function view() {
     <p class="small" style="margin:0 0 10px">${myRate != null ? `Your pattern: <b>${histMissed} of ${histDays}</b> study days with nothing logged ${histFrom === st.start ? 'since you started' : 'in the last 4 weeks'}, about <b>${myRate} day${myRate === 1 ? '' : 's'} a week</b>.` : `Not enough history yet to see your pattern (${histDays} study day${histDays === 1 ? '' : 's'} so far); these are examples.`}</p>
     <div class="sc-table">
       <div class="sc-row sc-head"><span>Skip</span><span>WOR done</span><span>Late by</span><span>R2 starts</span></div>
-      ${scen.map(x => `<div class="sc-row${x.mine ? ' mine' : ''}${x.s ? (x.late > 14 ? ' bad' : x.late ? ' warn' : '') : ' good'}"><span>${x.s ? `${x.s} day${x.s === 1 ? '' : 's'}/week` : 'None'}${x.mine ? '<em>your pattern</em>' : ''}</span><span class="num">${fmtDay(x.finish)}</span><span class="num">${x.late ? `${x.late} days` : 'on time'}</span><span class="num">${fmtDay(x.r2)}</span></div>`).join('')}
+      ${scen.map(x => `<div class="sc-row${x.mine ? ' mine' : ''}${x.s ? (x.late > 14 ? ' bad' : x.late ? ' warn' : '') : ' good'}"><span>${x.s ? `${x.s} day${x.s === 1 ? '' : 's'}/week` : 'None'}${x.mine ? '<em>your pattern</em>' : ''}</span><span class="num">${fmtDayFar(x.finish)}</span><span class="num">${x.late ? `${x.late} days` : 'on time'}</span><span class="num">${fmtDayFar(x.r2)}</span></div>`).join('')}
     </div>
     <p class="hint">Each study day at its share (${mins(m.perDay)}), with the skipped days not made up. R1 (${r1S.days} study days) and BTR (${btrS.days}) follow at your roadmap lengths, so every late day pushes R2 back too.</p>
     <ul class="conseq">
-      ${(() => { const x = scen.find(y => y.mine) || scen.find(y => y.s); return x ? `<li><b>${x.mine ? 'At your current pattern' : `Skipping ${x.s} day${x.s === 1 ? '' : 's'} a week`}</b>, WOR ends ${fmtDay(x.finish)}${x.late ? `, ${x.late} days late` : ''}, and R2 starts ${fmtDay(x.r2)}. To keep skipping that often and still finish on time, the other days need <b>${mins(x.catchUp)}</b> each.</li>` : ''; })()}
+      ${(() => { const x = scen.find(y => y.mine) || scen.find(y => y.s); return x ? `<li><b>${x.mine ? 'At your current pattern' : `Skipping ${x.s} day${x.s === 1 ? '' : 's'} a week`}</b>, WOR ends ${fmtDayFar(x.finish)}${x.late ? `, ${x.late} days late` : ''}, and R2 starts ${fmtDayFar(x.r2)}. To keep skipping that often and still finish on time, the other days need <b>${mins(x.catchUp)}</b> each.</li>` : ''; })()}
       <li><b>Revisions compound.</b> Every video you watch adds four revisions. When days are skipped, they pile up, recall falls, and each revision takes longer: the time you save by skipping comes back with interest.</li>
       <li><b>The last weeks get squeezed.</b> Late starts mean shorter gaps between rounds and less time for grand tests before ${fmtDay(st.exam)}.</li>
     </ul>

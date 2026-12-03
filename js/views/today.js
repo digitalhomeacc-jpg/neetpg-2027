@@ -1,6 +1,6 @@
 import {
   today, S, VIDS, BY, PASSES, prog, metrics, forecast, currentPhase, isRest, addDays, weekStart, parse, DOW,
-  h, mins, hrs, sp, pct, fmtDay, fmtDayLong, fmtDayYear, subjDot, subjHue, ankiQuery, vTags, ANKI, ankiOf, REASONS, plural,
+  h, mins, hrs, sp, pct, fmtDay, fmtDayLong, fmtDayYear, fmtDayFar, subjDot, subjHue, ankiQuery, vTags, ANKI, ankiOf, REASONS, plural,
 } from '../core.js';
 import { ring, miniRing, videoItem, sectionH, ICON, more } from '../ui.js';
 import { focusPill } from './focus.js';
@@ -27,11 +27,11 @@ function catchUp(m, st) {
   const daysLeft = Math.max(1, studyDays(addDays(m.t, 1), st.target));
   const at2 = m.remaining / daysLeft / 2;
   return `<section class="card catchup">
-    <div class="cu-h">⚠️ At your last two weeks' pace you finish WOR ${p.finish ? `on <b>${fmtDay(m.projected)}</b>` : '<b>after the exam</b>'}, ${late} day${late > 1 ? 's' : ''} after your deadline.</div>
+    <div class="cu-h">⚠️ At your last two weeks' pace you finish WOR ${p.finish ? `on <b>${fmtDayFar(m.projected)}</b>` : '<b>after the exam</b>'}, ${late} day${late > 1 ? 's' : ''} after your deadline.</div>
     <div class="cu-opts">
       <button class="cu-opt" data-act="plan-day" data-v="${addDays(m.t, 1)}"><b>+${mins(Math.max(0, needReal - nowReal))} a day</b><span>Study about ${mins(needReal)} a day in all (to the nearest 15 min), revisions included (now ${mins(nowReal)}), and keep ${fmtDay(st.target)}. Plan tomorrow →</span></button>
       ${m.projected < addDays(st.exam, -60) ? `<button class="cu-opt" data-act="cu-deadline" data-v="${m.projected}"><b>Move deadline to ${fmtDay(m.projected)}</b><span>Keep your current pace. Later phases shift too.</span></button>`
-        : `<div class="cu-opt"><b>Moving the deadline won't fix it</b><span>At this pace the first watch ends ${p.finish ? `on ${fmtDay(p.finish)}, too close to the exam` : 'after the exam'}. Study time a day has to go up.</span></div>`}
+        : `<div class="cu-opt"><b>Moving the deadline won't fix it</b><span>At this pace the first watch ends ${p.finish ? `on ${fmtDayFar(p.finish)}, too close to the exam` : 'after the exam'}. Study time a day has to go up.</span></div>`}
       ${m.planSpeed < 2 ? `<button class="cu-opt" data-act="cu-speed"><b>Watch at 2×</b><span>New videos take ${Math.round((1 - m.planSpeed / 2) * 100)}% less time than at ${sp(m.planSpeed)}. Revision limits stay the same.</span></button>` : ''}
     </div></section>`;
 }

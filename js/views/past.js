@@ -2,7 +2,7 @@
 // much each day added to (or cleared from) your backlog. The day amounts add up exactly to the
 // "behind schedule" number. Every entry can be corrected, moved to another day or removed right
 // here, and anything forgotten can be added to the day it happened; all numbers follow at once.
-import { S, VIDS, BY, PASSES, PLABEL, FOCUS_KINDS, metrics, forecast, exams, studyDays, prog, passMins, isRest, addDays, today, save, uid, h, mins, hrs, fmtDow, fmtDay, fmtDayYear } from '../core.js';
+import { S, VIDS, BY, PASSES, PLABEL, FOCUS_KINDS, metrics, forecast, exams, studyDays, prog, passMins, isRest, addDays, today, save, uid, h, mins, hrs, fmtDow, fmtDay, fmtDayFar } from '../core.js';
 import { sectionH, openSheet, closeSheet, toast, more } from '../ui.js';
 import { ledger, bar } from './duty.js';
 import { actual, onPlan, blocksOn } from './dayview.js';
@@ -119,8 +119,8 @@ function realityCard(P, A) {
   const wk = past.filter(r => r.d >= addDays(t, -7)), wkW = wk.reduce((x, r) => x + r.watched / sp, 0), wkStudy = wk.filter(r => !r.rest).length;
   const N = tr.days0, R = tr.left0 / sp, skipCost = N > 1 ? R / (N - 1) - R / N : 0;
   const free = A.freeDays ? A.free / A.freeDays : 0;
-  const late = fin && fin > st.target, never = !fin && pct < 1;
-  const bad = never || late || ch > 0.5 || (studyPast.length && missed / studyPast.length > 0.25);
+  const late = fin && fin > st.target, never = !fin && pct < 1 && !(pace > 0), beyond = !fin && pace > 0 && pct < 1;
+  const bad = never || beyond || late || ch > 0.5 || (studyPast.length && missed / studyPast.length > 0.25);
   const pc = x => x >= 0.1 || x === 0 ? `${Math.round(x * 100)}%` : `${(x * 100).toFixed(1)}%`;
   const ahead = exams().filter(e => e.date > t).map(e => {
     const proj = Math.min(m.total, watchedNow + pace * sp * studyDays(t, addDays(e.date, -1)));
@@ -129,7 +129,7 @@ function realityCard(P, A) {
   const lines = [];
   if (studyPast.length) lines.push(`<li><b class="${missed ? 'bad-t' : 'good-t'}">${missed} of ${plural(studyPast.length, 'finished study day')}</b>: nothing watched.${wkStudy ? ` Last 7 days: <b class="${wkW < 0.5 ? 'bad-t' : ''}">${wkW < 0.5 ? 'nothing' : mins(wkW)}</b> watched${wkW >= 0.5 ? ` (${mins(wkW / wkStudy)} a study day)` : ''}.` : ''}</li>`);
   if (asc.length > 1) lines.push(`<li>Day 1 needed <b>${mins(startNeed)}</b> a study day. Today needs <b class="${ch > 0.5 ? 'bad-t' : ''}">${mins(nowNeed)}</b>${Math.abs(ch) >= 0.5 ? ` (${dm(ch)}${startNeed ? `, ${ch > 0 ? '+' : '−'}${Math.round(Math.abs(ch) / startNeed * 100)}%` : ''})` : ''}.${ch > 0.5 ? ' It keeps rising every day you fall short.' : ''}</li>`);
-  if (last) lines.push(`<li>Your pace: <b>${mins(pace)}</b> a study day. ${never ? `<b class="bad-t">At this pace the first read never finishes.</b>` : !fin ? '' : late ? `At this pace the first read ends <b class="bad-t">${fmtFin(fin, st.target)}</b>, ${plural(lateBy(fin, st.target), 'study day')} after your deadline${(() => { const ex = exams().filter(e => e.date > t && e.date < fin); return ex.length ? ` and after ${ex.length > 1 ? `all ${ex.length} of your exams` : h(ex[0].name || 'your exam')}` : ''; })()}.` : `At this pace the first read ends <b class="good-t">${fmtDay(fin)}</b>, in time.`}</li>`);
+  if (last) lines.push(`<li>Your pace: <b>${mins(pace)}</b> a study day. ${never ? `<b class="bad-t">At this pace the first read never finishes.</b>` : beyond ? `At this pace the first read ends <b class="bad-t">more than 4 years from now</b>, after every exam you've set.` : !fin ? '' : late ? `At this pace the first read ends <b class="bad-t">${fmtDayFar(fin, st.target)}</b>, ${plural(lateBy(fin, st.target), 'study day')} after your deadline${(() => { const ex = exams().filter(e => e.date > t && e.date < fin); return ex.length ? ` and after ${ex.length > 1 ? `all ${ex.length} of your exams` : h(ex[0].name || 'your exam')}` : ''; })()}.` : `At this pace the first read ends <b class="good-t">${fmtDay(fin)}</b>, in time.`}</li>`);
   if (free > 0 && !isRest(t) && nowNeed > 0) lines.push(`<li>On an average finished day you had <b>${hrs(free)}</b> awake, off duty and not studying. Today's ${mins(nowNeed)} is <b>${Math.round(nowNeed / free * 100)}%</b> of that.</li>`);
   if (N > 1) lines.push(`<li>Skip another study day and every one left needs <b class="bad-t">+${skipCost < 1 ? '<1 min' : mins(skipCost)}</b>.</li>`);
   return `
@@ -210,12 +210,10 @@ function record(A) {
 // "+3 min" style change in the daily need.
 const dm = x => Math.abs(x) < 0.5 ? 'no change' : `${x > 0 ? '+' : '−'}${mins(Math.abs(x))}`;
 const lateBy = (finish, target) => { let n = 0; for (let d = addDays(target, 1); d <= finish && n < 2000; d = addDays(d, 1)) if (!isRest(d)) n++; return n; };
-// A finish date far out needs its year, or 12 Apr 2029 reads as 12 Apr this season.
-const fmtFin = (d, ref) => d.slice(0, 4) === ref.slice(0, 4) ? fmtDay(d) : fmtDayYear(d);
-function finishLine(finish, target) {
-  if (!finish) return 'no pace yet (nothing watched)';
+function finishLine(finish, target, pace) {
+  if (!finish) return pace > 0 ? '<b class="bad-t">more than 4 years away</b>' : 'never at this pace (nothing watched)';
   if (finish <= target) return `done by <b>${fmtDay(finish)}</b>, on time`;
-  return `done by <b>${fmtFin(finish, target)}</b>, <b class="bad-t">${plural(lateBy(finish, target), 'study day')} late</b>`;
+  return `done by <b>${fmtDayFar(finish, target)}</b>, <b class="bad-t">${plural(lateBy(finish, target), 'study day')} late</b>`;
 }
 
 // The workload story since day 1: the daily need over time (line) against what you watched (bars).
@@ -283,7 +281,7 @@ export function view() {
       <p class="small">${Math.abs(gap) < 0.5 ? 'You watched exactly what the day needed, so the need stayed the same.'
         : gap > 0 ? `<b>${mins(gap)}</b> short. Spread over the ${plural(r.days1, 'study day')} left, that's <b class="bad-t">${dm(ch)}</b> on every one of them.`
         : `<b>${mins(-gap)}</b> more than needed. Spread over the ${plural(r.days1, 'study day')} left, that's <b class="good-t">${dm(ch)}</b> off every one of them.`}
-        Behind your starting plan (${wh(P.rows.find(x => x.share > 0)?.share || 0, sp)} every study day) after this day: <b>${r.after > 0 ? wh(r.after, sp) : 'nothing'}</b>. Pace so far ${mins(r.pace)} a study day, first read ${finishLine(r.finish, P.target)}.</p>`;
+        Behind your starting plan (${wh(P.rows.find(x => x.share > 0)?.share || 0, sp)} every study day) after this day: <b>${r.after > 0 ? wh(r.after, sp) : 'nothing'}</b>. Pace so far ${mins(r.pace)} a study day, first read ${finishLine(r.finish, P.target, r.pace)}.</p>`;
     }
     return `<li class="past-day${o ? ' open' : ''}">
       <button class="past-h" data-act="pd-toggle" data-d="${r.d}">

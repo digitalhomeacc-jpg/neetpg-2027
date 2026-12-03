@@ -55,6 +55,9 @@ export const fmtDay = s => { const d = parse(s); return `${d.getDate()} ${MON[d.
 export const fmtDow = s => { const d = parse(s); return `${DOW_SHORT[d.getDay()]} ${d.getDate()} ${MON[d.getMonth()]}`; };
 export const fmtDayLong = s => { const d = parse(s); return `${DOW_LONG[d.getDay()]}, ${d.getDate()} ${MON[d.getMonth()]}`; };
 export const fmtDayYear = s => { const d = parse(s); return `${d.getDate()} ${MON[d.getMonth()]} ${d.getFullYear()}`; };
+// A date that may be far off (a projected finish): add the year unless it's the deadline's year, so
+// 12 Apr 2029 never reads as 12 Apr this season.
+export const fmtDayFar = (s, ref = S.settings?.target || today()) => s.slice(0, 4) === String(ref).slice(0, 4) ? fmtDay(s) : fmtDayYear(s);
 export const weekStart = s => addDays(s, -((dow(s) + 6) % 7)); // Monday
 
 /* ---------- formatting ---------- */
