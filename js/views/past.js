@@ -236,7 +236,7 @@ export function view() {
       <p class="small">${Math.abs(gap) < 0.5 ? 'You watched exactly what the day needed, so the need stayed the same.'
         : gap > 0 ? `<b>${mins(gap)}</b> short. Spread over the ${plural(r.days1, 'study day')} left, that's <b class="bad-t">${dm(ch)}</b> on every one of them.`
         : `<b>${mins(-gap)}</b> more than needed. Spread over the ${plural(r.days1, 'study day')} left, that's <b class="good-t">${dm(ch)}</b> off every one of them.`}
-        Behind the even schedule after this day: <b>${r.after > 0 ? wh(r.after, sp) : 'nothing'}</b>. Pace so far ${mins(r.pace)} a study day, first read ${finishLine(r.finish, P.target)}.</p>`;
+        Behind your starting plan (${wh(P.rows.find(x => x.share > 0)?.share || 0, sp)} every study day) after this day: <b>${r.after > 0 ? wh(r.after, sp) : 'nothing'}</b>. Pace so far ${mins(r.pace)} a study day, first read ${finishLine(r.finish, P.target)}.</p>`;
     }
     return `<li class="past-day${o ? ' open' : ''}">
       <button class="past-h" data-act="pd-toggle" data-d="${r.d}">
@@ -251,14 +251,14 @@ export function view() {
       </div>` : ''}
     </li>`;
   }).join('')}</ul>
-  ${more('past-backlog', 'Backlog against the even schedule', `
+  ${more('past-backlog', 'Behind your starting plan', `
   <section class="card">
     <div class="stats" style="margin:0">
       <div class="stat ${P.behind > 0 ? 'bad' : 'good'}"><div class="v num">${P.behind > 0 ? wh(P.behind, sp) : `+${wh(-P.behind, sp)}`}</div><div class="k">${P.behind > 0 ? 'behind schedule' : 'ahead of schedule'}</div></div>
       <div class="stat"><div class="v num">${P.rows.filter(r => !r.today && r.share > 0 && r.watched < r.share * 0.5).length}</div><div class="k">days well short</div></div>
       <div class="stat"><div class="v num">${P.rows.filter(r => !r.today && r.share > 0 && r.watched >= r.share).length}</div><div class="k">days on or over</div></div>
     </div>
-    <p class="hint">The even schedule gives every study day the same share of WOR (${wh(P.rows.find(r => r.share > 0)?.share || 0, sp)} of watching). Each day's shortfall against it adds up to the number above${worst.length ? `; most came from ${worst.map(r => fmtDow(r.d)).join(', ')}` : ''}.</p>
+    <p class="hint">Your starting plan: all of WOR split equally over every study day from your start date (${fmtDay(S.settings.start)}) to your deadline (${fmtDay(S.settings.target)}), which is ${wh(P.rows.find(r => r.share > 0)?.share || 0, sp)} of watching each day. It never changes, so it shows how far behind you are overall. The "needed a day" figures above are different: they're worked out again every day from what's left. Each day's shortfall against it adds up to the number above${worst.length ? `; most came from ${worst.map(r => fmtDow(r.d)).join(', ')}` : ''}.</p>
   </section>`)}
   ${P.before ? `<p class="hint">${wh(P.before, sp)} watched before your start date (${fmtDay(S.settings.start)}) counts toward the total too.</p>` : ''}`,
   };
