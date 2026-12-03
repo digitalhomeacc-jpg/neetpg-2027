@@ -108,7 +108,11 @@ export function sleepByDay(ss, se, at) {
   for (const d of list) {
     const d0 = dayStart(d), d1 = dayStart(addDays(d, 1));
     const segs = merged.map(([a, b]) => [Math.max(a, d0), Math.min(b, d1)]).filter(([a, b]) => b > a).map(([a, b]) => [Math.round((a - d0) / 60000), Math.round((b - d0) / 60000)]);
-    days[d] = { mins: segs.reduce((t, [a, b]) => t + b - a, 0), segs, upTo: d === runDay ? Math.round((at - d0) / 60000) : 1440 };
+    // The night as the Health app counts it: asleep from 6 pm the day before to 6 pm this day,
+    // shown under the day you woke up (so 11:30 pm → 6 am is one night, not two half days).
+    const n0 = d0 - 6 * 36e5, n1 = Math.min(d0 + 18 * 36e5, at);
+    const night = Math.round(merged.reduce((t, [a, b]) => t + Math.max(0, Math.min(b, n1) - Math.max(a, n0)), 0) / 60000);
+    days[d] = { mins: segs.reduce((t, [a, b]) => t + b - a, 0), night, segs, upTo: d === runDay ? Math.round((at - d0) / 60000) : 1440 };
   }
   return { days, first };
 }
@@ -125,10 +129,15 @@ export function applyHealth(q, at = Date.now()) {
       for (const [d, x] of Object.entries(r.days)) {
         const o = d === runDay ? rec : { ...(S.health[d] || {}), src: 'health' };
         // Today with no sleep yet (the Shortcut ran before you slept) isn't "0h": leave it open.
-        if (d === runDay && !x.mins) { delete o.sleep; delete o.slp; delete o.err; delete o.raw; continue; }
+        if (d === runDay && !x.mins && !x.night) { delete o.sleep; delete o.slp; delete o.err; delete o.raw; continue; }
         // Older days with nothing recorded (no Watch that night): leave what's there.
-        if (d < addDays(runDay, -1) && !x.mins) continue;
-        o.sleep = Math.round(x.mins / 6) / 10; o.slp = x.segs; o.upTo = x.upTo; delete o.err; delete o.raw;
+        // An older night with no sleep in it (no Watch) stays unknown, though its calendar day
+        // may still hold the start of the next night, which goes on its timeline.
+        if (d < addDays(runDay, -1) && !x.night) { if (x.mins) { o.slp = x.segs; o.upTo = x.upTo; S.health[d] = o; } continue; }
+        // sleep = that night in hours, to the minute (as Health shows it); slp = where it fell on
+        // this calendar day, for the day's timeline.
+        if (x.night || d !== runDay) o.sleep = x.night / 60; else delete o.sleep;
+        o.slp = x.segs; o.upTo = x.upTo; delete o.err; delete o.raw;
         if (d !== runDay) S.health[d] = o;
       }
       // Clear what an earlier misreading left behind (2 Dec saved as 12 Feb): Health days after
@@ -139,7 +148,7 @@ export function applyHealth(q, at = Date.now()) {
     if (hrv != null) rec.hrv = hrv;
     if (rhr != null) rec.rhr = rhr;
     S.health[runDay] = rec; save();
-    return r.err ? `Health data arrived, but sleep couldn't be read: ${r.err}` : `Sleep updated: ${S.health[addDays(runDay, -1)].sleep}h yesterday, ${rec.sleep}h today so far`;
+    return r.err ? `Health data arrived, but sleep couldn't be read: ${r.err}` : `Sleep updated (as in Health): last night ${rec.sleep != null ? hm(rec.sleep) : 'not recorded yet'}, the night before ${S.health[addDays(runDay, -1)]?.sleep != null ? hm(S.health[addDays(runDay, -1)].sleep) : 'not recorded'}`;
   }
   return null;
 }
@@ -176,7 +185,7 @@ export function ingestFromUrl() {
   return true;
 }
 
-const hm = x => { const t = Math.round(x * 60); return `${Math.floor(t / 60)}h ${String(t % 60).padStart(2, '0')}m`; };
+function hm(x) { const t = Math.round(x * 60); return `${Math.floor(t / 60)}h ${String(t % 60).padStart(2, '0')}m`; }
 export function checkinCard() {
   const t = today(), x = S.health[t] || {};
   if (x.energy && x.sleep != null && !S.ui.editCheckin) {
@@ -210,10 +219,10 @@ export function sleepCard(m) {
   const avg = ds => ds.reduce((a, d) => a + study(d), 0) / ds.length;
   const insight = good.length >= 2 && poor.length >= 2
     ? `After 7h+ of sleep you studied <b>${hrs(avg(good) * 60)}</b> a day, against <b>${hrs(avg(poor) * 60)}</b> after less.`
-    : `Average sleep: <b>${(have.reduce((a, d) => a + S.health[d].sleep, 0) / have.length).toFixed(1)}h</b> over ${have.length} nights.`;
+    : `Average sleep: <b>${hm(have.reduce((a, d) => a + S.health[d].sleep, 0) / have.length)}</b> over ${have.length} nights.`;
   return `<section class="card"><svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Study hours and sleep, last 14 days">${bars}
     ${line ? `<polyline class="sleep-line" points="${line}"/>` : ''}${pts.filter(Boolean).map(p => `<circle class="sleep-pt" cx="${p[0]}" cy="${p[1]}" r="3"/>`).join('')}${labels}</svg>
-    <div class="legend"><span><i class="bar-key"></i>Study hours</span><span><i class="sleep-key"></i>Sleep (0–12h)</span></div>
+    <div class="legend"><span><i class="bar-key"></i>Study hours</span><span><i class="sleep-key"></i>Sleep (0–12h)</span></div><p class="hint">Sleep is counted the way the Health app does: each night from 6 pm to 6 pm, shown under the day you woke up, Awake and In Bed time left out.</p>
     <p class="small" style="margin:10px 0 0">${insight}</p></section>`;
 }
 

@@ -90,7 +90,7 @@ function summary(d, L, act, x) {
   return `<section class="card dv-sum">
     ${bar(L)}
     <div class="dv-split">
-      <div><span class="dv-f sleep"><i></i>${d === t ? 'Slept so far' : 'Slept'}</span><b class="num">${L.sleepKnown ? mins(L.sleep) : '—'}</b></div>
+      <div><span class="dv-f sleep"><i></i>Night's sleep</span><b class="num">${L.sleepKnown ? mins(L.night) : '—'}</b></div>
       <div><span class="dv-f awake"><i></i>${d === t ? 'Awake so far' : 'Awake'}</span><b class="num">${L.sleepKnown ? mins(L.upTo - L.sleep) : '—'}</b></div>
       ${d === t ? `<div><span class="dv-f left"><i></i>Left today</span><b class="num">${mins(1440 - nowM)}</b></div>` : ''}
     </div>

@@ -28,7 +28,7 @@ export function ledger(d, now = new Date()) {
   const study = Math.min(upTo - sleep, st.total);
   const dutyNet = Math.min(upTo - sleep - study, placed[2] + du.untimed);
   const other = Math.max(0, upTo - sleep - dutyNet - study);
-  return { d, upTo, slot, sleep, duty: dutyNet, study, other, free: Math.max(0, upTo - sleep - dutyNet), sleepKnown: hl.sleep != null, timedSleep: !!hl.slp, dutyEntered: du.entered, dutyUntimed: du.untimed > 0 };
+  return { d, upTo, slot, sleep, duty: dutyNet, study, other, free: Math.max(0, upTo - sleep - dutyNet), sleepKnown: hl.sleep != null, night: hl.sleep != null ? Math.round(hl.sleep * 60) : null, timedSleep: !!hl.slp, dutyEntered: du.entered, dutyUntimed: du.untimed > 0 };
 }
 export function bar(L) {
   // Runs of the same kind → one rectangle each.
@@ -138,7 +138,7 @@ export function view() {
   ${more('duty-past', 'Last 7 days: sleep, duty, study, other', `
   <section class="card du-sum">
     <div class="an-grid" style="margin:0">
-      <div><span>Sleep a night</span><b class="num">${known.length ? mins(known.reduce((a, L) => a + L.sleep, 0) / known.length) : '—'}</b>${known.length && known.length < 7 ? `<em>${known.length} of 7 nights known</em>` : ''}</div>
+      <div><span>Sleep a night</span><b class="num">${known.length ? mins(known.reduce((a, L) => a + L.night, 0) / known.length) : '—'}</b>${known.length && known.length < 7 ? `<em>${known.length} of 7 nights known</em>` : ''}</div>
       <div><span>Duty</span><b class="num">${hrs(sum('duty'))}</b></div>
       <div><span>Studied</span><b class="num">${hrs(sum('study'))}</b></div>
       <div><span>Other</span><b class="num">${known.length ? hrs(known.reduce((a, L) => a + L.other, 0)) : '—'}</b><em>awake, off duty, not studying</em></div>

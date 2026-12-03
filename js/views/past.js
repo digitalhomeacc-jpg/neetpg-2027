@@ -85,12 +85,12 @@ export function analysis() {
   const st = S.settings, t = today(), now = new Date(), days = [];
   for (let d = st.start, g = 0; d <= t && g < 1500; d = addDays(d, 1), g++) days.push(d);
   const A = { days: days.length, study: 0, sleep: 0, duty: 0, other: 0, unknown: 0, hours: 0, sleepDays: 0, studied: 0, rest: 0, restStudied: 0, missed: 0,
-    kinds: { fr: 0, r1: 0, r2: 0, r3: 0, r4: 0 }, noSleep: [], free: 0, freeDays: 0, focus: {}, frCount: 0, revCount: 0, best: null, planned: 0, plannedDone: 0, onPlan: 0, timed: 0, dow: Array.from({ length: 7 }, () => ({ n: 0, m: 0 })), weeks: {} };
+    kinds: { fr: 0, r1: 0, r2: 0, r3: 0, r4: 0 }, noSleep: [], night: 0, free: 0, freeDays: 0, focus: {}, frCount: 0, revCount: 0, best: null, planned: 0, plannedDone: 0, onPlan: 0, timed: 0, dow: Array.from({ length: 7 }, () => ({ n: 0, m: 0 })), weeks: {} };
   let run = 0, longest = 0;
   for (const d of days) {
     const L = ledger(d, now), rest = isRest(d);
     A.hours += L.upTo; A.duty += L.duty; A.study += L.study;
-    if (L.sleepKnown) { A.sleep += L.sleep; A.other += L.other; A.sleepDays++; if (d < t) { A.free += L.other; A.freeDays++; } } else { A.unknown += L.upTo - L.duty - L.study; A.noSleep.push(d); }
+    if (L.sleepKnown) { A.sleep += L.sleep; A.night += L.night; A.other += L.other; A.sleepDays++; if (d < t) { A.free += L.other; A.freeDays++; } } else { A.unknown += L.upTo - L.duty - L.study; A.noSleep.push(d); }
     if (rest) { A.rest++; if (L.study) A.restStudied++; }
     if (L.study) { A.studied++; run++; longest = Math.max(longest, run); } else if (!rest && d < t) { A.missed++; run = 0; }
     if (!A.best || L.study > A.best.m) A.best = { d, m: L.study };
@@ -182,7 +182,7 @@ function record(A) {
     <div class="tl an-bar">${seg('sleep', A.sleep)}${seg('duty', A.duty)}${seg('study', A.study)}${seg('other', A.other)}${A.unknown > 0 ? `<i class="tl-unknown" style="position:relative;display:inline-block;height:100%;width:${(A.unknown / H * 100).toFixed(2)}%"></i>` : ''}</div>
     <div class="dv-figs">${fig('sleep', hrs(A.sleep), 'slept')}${fig('duty', hrs(A.duty), 'duty')}${fig('study', hrs(A.study), 'studied')}${A.sleepDays ? fig('other', hrs(A.other), 'other') : ''}${A.unknown > 0 ? fig('unknown', hrs(A.unknown), 'sleep not known') : ''}</div>
     <div class="an-grid">
-      <div><span>Sleep a night</span><b class="num">${avg(A.sleep, A.sleepDays)}</b></div>
+      <div><span>Sleep a night</span><b class="num">${avg(A.night, A.sleepDays)}</b><em>as in Health</em></div>
       <div><span>Study a day</span><b class="num">${avg(A.study, A.days)}</b></div>
       <div><span>Study a study day</span><b class="num">${avg(A.study, A.days - A.rest)}</b></div>
       <div><span>Duty a day</span><b class="num">${avg(A.duty, A.days)}</b></div>

@@ -42,7 +42,7 @@ export function view() {
     <div class="stats">
       <div class="stat"><div class="v num">${w.active}/7</div><div class="k">days you studied</div></div>
       <div class="stat"><div class="v num">${w.avg != null ? pct(w.avg) : '—'}</div><div class="k">${w.tests ? `avg of ${w.tests} test${w.tests > 1 ? 's' : ''}` : 'no tests'}</div></div>
-      <div class="stat"><div class="v num">${w.sleep != null ? `${w.sleep.toFixed(1)}h` : '—'}</div><div class="k">average sleep</div></div>
+      <div class="stat"><div class="v num">${w.sleep != null ? mins(w.sleep * 60) : '—'}</div><div class="k">average sleep</div></div>
     </div>
     ${w.best ? `<p class="small muted" style="margin:14px 0 0">Best day: <b>${fmtDow(w.best[0])}</b> with ${mins(w.best[1])}. ${w.logged ? `${w.logged} mistake${w.logged > 1 ? 's' : ''} logged.` : ''}</p>` : ''}
   </section>
