@@ -33,7 +33,23 @@ const MONS = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
 // Day before month (India, UK) or month before day (US), as this phone writes dates.
 const DAY_FIRST = (() => { try { const p = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'numeric' }).formatToParts(new Date(2026, 10, 20)); return p.findIndex(x => x.type === 'day') < p.findIndex(x => x.type === 'month'); } catch { return true; } })();
 const NUM_RE = /(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4}),?\s*(?:at\s+)?(\d{1,2})[:.](\d{2})(?:[:.]\d{2})?\s*([ap]\.?\s?m\.?)?/i;
-export function parseWhen(s) {
+// Which comes first in "01/12/26"? The phone's own locale can't be trusted for this: Safari may
+// say month-first (US) while Shortcuts writes day-first (India), and then 01/12 becomes 12 Jan.
+// So decide from the whole delivery: one date like 30/11 or 11/30 settles it; if every date is
+// ambiguous, take the reading that puts the dates in the days before the run; else the locale.
+export function numOrder(text, at) {
+  const all = [...String(text || '').replace(/\u202f|\u00a0/g, ' ').matchAll(new RegExp(NUM_RE.source, 'gi'))];
+  if (!all.length) return DAY_FIRST;
+  if (all.some(x => +x[1] > 12)) return true;
+  if (all.some(x => +x[2] > 12)) return false;
+  if (Number.isFinite(at)) {
+    const near = df => all.filter(x => { const t = parseWhen(x[0], df); return t <= at + 864e5 && t >= at - 40 * 864e5; }).length;
+    const d = near(true), m = near(false);
+    if (d !== m) return d > m;
+  }
+  return DAY_FIRST;
+}
+export function parseWhen(s, order) {
   s = String(s || '').trim().replace(/\u202f|\u00a0/g, ' ');
   if (!s) return NaN;
   if (/^\d{4}-\d{2}-\d{2}T/.test(s)) return Date.parse(s);
@@ -41,7 +57,7 @@ export function parseWhen(s) {
   if (n) {
     let [, a, b, y, hh, mm, ap] = n; a = +a; b = +b; y = +y; if (y < 100) y += 2000;
     // Whichever can't be a month settles it; otherwise follow the phone's own order.
-    const dayFirst = a > 12 ? true : b > 12 ? false : DAY_FIRST;
+    const dayFirst = a > 12 ? true : b > 12 ? false : order ?? DAY_FIRST;
     const day = dayFirst ? a : b, mon = dayFirst ? b : a;
     hh = +hh; if (ap) { const pm = /p/i.test(ap); if (pm && hh < 12) hh += 12; if (!pm && hh === 12) hh = 0; }
     return new Date(y, mon - 1, day, hh, +mm).getTime();
@@ -58,12 +74,12 @@ export function parseWhen(s) {
 // Every date in a list, however it was joined (commas, new lines, spaces).
 const ISO_RE = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?/g;
 const MED_RE = /\d{1,2}[\s\-/.]+[A-Za-z]{3}[A-Za-z]*\.?[\s\-/.,]+\d{4},?\s+(?:at\s+)?\d{1,2}[:.]\d{2}(?:[:.]\d{2})?\s*(?:[ap]\.?m\.?)?|[A-Za-z]{3}[A-Za-z]*\.?\s+\d{1,2},?\s+\d{4},?\s+(?:at\s+)?\d{1,2}[:.]\d{2}(?:[:.]\d{2})?\s*(?:[ap]\.?m\.?)?/gi;
-export function listWhens(s) {
+export function listWhens(s, order) {
   s = String(s || '').replace(/\u202f|\u00a0/g, ' ');
   const iso = s.match(ISO_RE);
   const parts = iso && iso.length ? iso : (s.match(MED_RE) || s.match(new RegExp(NUM_RE.source, 'gi')) || []);
   const bits = s.split(/[,;\n]+/).map(x => x.trim()).filter(Boolean);
-  return { list: parts.map(parseWhen), found: parts.length, guess: bits[0] || '' };
+  return { list: parts.map(x => parseWhen(x, order)), found: parts.length, guess: bits[0] || '' };
 }
 const dayStart = d => parse(d).getTime();
 // Sleep segments (start and end lists, in the same order) → minutes asleep in each calendar day.
@@ -71,7 +87,8 @@ const dayStart = d => parse(d).getTime();
 // counts twice. The run time `at` decides which days are complete: the day it ran and the day
 // before (the Shortcut looks back 2 days, so both are fully covered).
 export function sleepByDay(ss, se, at) {
-  const A = listWhens(ss), B = listWhens(se);
+  const order = numOrder(`${ss || ''} ${se || ''}`, at);
+  const A = listWhens(ss, order), B = listWhens(se, order);
   if (!A.found && !B.found) return { err: String(ss || se || '').trim() ? `couldn't read the times (it sent "${String(ss || se).slice(0, 30)}")` : 'no sleep samples were sent (check the filters, or nothing was recorded)' };
   if (A.found !== B.found) return { err: `${A.found} start times but ${B.found} end times` };
   const iv = [];
@@ -93,7 +110,7 @@ export function sleepByDay(ss, se, at) {
     const segs = merged.map(([a, b]) => [Math.max(a, d0), Math.min(b, d1)]).filter(([a, b]) => b > a).map(([a, b]) => [Math.round((a - d0) / 60000), Math.round((b - d0) / 60000)]);
     days[d] = { mins: segs.reduce((t, [a, b]) => t + b - a, 0), segs, upTo: d === runDay ? Math.round((at - d0) / 60000) : 1440 };
   }
-  return { days };
+  return { days, first };
 }
 // Apply what a Shortcut sent: sleep segments (ss/se) or a single total (sleep), plus HRV and RHR.
 // Returns a line for the toast.
@@ -114,6 +131,10 @@ export function applyHealth(q, at = Date.now()) {
         o.sleep = Math.round(x.mins / 6) / 10; o.slp = x.segs; o.upTo = x.upTo; delete o.err; delete o.raw;
         if (d !== runDay) S.health[d] = o;
       }
+      // Clear what an earlier misreading left behind (2 Dec saved as 12 Feb): Health days after
+      // this run, or long before both your start and this delivery, can't be real.
+      const floor = addDays([S.settings.start || r.first, r.first].sort()[0], -31);
+      for (const d of Object.keys(S.health)) if (S.health[d]?.src === 'health' && (d > runDay || d < floor)) delete S.health[d];
     }
     if (hrv != null) rec.hrv = hrv;
     if (rhr != null) rec.rhr = rhr;
