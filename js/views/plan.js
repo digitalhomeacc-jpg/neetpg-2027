@@ -1,11 +1,36 @@
 import {
   S, VIDS, PASSES, metrics, forecast, simulate, finishDate, roadmap, ROAD, nextExam, exams, hoursNeeded, phases, currentPhase, save, dayDiff, addDays, weekStart, studyDays, revInfo, deadlineFor, speedLabel,
-  h, mins, hrs, sp, fmtDay, fmtDow, fmtDayYear, subjDot, MON, parse,
+  h, mins, hrs, sp, plural, fmtDay, fmtDow, fmtDayYear, subjDot, MON, parse,
 } from '../core.js';
 import { sectionH, CHECK, seg, more, tools, toast } from '../ui.js';
+import { pastDays } from './past.js';
 
 // Roadmap: each stage's hours a day (a slider) → how many days → its dates; one bar of the stages
 // with your exams marked, what each exam catches you with, and the note about questions.
+// First read: the slider is a what-if. It shows when you'd finish at another pace and never
+// changes anything by itself; only "Make … my deadline" moves the deadline.
+const frTry = m => Math.round(S.ui.frTry ?? m.perDay);
+const yr = (d, ref) => d.slice(0, 4) === ref.slice(0, 4) ? fmtDay(d) : `${fmtDay(d)} ${d.slice(0, 4)}`;
+function frEstimate(perDay, m) {
+  const st = S.settings, d = deadlineFor(perDay);
+  if (!d) return { d: null, line: 'more than 10 years away' };
+  const diff = d > st.target ? studyDays(addDays(st.target, 1), d) : -studyDays(addDays(d, 1), st.target);
+  const ex = exams().filter(e => e.date > m.t);
+  const before = ex.filter(e => d < e.date).map(e => h(e.name)), after = ex.filter(e => d >= e.date).map(e => h(e.name));
+  return { d, diff, line: `done <b class="${diff > 0 ? 'bad-t' : 'good-t'}">${yr(d, st.target)}</b>${diff ? `, ${plural(Math.abs(diff), 'study day')} ${diff > 0 ? 'after' : 'before'} your deadline` : ', on your deadline'}${after.length ? `, <span class="bad-t">after ${after.join(', ')}</span>` : before.length ? `, before ${before.join(', ')}` : ''}` };
+}
+function frWhatIf(m, s) {
+  const st = S.settings, v = frTry(m), moved = S.ui.frTry != null && Math.round(S.ui.frTry) !== Math.round(m.perDay);
+  const P = pastDays(), last = P.rows.find(r => !r.today), real = last ? last.pace : 0;
+  const E = moved ? frEstimate(v, m) : null;
+  return `<div class="fr-wi small">
+    <div>Your deadline <b>${fmtDay(st.target)}</b> needs <b>${mins(m.perDay)}</b> of watching a study day (${hrs(s.mins * m.planSpeed)} of runtime left at ${speedLabel(m)}). Today's target uses this.</div>
+    ${real > 0 ? `<div>Your real pace since ${fmtDay(st.start)}: <b class="${real + 0.5 < m.perDay ? 'bad-t' : 'good-t'}">${mins(real)}</b> a study day → ${frEstimate(real, m).line}. ${Math.round(real) !== v ? `<button class="linkish" data-act="fr-try" data-v="${Math.round(Math.max(5, real))}">Try it</button>` : ''}</div>` : ''}
+    ${moved ? `<div class="fr-est">What if <b>${mins(v)}</b> a study day: ${E.line}.</div>
+      <div class="btns">${E.d && E.d < st.exam && E.d !== st.target ? `<button class="btn small-btn primary" data-act="fr-deadline" data-v="${E.d}">Make ${yr(E.d, st.target)} my deadline</button>` : ''}<button class="btn small-btn" data-act="fr-try" data-v="">Back to ${mins(m.perDay)}</button></div>`
+      : `<div class="muted">Drag the slider to see when you'd finish at another pace. Nothing changes unless you tap the button that appears.</div>`}
+  </div>`;
+}
 const RCOL = { fr: 'p1', r1: 'p2', btr: 'p3', r2: 'p4', r3: 'p4b', r4: 'p5' };
 function roadmapCard(m, t) {
   const R = roadmap(), st = S.settings, S0 = R.stages.filter(s => s.from), start = t, end = [R.end, ...R.exams.map(x => x.date)].sort().pop();
@@ -21,10 +46,10 @@ function roadmapCard(m, t) {
         <span class="road-meta num">${s.k === 'btr' ? `${s.days} study days` : s.mins > 0 ? `${hrs(s.mins)} left` : 'done'}</span></div>
       ${s.k === 'btr'
         ? `<div class="road-ctl"><input type="range" min="10" max="120" step="5" value="${s.days}" data-road="btr" aria-label="BTR days"><span class="road-v num">${s.days} d</span></div>`
-        : s.k === 'fr' && s.mins > 0 ? `<div class="road-ctl"><input type="range" min="30" max="720" step="1" value="${Math.round(s.h * 60)}" data-road="fr" data-unit="min" aria-label="First read minutes a day"><span class="road-v num">${mins(Math.round(s.h * 60))}</span></div>`
+        : s.k === 'fr' && s.mins > 0 ? `<div class="road-ctl"><input type="range" min="5" max="720" step="1" value="${frTry(m)}" data-road="fr" data-unit="min" aria-label="First read minutes a day (what if)"><span class="road-v num">${mins(frTry(m))}</span></div>`
         : s.mins > 0 ? `<div class="road-ctl"><input type="range" min="0.5" max="12" step="0.5" value="${s.h}" data-road="${s.k}" aria-label="${s.label} hours a day"><span class="road-v num">${s.h}h/day</span></div>` : ''}
-      <div class="road-out small num">${s.from ? `<b>${s.days} study day${s.days > 1 ? 's' : ''}</b> · ${range(s.from, s.to)}` : s.k === 'btr' ? 'Set its days once BTR details are in' : '<span class="good-t">Done</span>'}
-        ${s.k === 'fr' && s.mins > 0 ? `<div class="hint">Watching time at ${speedLabel(m)}: ${hrs(s.mins * m.planSpeed)} of lecture runtime left. This pace is set by your WOR deadline (${fmtDay(st.target)}); moving it moves the deadline, and Today's target follows.</div>` : ''}</div>
+      <div class="road-out small num">${s.from ? `${s.k === 'fr' ? 'Your plan: ' : ''}<b>${s.days} study day${s.days > 1 ? 's' : ''}</b> · ${range(s.from, s.to)}${s.k === 'fr' ? ` at ${mins(m.perDay)}` : ''}` : s.k === 'btr' ? 'Set its days once BTR details are in' : '<span class="good-t">Done</span>'}
+        ${s.k === 'fr' && s.mins > 0 ? frWhatIf(m, s) : ''}</div>
     </div>`).join('')}
     ${R.exams.length ? `<div class="road-exams">${R.exams.map(e => `<div class="road-exam"><b>${h(e.name)}</b> <span class="small muted num">${fmtDay(e.date)} · ${dayDiff(t, e.date)} days</span>
       <div class="small">${e.all ? '<span class="good-t">Everything done before it.</span>' : `${e.done.length ? `Done by then: ${e.done.join(', ')}.` : 'Nothing finished by then.'}${e.part.length ? ` In progress: ${e.part.map(p => `${p.label} (${Math.min(99, p.pct)}%)`).join(', ')}.` : ''}`}</div></div>`).join('')}</div>` : ''}
@@ -180,12 +205,10 @@ function icsFile(days, revBy) {
 
 export function onChange(e) {
   if (e.target.dataset?.road === 'fr') {
-    // The first-read pace sets your WOR deadline (it must stay before the exam).
-    if (Math.round(+e.target.value) === Math.round(metrics().perDay)) return true; // back where it was: keep the deadline
-    const d = deadlineFor(+e.target.value), st = S.settings;
-    if (d && d < st.exam) { const was = st.target; st.target = d; if (st.road) delete st.road.fr; save(); toast(`WOR deadline moved to ${fmtDay(d)}. Today's target follows.`, () => { st.target = was; save(); }); }
-    else { toast(`That pace would end after your exam (${fmtDay(st.exam)}). Choose a faster pace.`); document.dispatchEvent(new Event('pg27:render')); }
-    return true;
+    // What-if only: remember the value for the estimate; the deadline stays as it is.
+    const v = Math.round(+e.target.value);
+    if (v === Math.round(metrics().perDay)) delete S.ui.frTry; else S.ui.frTry = v;
+    save(); return true;
   }
   if (e.target.dataset?.road) { const k = e.target.dataset.road, v = +e.target.value; (S.settings.road ||= {})[k] = e.target.dataset.unit === 'min' ? v / 60 : v; save(); return true; }
   if (e.target.hasAttribute?.('data-btr-days')) { const n = Math.round(+e.target.value); if (n >= 10 && n <= 150) { S.settings.btrDays = n; save(); } return true; }
@@ -199,6 +222,13 @@ export function onChange(e) {
 
 export const actions = {
   'whatif-rev': el => { S.ui.whatifRev = el.dataset.v === '1'; },
+  'fr-try': el => { if (el.dataset.v) S.ui.frTry = +el.dataset.v; else delete S.ui.frTry; save(); },
+  'fr-deadline': el => {
+    const st = S.settings, d = el.dataset.v, was = st.target;
+    if (!d || d >= st.exam) { toast(`That would end after your exam (${fmtDay(st.exam)}).`); return; }
+    st.target = d; delete S.ui.frTry; if (st.road) delete st.road.fr; save();
+    toast(`WOR deadline is now ${fmtDay(d)} (was ${fmtDay(was)}). Today's target follows.`, () => { st.target = was; save(); });
+  },
   'ics': () => {
     const m = metrics(), t = m.t, revBy = {};
     for (const v of VIDS) { const r = revInfo(v, t); if (r?.k && r.due) { const d = r.due < t ? t : r.due; (revBy[d] ||= []).push({ v, r }); } }
@@ -216,5 +246,6 @@ export function onInput(e) {
   const k = e.target.dataset?.road; if (!k) return false;
   const v = e.target.parentElement?.querySelector('.road-v');
   if (v) v.textContent = k === 'btr' ? `${e.target.value} d` : e.target.dataset.unit === 'min' ? mins(+e.target.value) : `${e.target.value}h/day`;
+  if (k === 'fr') { const box = e.target.closest('.road-row')?.querySelector('.fr-est, .fr-wi .muted'); if (box) { box.className = 'fr-est'; box.innerHTML = `What if <b>${mins(+e.target.value)}</b> a study day: ${frEstimate(+e.target.value, metrics()).line}.`; } }
   return true;
 }

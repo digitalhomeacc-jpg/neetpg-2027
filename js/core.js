@@ -697,7 +697,7 @@ export function roadmap() {
     const total = VIDS.reduce((a, v) => a + per(v), 0);
     const left = v => { const x = prog(v.id)[k]; return !x || (k === 'fr' && todayStudy && x.d === t); };
     const mins = VIDS.reduce((a, v) => a + (left(v) ? per(v) : 0), 0);
-    // First read always runs at what your deadline needs (moving its slider moves the deadline),
+    // First read always runs at what your deadline needs (its slider is a what-if; only its button moves the deadline),
     // so the roadmap, Today's target and the phases can never disagree.
     const h = k === 'fr' ? frDefault : R[k] ?? 3;
     // Whole study days; the tiny tolerance stops float rounding from adding a phantom day.
