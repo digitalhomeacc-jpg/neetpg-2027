@@ -1,7 +1,7 @@
 // Sleep and energy: a one-tap morning check-in, plus Apple Health data sent in by an
 // iPhone Shortcut (web apps can't read Health directly, but a Shortcut can open this app
 // with last night's numbers in the link).
-import { S, save, today, addDays, parse, iso, MON, h, mins, hrs } from '../core.js';
+import { S, save, today, addDays, parse, iso, MON, h, mins, hrs, fmtDow } from '../core.js';
 import { toast, copy, sectionH } from '../ui.js';
 import * as sync from '../sync.js';
 
@@ -95,6 +95,10 @@ export function sleepByDay(ss, se, at) {
   for (let i = 0; i < A.found; i++) {
     const a = A.list[i], b = Math.min(B.list[i], at);
     if (!Number.isFinite(a) || !Number.isFinite(b)) return { err: 'couldn\'t read one of the times' };
+    // Checks before anything is saved: every sample ends after it starts, and none is in the
+    // future or impossibly old. One bad sample and the whole delivery is refused.
+    if (B.list[i] < a) return { err: `a sample ends before it starts (${new Date(a).toLocaleString('en-IN')}); nothing saved` };
+    if (a > at + 36e5 || a < at - 60 * 864e5) return { err: `a sample is dated ${new Date(a).toLocaleString('en-IN')}, outside the Shortcut's window; nothing saved` };
     if (b > a) iv.push([a, b]);
   }
   iv.sort((x, y) => x[0] - y[0]);
@@ -102,6 +106,7 @@ export function sleepByDay(ss, se, at) {
   for (const x of iv) { const l = merged[merged.length - 1]; if (l && x[0] <= l[1]) l[1] = Math.max(l[1], x[1]); else merged.push([...x]); }
   // Every day the samples reach into, except the first (the Shortcut's window starts partway
   // through it). With "last 2 days" that's yesterday and today; a longer window fills history.
+  if (!iv.length) return { err: 'no sleep samples were sent (check the filters, or nothing was recorded)' };
   const runDay = iso(new Date(at)), days = {}, first = merged.length ? iso(new Date(merged[0][0])) : runDay;
   const list = [];
   for (let d = [addDays(first, 1), addDays(runDay, -1)].sort()[0]; d <= runDay; d = addDays(d, 1)) list.push(d);
@@ -112,7 +117,13 @@ export function sleepByDay(ss, se, at) {
     // shown under the day you woke up (so 11:30 pm → 6 am is one night, not two half days).
     const n0 = d0 - 6 * 36e5, n1 = Math.min(d0 + 18 * 36e5, at);
     const night = Math.round(merged.reduce((t, [a, b]) => t + Math.max(0, Math.min(b, n1) - Math.max(a, n0)), 0) / 60000);
-    days[d] = { mins: segs.reduce((t, [a, b]) => t + b - a, 0), night, segs, upTo: d === runDay ? Math.round((at - d0) / 60000) : 1440 };
+    // Complete only if the delivery reaches back past the night's 6 pm start: the Shortcut's
+    // window opens at or before its earliest sample, so a night starting after that sample was
+    // fully inside the window. A night cut by the window's edge is never saved.
+    const inNight = merged.filter(([a, b]) => b > n0 && a < n1);
+    const complete = n0 >= iv[0][0];
+    days[d] = { mins: segs.reduce((t, [a, b]) => t + b - a, 0), night, complete, segs, upTo: d === runDay ? Math.round((at - d0) / 60000) : 1440,
+      bed: inNight.length ? Math.max(inNight[0][0], n0) : null, wake: inNight.length ? Math.min(inNight[inNight.length - 1][1], n1) : null, parts: inNight.length };
   }
   return { days, first };
 }
@@ -124,6 +135,7 @@ export function applyHealth(q, at = Date.now()) {
   if (g('ss') != null || g('se') != null) {
     const r = sleepByDay(g('ss'), g('se'), at);
     const rec = { ...(S.health[runDay] || {}), src: 'health' };
+    const skipped = [];
     if (r.err) { rec.err = r.err; rec.raw = String(g('ss') || '').slice(0, 40); }
     else {
       for (const [d, x] of Object.entries(r.days)) {
@@ -133,7 +145,13 @@ export function applyHealth(q, at = Date.now()) {
         // Older days with nothing recorded (no Watch that night): leave what's there.
         // An older night with no sleep in it (no Watch) stays unknown, though its calendar day
         // may still hold the start of the next night, which goes on its timeline.
-        if (d < addDays(runDay, -1) && !x.night) { if (x.mins) { o.slp = x.segs; o.upTo = x.upTo; S.health[d] = o; } continue; }
+        if (d < addDays(runDay, -1) && !x.night) { if (x.mins && x.complete) { o.slp = x.segs; o.upTo = x.upTo; S.health[d] = o; } continue; }
+        // A night only partly inside this delivery: keep what an earlier delivery saved.
+        if (!x.complete) { skipped.push(d); continue; }
+        // Same total as the last delivery that covered this night? Count the agreement.
+        const was = S.health[d]?.src === 'health' && S.health[d].sleep != null ? Math.round(S.health[d].sleep * 60) : null;
+        o.agree = was === x.night ? (o.agree || 1) + 1 : 1;
+        o.bed = x.bed; o.wake = x.wake; o.parts = x.parts;
         // sleep = that night in hours, to the minute (as Health shows it); slp = where it fell on
         // this calendar day, for the day's timeline.
         if (x.night || d !== runDay) o.sleep = x.night / 60; else delete o.sleep;
@@ -245,6 +263,21 @@ function alarmSetup(c) {
     </ol><p class="hint">Each alarm is sent once, so running the Shortcut often never duplicates it. If you change or remove a block after its alarm was created, delete that alarm in the Clock app yourself: Shortcuts can't remove alarms.</p></details>
     <p class="hint">The account owner runs <code>tools/supabase_alarms.sql</code> once in Supabase first.</p></div>`;
 }
+// The nights saved from Health, newest first, so each one can be checked against the Health app:
+// total asleep, first sleep → last wake inside that night (6 pm to 6 pm), and how many deliveries
+// gave the very same total.
+export function nightsList() {
+  const t = today(), tm = ms => new Date(ms).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+  const rows = [];
+  for (let i = 0; i < 21; i++) {
+    const d = addDays(t, -i), x = S.health[d];
+    if (!x || x.src !== 'health' || x.sleep == null) { if (i < 15 && d >= (S.settings.start || d)) rows.push(`<div class="hn-row"><div class="hn-top"><span>${fmtDow(d)}</span><span class="muted">not recorded</span></div></div>`); continue; }
+    rows.push(`<div class="hn-row"><div class="hn-top"><span>${fmtDow(d)}</span><b class="num">${hm(x.sleep)}</b></div><div class="hn-sub small"><span class="muted num">${x.bed ? `${tm(x.bed)} → ${tm(x.wake)}${x.parts > 1 ? ` · ${x.parts} parts` : ''}` : 'saved before times were kept'}</span><span class="${x.agree > 1 ? 'good-t' : 'muted'}">${x.agree > 1 ? `✓ ${x.agree} runs match` : x.bed ? '1 run so far' : ''}</span></div></div>`);
+  }
+  return `<details class="setup"><summary>Nights saved (compare with the Health app)</summary>
+    <div class="hn">${rows.join('')}</div>
+    <p class="hint">Each date is the night you woke up from, counted from 6 pm the day before to 6 pm, as the Health app's Sleep shows it ("Time Asleep"). A night is saved only when the Shortcut's window covers all of it; a night at the window's edge keeps what an earlier run saved, and nights older than the window are never touched. "Same in N runs" means N deliveries gave exactly this total. If a night differs from Health, check the Shortcut's filters (Value is not In Bed, Value is not Awake) and tell me which night.</p></details>`;
+}
 export function healthSettings() {
   if (sync.account()) sync.healthCheck(false);
   const st = sync.status, acct = sync.account(), c = sync.syncConf();
@@ -260,6 +293,7 @@ export function healthSettings() {
   else if (!st.healthKey) top = `<p class="small" style="margin:0 0 10px">Your iPhone sends sleep (with exact times) to your account in the background, every time the Shortcut runs. The app picks it up whenever it's open, and every 15 minutes while it stays open.</p>
       <button class="btn primary block" data-act="hk-setup">Turn on automatic Health</button>`;
   else top = `<p class="small" style="margin:0 0 10px">${st.health?.at ? `Last delivery: <b>${new Date(st.health.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</b>.` : 'Waiting for the first delivery from your Shortcut.'} Copy these three into the Shortcut (they're yours: don't share the key).</p>
+      ${nightsList()}
       ${field('URL', rpc, 'url')}${field('k (your key)', st.healthKey, 'key')}
       <p class="hint">Shared your Shortcut with someone? It carried your key. <button class="linkish" data-act="hk-newkey">Make a new key</button>, then paste it into the <code>k</code> field of both Get Contents of URL actions. Friends use the key from their own app.</p>
       <p class="hint">The URLs now include the apikey, so the Shortcut doesn't need an apikey header. If you already added one, it can stay; just paste the new URLs in both Get Contents of URL actions.</p>

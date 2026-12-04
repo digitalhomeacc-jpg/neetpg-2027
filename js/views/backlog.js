@@ -1,8 +1,11 @@
 // Backlogs and self-improvement: what skipping costs, today and as a habit, what's piled up,
 // and what your own data says to change. All numbers come from your plan and history.
 import { S, VIDS, BY, PASSES, REV, prog, passMins, metrics, needAtStart, simulate, hoursNeeded, phases, roadmap, revisionsDue, studyDays, isRest, addDays, dayDiff, today, parse,
-  DOW_LONG, h, mins, hrs, pct, fmtDay, fmtDayYear, fmtDayFar } from '../core.js';
+  DOW_LONG, h, mins, hrs, pct, fmtDay, fmtDow, fmtDayYear, fmtDayFar } from '../core.js';
 import { sectionH, closeSheet } from '../ui.js';
+import { analysis } from './past.js';
+import { blocksOn } from './dayview.js';
+import { ledger } from './duty.js';
 
 // Memory model for the "what happens to recall" lines: each revision is timed for ~90% recall
 // on its due day, and recall keeps falling the longer it waits (an exponential forgetting
@@ -59,6 +62,83 @@ function pullOut(w, x) {
         ${daysAfter && toNew > 0 ? `<li>${toRev ? 'The rest' : 'It'} finishes ${hrs(toNew)} of new videos early, so every later study day needs <b>${mins(tAfter)}</b> instead of ${mins(w.T)}: <b class="good-t">${mins(saved)} less a day</b> for ${daysAfter} days.</li>` : ''}
         ${frac >= 1 && w.backlog > 1 ? '<li class="good-t"><b>Backlog cleared by the end of this week.</b></li>' : w.backlog > 1 && x ? `<li>${hrs(w.backlog - cleared)} would still be left after this week.</li>` : ''}
       </ul></div>`;
+}
+
+// Where every hour since your start date went: slept, duty, studied, and the rest (awake, off
+// duty, not studying) — counted from the same day ledger as the Day planner and Past days.
+function hoursCard(m) {
+  const A = analysis(); if (!A.days || !A.hours) return '';
+  const st = S.settings, sp = m.planSpeed, H = A.hours, days = H / 1440;
+  const P = x => `${Math.round(x / H * 100)}%`;
+  const waste = A.other, wasteDay = waste / days, studyDay = A.study / days;
+  const behind = Math.max(0, m.behind / sp); // hours of watching
+  const worPct = m.total ? Math.min(1, waste * sp / m.total) : 0; // wasted time spent watching at your speed
+  const ratio = A.study ? waste / A.study : 0;
+  const seg = (cls, x) => x > 0 ? `<i class="tl-${cls}" style="position:relative;display:inline-block;height:100%;width:${(x / H * 100).toFixed(2)}%"></i>` : '';
+  const row = (cls, label, x, sub) => `<div class="bt-row"><span class="dv-f ${cls}"><i></i>${label}</span><b class="num">${hrs(x)}</b><span class="num muted">${P(x)}</span><em>${sub}</em></div>`;
+  const lines = [];
+  if (A.study) lines.push(`For every hour you studied, you wasted <b class="bad-t">${ratio >= 10 ? Math.round(ratio) : ratio.toFixed(1)} hours</b>.`);
+  else lines.push(`You haven't logged a single minute of study against <b class="bad-t">${hrs(waste)}</b> of free time.`);
+  if (behind > 0 && waste > 0) lines.push(`Your backlog (<b>${hrs(behind)}</b> behind) is <b class="bad-t">${Math.round(behind / waste * 100)}%</b> of the time you wasted. ${behind < waste ? 'You had the time to be on schedule; you spent it elsewhere.' : ''}`);
+  const worAll = m.total / sp, done = Math.round((m.total - m.remaining) / m.total * 1000) / 10;
+  if (waste > 0) lines.push(waste >= worAll ? `The whole first read of WOR takes <b>${hrs(worAll)}</b> of watching at ${sp}×. You wasted <b class="bad-t">${hrs(waste)}</b>: all of WOR, with ${hrs(waste - worAll)} to spare. You've watched ${done}%.`
+    : `Spent watching WOR at ${sp}×, those ${hrs(waste)} would have covered <b>${Math.round(worPct * 100)}% of WOR</b>. You've watched ${done}%.`);
+  if (m.perDay > 0 && wasteDay > 0) lines.push(`Today's ${mins(m.perDay)} of watching is <b>${Math.round(m.perDay / wasteDay * 100)}%</b> of what you waste on an average day (${mins(wasteDay)}).`);
+  const night = A.nightDays ? A.night / A.nightDays : null;
+  if (night != null && night < 6.5 * 60) lines.push(`Sleep isn't where the time went: you averaged only <b class="bad-t">${mins(night)}</b> a night.`);
+  return `${sectionH('Where your hours went', `since ${fmtDay(st.start)}`)}
+  <section class="card rck rck-bad bt">
+    <div class="rck-k">Reality check · ${hrs(H)} since day 1</div>
+    <div class="rck-big"><b class="num">${hrs(waste)}</b> wasted</div>
+    <div class="rck-sub"><b>${P(waste)}</b> of every hour since ${fmtDay(st.start)}${A.unknown > 0 ? `, at least (sleep not recorded for ${A.noSleep.length} day${A.noSleep.length > 1 ? 's' : ''})` : ''}. You studied <b>${hrs(A.study)}</b> (${P(A.study)}).</div>
+    <div class="tl an-bar" style="margin:12px 0 10px">${seg('sleep', A.sleep)}${seg('duty', A.duty)}${seg('study', A.study)}${seg('other', waste)}${seg('unknown', A.unknown)}</div>
+    <div class="bt-rows">
+      ${row('other', 'Wasted', waste, `${mins(wasteDay)} a day`)}
+      ${row('sleep', 'Slept', A.sleep, night != null ? `${mins(night)} a night, as in Health (${A.nightDays} finished nights)` : `${mins(A.sleep / days)} a day`)}
+      ${row('duty', 'Duty', A.duty, `${mins(A.duty / days)} a day`)}
+      ${row('study', 'Studied', A.study, `${mins(studyDay)} a day`)}
+      ${A.unknown > 0 ? row('unknown', 'Sleep not recorded', A.unknown, `${A.noSleep.length} day${A.noSleep.length > 1 ? 's' : ''}`) : ''}
+    </div>
+    <ul class="rck-list small">${lines.map(x => `<li>${x}</li>`).join('')}</ul>
+    <p class="hint">Wasted = awake, off duty and not studying: meals, travel and chores are in it too. Hours come from your sleep (Apple Health), your duty shifts and the study you logged, from ${fmtDay(st.start)} to now. Log study you forgot in Past days and it moves out of wasted.</p>
+  </section>`;
+}
+
+// Every plan you made for a day that's over: the lectures you picked for it and the study blocks
+// you put in the Day planner, against what actually happened that day.
+function plansCard(m) {
+  const t = m.t, sp = m.planSpeed, st = S.settings, now = new Date();
+  const days = [...new Set([...Object.keys(S.plan || {}), ...Object.keys(S.blocks || {})])].filter(d => d < t && d >= st.start).sort();
+  const rows = days.map(d => {
+    const ids = (S.plan[d] || []).filter(id => BY[id]);
+    const onDay = ids.filter(id => prog(id).fr?.d === d), later = ids.filter(id => prog(id).fr && prog(id).fr.d !== d), never = ids.filter(id => !prog(id).fr);
+    const w = ids.reduce((a, id) => a + BY[id].mins / sp, 0), wDone = onDay.reduce((a, id) => a + BY[id].mins / sp, 0);
+    const bl = blocksOn(d), blMins = bl.reduce((a, b) => a + b.mins, 0), studied = ledger(d, now).study;
+    const planned = Math.max(w, blMins), did = Math.max(wDone, ids.length ? wDone : studied);
+    const kept = planned > 0 && did + 0.5 >= planned;
+    return { d, ids, onDay, later, never, w, wDone, bl, blMins, studied, planned, did, kept };
+  }).filter(r => r.planned > 0);
+  if (!rows.length) return '';
+  const P = rows.reduce((a, r) => a + r.planned, 0), D = rows.reduce((a, r) => a + Math.min(r.did, r.planned), 0);
+  const kept = rows.filter(r => r.kept).length, zero = rows.filter(r => r.did < 0.5).length;
+  const left = [...new Set(rows.flatMap(r => r.never))], leftW = left.reduce((a, id) => a + BY[id].mins / sp, 0);
+  const pct = P ? Math.round(D / P * 100) : 0;
+  const line = r => {
+    const parts = [];
+    if (r.ids.length) parts.push(`${r.ids.length} lecture${r.ids.length > 1 ? 's' : ''} (${mins(r.w)})${r.onDay.length ? `, watched ${r.onDay.length} that day` : ', <b class="bad-t">none watched that day</b>'}${r.later.length ? `, ${r.later.length} later` : ''}${r.never.length ? `, <b class="bad-t">${r.never.length} still not watched</b>` : ''}`);
+    if (r.bl.length) parts.push(`${r.bl.map(b => `${b.from || ''}${b.from ? ' ' : ''}block of ${mins(b.mins)}`).join(', ')}; studied ${r.studied ? mins(r.studied) : '<b class="bad-t">nothing</b>'} that day`);
+    return `<li class="bt-plan"><span class="bt-pd">${r.kept ? '✓' : r.did < 0.5 ? '✗' : '½'}</span><div><b>${fmtDow(r.d)}</b><span class="small muted"> · planned ${mins(r.planned)}, did ${mins(Math.min(r.did, r.planned))}</span><div class="small">${parts.join(' · ')}</div></div></li>`;
+  };
+  return `${sectionH('Plans you made', `${rows.length} day${rows.length > 1 ? 's' : ''}`)}
+  <section class="card rck ${pct < 80 ? 'rck-bad' : 'rck-good'} bt">
+    <div class="rck-k">${pct < 80 ? 'Broken plans' : 'Plans kept'}</div>
+    <div class="rck-big"><b class="num">${pct}%</b> of what you planned got done</div>
+    <div class="rck-sub">You planned <b>${mins(P)}</b> over ${rows.length} day${rows.length > 1 ? 's' : ''} and did <b>${mins(D)}</b> of it. Kept ${kept} of ${rows.length}${zero ? `; on <b>${zero}</b> you did nothing at all` : ''}.${rows[rows.length - 1].d < addDays(t, -7) ? ` You haven't planned a day since ${fmtDay(rows[rows.length - 1].d)}.` : ''}</div>
+    <ul class="bt-plans">${rows.slice().reverse().map(line).join('')}</ul>
+    ${left.length ? `<p class="small" style="margin:10px 0 0"><b>${left.length} lecture${left.length > 1 ? 's' : ''}</b> you planned are still not watched (${mins(leftW)} of watching).</p>` : ''}
+    <div class="btns" style="margin-top:10px"><button class="btn small-btn primary" data-act="plan-day" data-v="${addDays(t, 1)}">Plan tomorrow, and keep it</button><button class="btn small-btn" data-act="day" data-d="${t}">Plan today's hours</button></div>
+    <p class="hint">A plan counts as kept when the lectures you picked for that day were watched that day (or, for a study block with no lectures, you studied that long). Watched later doesn't count for the day.</p>
+  </section>`;
 }
 
 export function view() {
@@ -127,7 +207,7 @@ export function view() {
   return {
     title: 'Backlogs',
     meta: 'and self-improvement',
-    html: `
+    html: `${hoursCard(m)}${plansCard(m)}
   ${sectionH('Your backlog now')}
   <section class="card">
     <div class="stats" style="margin:0">
