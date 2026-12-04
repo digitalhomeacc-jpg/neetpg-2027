@@ -90,11 +90,21 @@ function summary(d, L, act, x) {
   return `<section class="card dv-sum">
     ${bar(L)}
     <div class="dv-split">
-      <div><span class="dv-f sleep"><i></i>Night's sleep</span><b class="num">${L.sleepKnown ? mins(L.night) : '—'}</b></div>
-      <div><span class="dv-f awake"><i></i>${d === t ? 'Awake so far' : 'Awake'}</span><b class="num">${L.sleepKnown ? mins(L.upTo - L.sleep) : '—'}</b></div>
+      ${(() => {
+        // The night is the Health app's: 6 pm the day before → 6 pm this day, filed under this day.
+        // Awake today counts from the last recorded wake-up, not from midnight.
+        const hl = S.health[d] || {}, tm = ms => new Date(ms).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+        const prevDow = fmtDow(addDays(d, -1)).split(' ')[0], nowMs = n.getTime();
+        const nightSub = hl.bed ? `${tm(hl.bed)}${iso(new Date(hl.bed)) < d ? ` ${prevDow}` : ''} → ${tm(hl.wake)}${iso(new Date(hl.wake)) < d ? ` ${prevDow}` : ''}${d === t ? ' · so far' : ''}` : `6 pm ${prevDow} → 6 pm`;
+        const sleepCell = `<div><span class="dv-f sleep"><i></i>${d === t ? 'Sleep since 6 pm ' + prevDow : "Night's sleep"}</span><b class="num">${L.sleepKnown ? mins(L.night) : '—'}</b><em>${L.sleepKnown ? nightSub : 'not recorded'}</em></div>`;
+        const awakeCell = d === t && hl.wake && hl.wake < nowMs
+          ? `<div><span class="dv-f awake"><i></i>Awake since</span><b class="num">${mins((nowMs - hl.wake) / 60000)}</b><em>last sleep ended ${tm(hl.wake)}${iso(new Date(hl.wake)) < d ? ` ${prevDow}` : ''}</em></div>`
+          : `<div><span class="dv-f awake"><i></i>${d === t ? 'Awake so far' : 'Awake'}</span><b class="num">${L.sleepKnown ? mins(L.upTo - L.sleep) : '—'}</b><em>${d === t ? 'since midnight' : 'midnight to midnight'}</em></div>`;
+        return sleepCell + awakeCell;
+      })()}
       ${d === t ? `<div><span class="dv-f left"><i></i>Left today</span><b class="num">${mins(1440 - nowM)}</b></div>` : ''}
     </div>
-    <div class="dv-figs dv-glance"><span class="dv-of">${L.sleepKnown ? 'Of the awake hours:' : 'So far:'}</span>
+    <div class="dv-figs dv-glance"><span class="dv-of">${d === t ? 'Since midnight:' : L.sleepKnown ? 'Of the awake hours:' : 'So far:'}</span>
       ${fig('duty', mins(L.duty), 'duty')}
       ${fig('study', mins(L.study), 'studied')}
       ${L.sleepKnown ? fig('other', mins(L.other), 'other') : ''}
