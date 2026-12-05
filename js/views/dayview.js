@@ -3,7 +3,7 @@
 // revision, Study now and Focus session at its real time, a running timer live). Sleep from
 // Apple Health and duty shifts are drawn behind both. The summary compares plan with reality,
 // including how much of your study happened at the times you planned it.
-import { S, VIDS, BY, PASSES, PLABEL, FOCUS_KINDS, prog, passMins, dutyOn, freeMinutes, addDays, today, iso, isRest, save, uid, h, mins, fmtDow, fmtDayLong, metrics, revisionsOn } from '../core.js';
+import { S, VIDS, BY, PASSES, PLABEL, FOCUS_KINDS, prog, passMins, dutyOn, freeMinutes, addDays, today, iso, save, uid, h, mins, fmtDow, fmtDayLong, metrics, newNeedOn, revNeedOn } from '../core.js';
 import { sectionH, openSheet, closeSheet, toast } from '../ui.js';
 import { ledger, bar } from './duty.js';
 
@@ -22,12 +22,12 @@ export function actual(d) {
     const x = prog(v.id)[k]; if (x?.d !== d) continue;
     const m = passMins(v, x), e = x.t ? minOf(x.t, d) : null;
     const it = { label: v.title, sub: PLABEL[k], m, k, id: v.id, kind: k === 'fr' ? 'lectures' : 'revision' };
-    if (e != null) timed.push({ ...it, a: Math.max(0, e - m), b: e }); else untimed.push(it);
+    if (e != null) timed.push({ ...it, a: Math.max(0, Math.round(e - m)), b: e }); else untimed.push(it);
   }
   for (const s of S.sessions) {
     if (s.d !== d) continue;
     const e = s.t ? minOf(s.t, d) : null, it = { label: KIND[s.kind] || 'Study', sub: 'Focus', m: s.m, sid: s.id, kind: s.kind };
-    if (e != null) timed.push({ ...it, a: Math.max(0, e - s.m), b: e }); else untimed.push(it);
+    if (e != null) timed.push({ ...it, a: Math.max(0, Math.round(e - s.m)), b: e }); else untimed.push(it);
   }
   // A timer running right now shows live.
   const now = new Date();
@@ -39,12 +39,14 @@ export function actual(d) {
   return { timed: timed.sort((x, y) => x.a - y.a), untimed };
 }
 
+// The minutes of the day with timed study (overlapping entries count once).
+const didMap = act => { const did = new Uint8Array(1440); for (const x of act.timed) for (let i = Math.max(0, Math.round(x.a)); i < Math.min(1440, Math.round(x.b)); i++) did[i] = 1; return did; };
+export const timedMins = act => didMap(act).reduce((a, x) => a + x, 0);
 // Minutes of real study that fell inside planned blocks.
 export function onPlan(d, act) {
   const plan = new Uint8Array(1440);
   for (const b of blocksOn(d)) for (let i = toMin(b.from); i < Math.min(1440, toMin(b.from) + b.mins); i++) plan[i] = 1;
-  const did = new Uint8Array(1440);
-  for (const x of act.timed) for (let i = x.a; i < Math.min(1440, x.b); i++) did[i] = 1;
+  const did = didMap(act);
   let n = 0; for (let i = 0; i < 1440; i++) if (plan[i] && did[i]) n++;
   return n;
 }
@@ -81,11 +83,11 @@ function summary(d, L, act, x) {
   if (x.future) {
     const du = dutyOn(d), free = freeMinutes(d);
     return `<section class="card dv-sum"><div class="dv-figs dv-glance">${fig('duty', mins(du.mins), 'duty')}${fig('free', free != null ? mins(free) : '—', 'free to study')}${fig('study', mins(x.plannedMin), 'study planned')}</div>
-      <p class="dv-note">${x.need ? `The day needs about <b>${mins(x.need)}</b> (new lectures and revisions due).` : 'Nothing needed: rest day.'}${x.lecturesPlanned.length ? ` ${x.lecturesPlanned.length} lecture${x.lecturesPlanned.length > 1 ? 's' : ''} planned.` : ''}</p></section>`;
+      <p class="dv-note">${x.need ? `The day needs about <b>${mins(x.need)}</b> (new lectures and revisions planned for it).` : 'Nothing needed that day.'}${x.lecturesPlanned.length ? ` ${x.lecturesPlanned.length} lecture${x.lecturesPlanned.length > 1 ? 's' : ''} planned.` : ''}</p></section>`;
   }
   const n = new Date(), nowM = n.getHours() * 60 + n.getMinutes();
   const still = d === t ? blocks.reduce((a, b) => { const s = toMin(b.from), e = s + b.mins; return a + Math.max(0, e - Math.max(s, nowM)); }, 0) : 0;
-  const timed = act.timed.reduce((a, y) => a + y.b - y.a, 0);
+  const timed = timedMins(act);
   const pctPlan = x.plannedMin ? Math.round(Math.min(1, x.studied / x.plannedMin) * 100) : null;
   return `<section class="card dv-sum">
     ${bar(L)}
@@ -123,7 +125,7 @@ export function view() {
   const plannedMin = blocksOn(d).reduce((a, b) => a + b.mins, 0);
   const studied = L.study, on = onPlan(d, act);
   const past = d < t, future = d > t;
-  const need = d === t ? m.goal : future ? (isRest(d) ? 0 : m.perDay) + revisionsOn(d).reduce((a, x) => a + x.r.budget, 0) : S.days[d]?.t;
+  const need = d === t ? m.goal : future ? newNeedOn(d) + revNeedOn(d) : S.days[d]?.t;
   const lecturesPlanned = (S.plan[d] || []).filter(id => BY[id]);
   return {
     title: d === t ? 'Your day' : fmtDow(d),
@@ -173,7 +175,7 @@ export const actions = {
   day: el => { closeSheet(); if (S.ui.tab !== 'day') S.ui.dayBack = S.ui.tab; S.ui.tab = 'day'; S.ui.dvDay = el?.dataset?.d || today(); return () => setTimeout(scrollToFocus, 30); },
   'dv-go': el => { S.ui.dvDay = el.dataset.d; return () => setTimeout(scrollToFocus, 30); },
   'dv-new': el => {
-    const at = Math.min(1410, +el.dataset.at || 19 * 60), d = S.ui.dvDay || today();
+    const at = Math.min(1410, el.dataset.at != null && el.dataset.at !== '' ? +el.dataset.at : 19 * 60), d = S.ui.dvDay || today();
     // Start with the day's planned lectures that no other block has taken, sized to fit them.
     const taken = new Set(blocksOn(d).flatMap(x => x.ids || []));
     const ids = (S.plan[d] || []).filter(id => BY[id] && !prog(id).fr && !taken.has(id));

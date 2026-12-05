@@ -1,7 +1,7 @@
 // Change history, like Dukaan Khata's बदल इतिहास: every change, when, and before → after.
 // Nothing has to remember to log itself: after each redraw we compare the saved state
 // with the last snapshot and record what's different.
-import { S, BY, PASSES, PLABEL, REASONS, TEST_TYPES, FOCUS_KINDS, testScore, uid, save, fmtDay, sp, h } from './core.js';
+import { S, BY, PASSES, PLABEL, REASONS, TEST_TYPES, FOCUS_KINDS, testScore, uid, save, fmtDay, sp, h, iso } from './core.js';
 
 const MAX = 5000;
 const reasonName = Object.fromEntries(REASONS);
@@ -148,7 +148,7 @@ export function view() {
   }
   let body = '', lastDay = '';
   for (const e of list.slice(0, 400)) {
-    const d = e.at.slice(0, 10);
+    const d = iso(new Date(e.at)); // your local day (the time is stored in UTC)
     if (!single && d !== lastDay) { body += `<li class="hday">${dayHead(e.at)}</li>`; lastDay = d; }
     body += card(e, single);
   }

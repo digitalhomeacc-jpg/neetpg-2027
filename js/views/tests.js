@@ -214,6 +214,10 @@ export const actions = {
     if (!t.name) t.name = `${typeName[t.type]} ${fmtDay(t.date)}`;
     if (!t.n || t.c + t.w > t.n) { toast('Check the numbers: right + wrong can’t be more than questions'); return; }
     if (t.g != null && t.gr != null && t.gr > t.g) { toast('Guesses right can’t be more than guesses'); return; }
+    if (t.g != null && t.g > t.c + t.w) { toast('Guesses can’t be more than the questions you answered'); return; }
+    if (t.gr != null && t.gr > t.c) { toast('Guesses right can’t be more than right answers'); return; }
+    const sc = Object.values(t.subj || {}).reduce((a, [c, w]) => [a[0] + c, a[1] + w], [0, 0]);
+    if (sc[0] > t.c || sc[1] > t.w) { toast(`The subject breakdown adds up to ${sc[0]} right and ${sc[1]} wrong, more than the test's ${t.c} and ${t.w}`); return; }
     if (t.id) S.tests = S.tests.map(x => x.id === t.id ? t : x); else S.tests.push({ ...t, id: uid() });
     save(); closeSheet(); toast(`${t.name}: ${testScore(t).score}/${testScore(t).max}`);
   },

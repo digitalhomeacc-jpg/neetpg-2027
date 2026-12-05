@@ -101,19 +101,23 @@ export function merge(mine, theirs, theirsNewer, base = null) {
   for (const id of new Set([...Object.keys(mine.progress || {}), ...Object.keys(theirs.progress || {})])) {
     const a = mine.progress?.[id] || {}, b = theirs.progress?.[id] || {}, o = base?.progress?.[id], p = {};
     for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
-      if (o && (o[k] !== undefined) && (a[k] === undefined || b[k] === undefined)) {
-        // Present at the last sync, now gone on one side: an undo there. Keep it only if the other side changed it.
+      if (o && o[k] !== undefined) {
+        // Present at the last sync: whichever side changed it since wins, so a corrected time or an
+        // undo on one device isn't overwritten by the other's unchanged copy.
         const v = pick3(a[k], b[k], o[k]); if (v) p[k] = v; continue;
       }
+      // New since the last sync (or no base): both sides logged it, keep the later one.
       p[k] = a[k] && b[k] ? later(a[k], b[k]) : a[k] || b[k];
     }
     if (Object.keys(p).length) out.progress[id] = p;
   }
   for (const k of ['tests', 'mistakes', 'sessions', 'pins', 'pairs', 'rehearsals']) {
-    const u = byId(older[k], newer[k]);
-    // Deleted on one side since the last sync (and not edited on the other): stays deleted.
-    const baseIds = new Set((base?.[k] || []).map(x => x.id)), mi = new Set((mine[k] || []).map(x => x.id)), ti = new Set((theirs[k] || []).map(x => x.id));
-    out[k] = base ? u.filter(x => !(baseIds.has(x.id) && (!mi.has(x.id) || !ti.has(x.id)))) : u;
+    if (!base) { out[k] = byId(older[k], newer[k]); continue; }
+    // Item by item: whichever side changed it since the last sync wins (an edit, like a mistake
+    // ticked off, or a deletion); unchanged on both, it stays as it was. New ones from either side
+    // are kept. Order: this device's list, then the other's new ones.
+    const B = new Map((base[k] || []).map(x => [x.id, x])), M = new Map((mine[k] || []).map(x => [x.id, x])), T = new Map((theirs[k] || []).map(x => [x.id, x]));
+    out[k] = [...new Set([...M.keys(), ...T.keys()])].map(id => pick3(M.get(id), T.get(id), B.get(id))).filter(Boolean);
   }
   out.history = byId(older.history, newer.history).sort((x, y) => y.at.localeCompare(x.at)).slice(0, 5000);
   for (const k of ['plan', 'notes', 'health', 'days', 'goals', 'badges', 'reflect', 'runtimes', 'duty', 'revTime', 'pytLinks', 'mastery', 'blocks']) out[k] = base ? dict3(mine[k], theirs[k], base[k]) : { ...(older[k] || {}), ...(newer[k] || {}) };

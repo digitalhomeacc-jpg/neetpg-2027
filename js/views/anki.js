@@ -44,7 +44,7 @@ export function ankiBlock(v) {
   if (!ANKI) {
     return `<div class="field"><span class="lbl">Anki tags · ${v.tags.length}</span>
       ${v.tags.length ? `<div class="tags">${v.tags.map(t => `<div class="tag">${h(t)}</div>`).join('')}</div>
-      <div class="btns"><button class="btn primary" data-act="copy" data-q="${h(ankiQuery([v], false))}">Copy search</button>
+      <div class="btns"><button class="btn primary" data-act="copy" data-q="${h(ankiQuery([v], true))}">Copy search · still suspended</button>
       <button class="btn" data-act="copy" data-q="${h(ankiQuery([v], false))}">Copy search · all cards</button></div>` : '<p class="small muted">No tags mapped yet.</p>'}</div>`;
   }
   const pk = pickFor(v), items = pickItems(v), on = items.filter(x => !pk.off.has(x.k));

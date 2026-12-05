@@ -1,5 +1,5 @@
 // Plan a whole week: see every day against what it needs, and fill the empty ones in one go.
-import { S, VIDS, BY, SUBJECTS, prog, save, metrics, today, addDays, weekStart, isRest, h, mins, fmtDow, subjDot } from '../core.js';
+import { S, VIDS, BY, SUBJECTS, prog, save, metrics, today, addDays, weekStart, isRest, newNeedOn, h, mins, fmtDow, subjDot } from '../core.js';
 import { openSheet, closeSheet, toast } from '../ui.js';
 import { openPlanner } from './planner.js';
 
@@ -13,13 +13,15 @@ function body() {
   const days = Array.from({ length: 7 }, (_, i) => addDays(ctx.start, i));
   const rows = days.map(d => {
     const ids = (S.plan[d] || []).filter(id => BY[id]);
-    const real = ids.reduce((a, id) => a + (prog(id).fr ? 0 : BY[id].mins / m.planSpeed), 0);
-    const need = isRest(d) ? 0 : m.perDay, past = d < t;
+    // Covered: planned lectures not yet watched, plus (today) what's already been watched today,
+    // against the day's share of new lectures in the plan (newNeedOn, as on Today and the planner).
+    const real = ids.reduce((a, id) => a + (prog(id).fr ? 0 : BY[id].mins / m.planSpeed), 0) + (d === t ? m.frDoneToday : 0);
+    const past = d < t, need = past ? 0 : newNeedOn(d);
     const subj = [...new Set(ids.map(id => BY[id].subject))];
     return `<li><button class="wk-day${past ? ' past' : ''}" data-act="wk-open" data-v="${d}" ${past ? 'disabled' : ''}>
       <span class="wk-l"><b>${d === t ? 'Today' : fmtDow(d)}</b>${isRest(d) ? '<span class="pill">rest</span>' : ''}</span>
       <span class="wk-m"><span class="bar-line"><i style="width:${need ? Math.min(100, (real / need) * 100) : real ? 100 : 0}%"></i></span>
-        <span class="small muted num">${ids.length ? `${mins(real)} · ${subj.map(s => `${subjDot(s)}${h(s)}`).join(' ')}` : past ? '' : need ? `Empty · needs ${mins(need)}` : 'Rest'}</span></span>
+        <span class="small muted num">${ids.length ? `${mins(real)}${need ? ` of ${mins(need)}` : ''} · ${subj.map(s => `${subjDot(s)}${h(s)}`).join(' ')}` : past ? '' : need ? `${real >= 0.5 ? `${mins(real)} watched · ` : 'Empty · '}needs ${mins(need)}` : isRest(d) ? 'Rest' : 'No new lectures needed'}</span></span>
     </button></li>`;
   }).join('');
   const label = ctx.start === weekStart(t) ? 'This week' : 'Next week';
@@ -34,7 +36,7 @@ function body() {
 export function openWeek(start) { ctx = { start: start || weekStart(today()), mode: S.ui.weekMode || 'mix' }; openSheet(body); }
 
 function fill() {
-  const m = metrics(), t = m.t, target = m.perDay || 120;
+  const m = metrics(), t = m.t;
   const taken = new Set(Object.values(S.plan).flat());
   const pool = VIDS.filter(v => !prog(v.id).fr && !taken.has(v.id));
   const take = pred => { const i = pool.findIndex(pred); return i < 0 ? null : pool.splice(i, 1)[0]; };
@@ -43,6 +45,9 @@ function fill() {
   for (let i = 0; i < 7; i++) {
     const d = addDays(ctx.start, i);
     if (d < t || isRest(d) || (S.plan[d] || []).length) continue;
+    // Each day up to its own share of new lectures (today: what's left of it after today's watching).
+    const target = d === t ? Math.max(0, newNeedOn(d) - m.frDoneToday) : newNeedOn(d);
+    if (target < 1) continue;
     const ids = []; let real = 0;
     const add = v => { ids.push(v.id); real += v.mins / m.planSpeed; };
     if (ctx.mode === 'mix') {

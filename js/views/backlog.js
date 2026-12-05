@@ -1,6 +1,6 @@
 // Backlogs and self-improvement: what skipping costs, today and as a habit, what's piled up,
 // and what your own data says to change. All numbers come from your plan and history.
-import { S, VIDS, BY, PASSES, REV, prog, passMins, metrics, paceInfo, needAtStart, simulate, hoursNeeded, phases, roadmap, revisionsDue, studyDays, isRest, addDays, dayDiff, today, parse,
+import { S, VIDS, BY, PASSES, prog, passMins, passBudget, metrics, paceInfo, needAtStart, simulate, hoursNeeded, phases, roadmap, revisionsDue, studyDays, isRest, addDays, dayDiff, today, parse, OVER_CAP,
   DOW_LONG, h, mins, hrs, pct, pctWor, plural, fmtDay, fmtDow, fmtDayYear, fmtDayFar } from '../core.js';
 import { sectionH, closeSheet } from '../ui.js';
 import { analysis } from './past.js';
@@ -12,16 +12,18 @@ import { ledger } from './duty.js';
 // curve, R = 0.9^(elapsed / interval)). It's an estimate to show the trend, not a measurement.
 const recall = (interval, late) => Math.pow(0.9, (interval + late) / Math.max(1, interval));
 
-// Past study days: what each needed when it began (needAtStart, the same figure Past days shows)
-// against the first-read runtime watched that day ÷ speed. Works for days the app wasn't opened.
+// Past study days that needed new lectures: what each needed when it began (needAtStart, the same
+// figure Past days shows, after the deadline too) against the first-read runtime watched that day
+// ÷ speed. Works for days the app wasn't opened. Days that needed nothing (WOR done) don't count.
 function dayRows(m, n) {
   const out = [], fr = {};
   for (const v of VIDS) { const f = prog(v.id).fr; if (f) fr[f.d] = (fr[f.d] || 0) + v.mins / m.planSpeed; }
   for (let i = 1; i <= n; i++) {
     const d = addDays(m.t, -i);
-    if (isRest(d) || d < S.settings.start || d > S.settings.target) continue;
+    if (isRest(d) || d < S.settings.start) continue;
     const tgt = needAtStart(d), real = fr[d] || 0;
-    out.push({ d, tgt, real, met: tgt ? real >= tgt * 0.9 : real > 0, missed: tgt ? real < tgt * 0.5 : !real });
+    if (!tgt) continue;
+    out.push({ d, tgt, real, met: real >= tgt * 0.9, missed: real < tgt * 0.5 });
   }
   return out;
 }
@@ -145,7 +147,7 @@ function plansCard(m) {
 
 export function view() {
   const m = metrics(), st = S.settings, t = m.t;
-  const T = m.perDay, remReal = m.frBase / m.planSpeed; // left at the start of today
+  const remReal = m.frBase / m.planSpeed; // left at the start of today
   const left = m.daysLeft;
   // 1. Skip today
   const due = m.due;
@@ -176,6 +178,10 @@ export function view() {
     return { s, finish, late: lateOf(finish), r2: after(finish), catchUp };
   });
   const real = frS.mins > 0 && PI.days ? { finish: PI.finish, late: PI.late, r2: after(PI.finish) } : null;
+  // Skipping today: the same study days the first read takes, starting tomorrow.
+  const skipFinish = frS.days ? nthStudyDay(addDays(t, 1), frS.days) : null;
+  // Today's goal in its parts (they add up to it): new lectures + revisions still due + revision done.
+  const todayParts = [m.target > 0 ? `${mins(m.target)} of watching new videos` : '', due.length ? `${plural(due.length, 'revision')} still due (${mins(m.dueMins)})` : '', m.revDoneToday >= 0.5 ? `${mins(m.revDoneToday)} of revision already done` : ''].filter(Boolean);
   // 3. Backlog right now
   const overdue = due.filter(x => x.r.overdue > 0);
   const overdueMins = overdue.reduce((a, x) => a + x.r.budget, 0);
@@ -199,7 +205,8 @@ export function view() {
     const real = (m.byDay[d] || 0) + (m.sessDay[d] || 0);
     if (real) { run++; best = Math.max(best, run); } else if (!isRest(d) && d !== t) run = 0;
   }
-  const revDone = VIDS.flatMap(v => PASSES.slice(1).filter(k => prog(v.id)[k]).map(k => ({ took: passMins(v, prog(v.id)[k]), lim: Math.max(2, Math.round(v.mins * REV[k].budget)) })));
+  // Each against the limit it had on the day it was done (as Revisions and Revision times show it).
+  const revDone = VIDS.flatMap(v => PASSES.slice(1).filter(k => prog(v.id)[k]).map(k => ({ took: passMins(v, prog(v.id)[k]), lim: passBudget(v, k, prog(v.id)[k].d) })));
   const overRatio = revDone.length ? revDone.reduce((a, x) => a + x.took, 0) / revDone.reduce((a, x) => a + x.lim, 0) : null;
 
   const tile = (v, k, cls = '') => `<div class="stat ${cls}"><div class="v num">${v}</div><div class="k">${k}</div></div>`;
@@ -231,14 +238,17 @@ export function view() {
 
   ${sectionH('If you skip today')}
   <section class="card skip">
-    <p class="small" style="margin:0 0 12px">Today needs <b>${mins(m.goal)}</b>${due.length ? `: ${mins(T)} of watching new videos and ${due.length} revision${due.length > 1 ? 's' : ''} (${mins(m.dueMins)})` : ' of new videos'}. Skipping it means:</p>
+    ${!m.goal ? `<p class="small" style="margin:0">Nothing is due today${isRest(t) ? ': it\'s a rest day' : ''}, so skipping it costs nothing.</p>` : `
+    <p class="small" style="margin:0 0 12px">Today needs <b>${mins(m.goal)}</b>${todayParts.length > 1 ? `: ${todayParts.join(' + ')}` : m.target > 0 ? ' of watching new videos' : ' of revision'}. Skipping it means:</p>
     <ul class="conseq">
-      <li><b>Every remaining study day gets heavier.</b> Your new-video target goes from ${mins(perDayNow)} to <b>${mins(perDaySkip)}</b> a day for the next ${Math.max(0, left - 1)} study days, until ${fmtDay(st.target)}.</li>
+      ${!m.target ? '' : m.overdue || left <= 0 ? `<li><b>Your finish moves a study day later.</b> With the deadline gone, each study day asks for what's left, at most ${mins(OVER_CAP)}. Skip today and WOR's first watch ends ${skipFinish ? fmtDayFar(skipFinish) : 'more than 10 years from now'} instead of ${frS.to ? fmtDayFar(frS.to) : 'soon'}.</li>`
+        : left > 1 ? `<li><b>Every remaining study day gets heavier.</b> Your new-video target goes from ${mins(perDayNow)} to <b>${mins(perDaySkip)}</b> a day for the next ${plural(left - 1, 'study day')}, until ${fmtDay(st.target)}.</li>`
+        : `<li><b>Today is the last study day before ${fmtDay(st.target)}.</b> Skip it and the deadline is missed with ${hrs(remReal)} of new videos still to watch.</li>`}
       ${due.length ? `<li><b>${due.length} revision${due.length > 1 ? 's' : ''} land on tomorrow</b> on top of tomorrow's own, and every later revision of ${due.length > 1 ? 'those videos' : 'that video'} slides a day too.</li>
       <li><b>Memory drops while they wait.</b> Estimated recall for today's revisions: about ${pct(dueRecallNow)} if done today, ${pct(dueRecallSkip)} tomorrow, ${pct(dueRecallWeek)} if they wait a week. The lower it gets, the longer the revision takes.</li>` : ''}
-      <li><b>Your ${m.streak}-day streak resets</b>${m.streak >= 3 ? `. Your best so far is ${best} days` : ''}.</li>
+      ${m.streak && !isRest(t) && !(m.byDay[t] || m.sessDay[t]) ? `<li><b>Your ${m.streak}-day streak resets</b>${m.streak >= 3 ? `. Your best so far is ${best} days` : ''}.</li>` : ''}
       ${!isRest(t) ? `<li><b>Missing one day is fine; missing two in a row is how a habit breaks.</b> If today can't be a full day, ${mins(Math.min(30, m.goal))} still counts and keeps the streak.</li>` : ''}
-    </ul>
+    </ul>`}
   </section>
 
   ${sectionH('If it becomes a habit', 'skipping study days each week')}

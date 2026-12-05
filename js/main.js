@@ -46,7 +46,7 @@ function quickActions() {
       <li class="item"><span class="rbadge" style="--h:215">${ICON.test}</span><button class="open" data-act="qa-test"><div class="t">Log a test</div><div class="s">Grand test, subject test or PYQ set</div></button></li>
       <li class="item"><span class="rbadge" style="--h:0">${ICON.bug}</span><button class="open" data-act="qa-mistake"><div class="t">Log a mistake</div><div class="s">Pulls that video's next revision forward</div></button></li>
       <li class="item"><span class="rbadge" style="--h:45">📌</span><button class="open" data-act="qa-pins"><div class="t">High-yield sheet</div><div class="s">Facts you've pinned, by subject</div></button></li>
-      <li class="item"><span class="rbadge" style="--h:160">🔁</span><button class="open" data-act="revisions" data-v="r1"><div class="t">Revisions</div><div class="s">R1–R5 with dates, limits and time taken</div></button></li>
+      <li class="item"><span class="rbadge" style="--h:160">🔁</span><button class="open" data-act="revisions" data-v="r1"><div class="t">Revisions</div><div class="s">R1–R4 with dates, limits and time taken</div></button></li>
       <li class="item"><span class="rbadge" style="--h:190">🗓</span><button class="open" data-act="day"><div class="t">Day planner</div><div class="s">Plan study hours; see sleep, duty and what you did on a timeline</div></button></li>
       <li class="item"><span class="rbadge" style="--h:210">📅</span><button class="open" data-act="past"><div class="t">Past days</div><div class="s">Day by day: what you did, where the backlog came from, fix entries</div></button></li>
       <li class="item"><span class="rbadge" style="--h:10">⚠️</span><button class="open" data-act="backlog"><div class="t">Backlogs and self-improvement</div><div class="s">What skipping costs, and how to get back</div></button></li>
@@ -227,11 +227,16 @@ document.addEventListener('gesturestart', e => e.preventDefault());
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && sheetOpen()) { closeSheet(); render(); } });
 document.addEventListener('pg27:render', () => render());
 
-// Redraw when the app comes back, so "today" rolls over after midnight.
+// Redraw when the app comes back, so "today" rolls over after midnight; and if it stays open
+// across midnight, redraw once the day changes (when nothing is being typed or edited).
 let lastDay = today();
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') { if (today() !== lastDay) lastDay = today(); render(); }
+  if (document.visibilityState === 'visible') { lastDay = today(); render(); }
 });
+setInterval(() => {
+  if (today() === lastDay || document.visibilityState !== 'visible' || sheetOpen() || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) return;
+  lastDay = today(); render();
+}, 60 * 1000);
 
 if (S.ui.focusOpen) S.ui.focusOpen = false;
 if (S.ui.watchOpen && !S.watch) S.ui.watchOpen = false;

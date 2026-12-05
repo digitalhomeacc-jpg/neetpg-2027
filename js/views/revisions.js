@@ -30,7 +30,7 @@ export function view() {
   const totalLimit = all.reduce((a, r) => a + r.lim, 0);
   const doneLimit = done.reduce((a, r) => a + r.lim, 0);
   const taken = done.reduce((a, r) => a + r.took, 0);
-  const pending = all.filter(r => ['overdue', 'today', 'due'].includes(r.state));
+  const pending = all.filter(r => ['overdue', 'today'].includes(r.state)); // due now: today's and overdue
   const over = done.filter(r => r.took > r.lim * 1.15).length;
   const counts = Object.fromEntries(PASSES.slice(1).map(kk => [kk, VIDS.filter(v => prog(v.id)[kk]).length]));
   const stateTxt = r => r.state === 'done' ? `<span class="good-t">✓ ${fmtDow(r.date)}</span>`
@@ -45,9 +45,9 @@ export function view() {
     <div class="stats" style="margin:0">
       <div class="stat"><div class="v num">${hrs(totalLimit)}</div><div class="k">total time limit (all ${VIDS.length})</div></div>
       <div class="stat ${taken > doneLimit * 1.15 ? 'warn' : 'good'}"><div class="v num">${hrs(taken)}</div><div class="k">total time taken (${done.length} done)</div></div>
-      <div class="stat"><div class="v num">${hrs(pending.reduce((a, r) => a + r.lim, 0))}</div><div class="k">${pending.length} due now or soon</div></div>
+      <div class="stat"><div class="v num">${hrs(pending.reduce((a, r) => a + r.lim, 0))}</div><div class="k">${pending.length} due now (today and overdue)</div></div>
     </div>
-    <p class="hint">${k.toUpperCase()} gets ${Math.round(REV[k].budget * 100)}% of each video's runtime. ${blockMode() ? `Revised by subject: a subject's ${k.toUpperCase()} opens ${BLOCK_GAP[k]} days after it finished ${k === 'r1' ? 'its first watch' : PASSES[PASSES.indexOf(k) - 1].toUpperCase()}. Start any one early to revise ahead.` : ''} ${done.length ? `Done ones used ${Math.round((taken / Math.max(1, doneLimit)) * 100)}% of their limits${over ? `, ${over} ran over` : ''}.` : ''} Tap a time to enter what it really took.</p>
+    <p class="hint">${k.toUpperCase()} gets ${Math.round(REV[k].budget * 100)}% of each video's runtime (30% less in the last six weeks before the exam). ${blockMode() ? `Revised by subject: a subject's ${k.toUpperCase()} opens ${BLOCK_GAP[k]} days after it finished ${k === 'r1' ? 'its first watch' : PASSES[PASSES.indexOf(k) - 1].toUpperCase()}. Start any one early to revise ahead.` : ''} ${done.length ? `Done ones used ${Math.round((taken / Math.max(1, doneLimit)) * 100)}% of their limits${over ? `, ${over} ran over` : ''}.` : ''} Tap a time to enter what it really took.</p>
   </section>
   <div class="chips" style="margin:6px 0">${[['active', 'Due & done'], ['done', 'Done only'], ['all', 'All videos']].map(([v, l]) => `<button class="chip" data-act="rv-show" data-v="${v}" aria-pressed="${show === v}">${l}</button>`).join('')}</div>
   ${list.length ? `<div class="card flush rtable">
@@ -60,7 +60,7 @@ export function view() {
         : ['overdue', 'today', 'due', 'waiting'].includes(r.state) ? `<button class="rt-go" data-act="revise" data-id="${r.v.id}">Start</button>` : '<span class="faint">—</span>'}
     </div>`).join('')}
     <div class="rt-row rt-foot"><span>Total (${list.length})</span><span></span><span class="num">${hrs(list.reduce((a, r) => a + r.lim, 0))}</span><span class="num">${hrs(list.reduce((a, r) => a + (r.took || 0), 0))}</span></div>
-  </div>` : `<section class="card empty"><div class="ei">🧠</div><div class="e1">No ${k.toUpperCase()}s yet</div>${k === 'r1' ? 'R1 falls due 3 days after you first watch a video.' : `${k.toUpperCase()} comes after ${PASSES[PASSES.indexOf(k) - 1].toUpperCase()}.`}</section>`}`,
+  </div>` : `<section class="card empty"><div class="ei">🧠</div><div class="e1">No ${k.toUpperCase()}s yet</div>${k === 'r1' ? (blockMode() ? `A subject's R1 opens ${BLOCK_GAP.r1} days after you've watched all its videos.` : `R1 falls due ${REV.r1.gap} days after you first watch a video.`) : `${k.toUpperCase()} comes after ${PASSES[PASSES.indexOf(k) - 1].toUpperCase()}.`}</section>`}`,
   };
 }
 

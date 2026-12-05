@@ -5,8 +5,8 @@
 import { S, VIDS, BY, PASSES, PLABEL, FOCUS_KINDS, metrics, paceInfo, pctWor, forecast, exams, studyDays, prog, passMins, isRest, addDays, today, save, uid, h, mins, hrs, fmtDow, fmtDay, fmtDayFar } from '../core.js';
 import { sectionH, openSheet, closeSheet, toast, more } from '../ui.js';
 import { ledger, bar } from './duty.js';
-import { actual, onPlan, blocksOn } from './dayview.js';
-import { DOW_SHORT, weekStart, dow, plural } from '../core.js';
+import { actual, onPlan, timedMins, blocksOn } from './dayview.js';
+import { DOW_SHORT, weekStart, dow, plural, OVER_CAP } from '../core.js';
 
 const KIND = Object.fromEntries(FOCUS_KINDS);
 
@@ -54,7 +54,9 @@ export function pastDays() {
     watchedSoFar += r.watched;
     const R1 = Math.max(0, m.total - watchedSoFar), N1 = addDays(r.d, 1) <= st.target ? left(addDays(r.d, 1)) : 0;
     r.left0 = R0; r.left1 = R1; r.days0 = N0; r.days1 = N1;
-    r.need0 = N0 ? R0 / spd / N0 : R0 / spd; r.need1 = N1 ? R1 / spd / N1 : R1 / spd;
+    // Once no study day is left before the deadline: everything left, at most 6h a study day
+    // (the same rule as needsOn and today's target).
+    r.need0 = N0 ? R0 / spd / N0 : Math.min(R0 / spd, OVER_CAP); r.need1 = N1 ? R1 / spd / N1 : Math.min(R1 / spd, OVER_CAP);
     if (!r.rest) sdays++;
     cum += r.watched;
     r.pace = sdays ? cum / spd / sdays : 0; // watching minutes per study day, average so far
@@ -68,6 +70,8 @@ export function pastDays() {
 }
 
 const wh = (mm, speed) => hrs(mm / speed); // runtime → hours of watching at your speed
+// How a day's need was made: what's left over the study days left, or, past the deadline, the 6h cap.
+const spread = (left, days, speed) => days ? `${hrs(left / speed)} over ${plural(days, 'study day')}` : `${hrs(left / speed)} left after the deadline, at most ${mins(OVER_CAP)} a day`;
 function itemRow(it) {
   if (it.type === 'session') return `<li class="item past-it"><span class="rbadge" style="--h:200">${(KIND[it.s.kind] || 'Study').slice(0, 2)}</span>
     <div class="grow"><div class="t">${h(KIND[it.s.kind] || 'Study')}</div><div class="s num">${mins(it.s.m)}${it.s.t ? ` · ended ${new Date(it.s.t).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}` : ''}</div></div>
@@ -98,7 +102,7 @@ export function analysis() {
     if (!rest || L.study) { A.dow[w].n++; A.dow[w].m += L.study; }
     const wk = weekStart(d); A.weeks[wk] = (A.weeks[wk] || 0) + L.study;
     const pl = blocksOn(d).reduce((a, b) => a + b.mins, 0);
-    if (pl) { const act = actual(d); A.planned += pl; A.plannedDone += L.study; A.onPlan += onPlan(d, act); A.timed += act.timed.reduce((a, x) => a + x.b - x.a, 0); }
+    if (pl) { const act = actual(d); A.planned += pl; A.plannedDone += L.study; A.onPlan += onPlan(d, act); A.timed += timedMins(act); }
   }
   for (const v of VIDS) for (const k of PASSES) { const x = prog(v.id)[k]; if (x && x.d >= st.start && x.d <= t) { A.kinds[k] += passMins(v, x); if (k === 'fr') A.frCount++; else A.revCount++; } }
   for (const x of S.sessions) if (x.d >= st.start && x.d <= t) A.focus[x.kind] = (A.focus[x.kind] || 0) + x.m;
@@ -223,7 +227,7 @@ function workloadCard(P) {
   const asc = [...P.rows].reverse(), sp = P.speed, first = asc[0], tr = asc[asc.length - 1];
   if (!first) return '';
   const nowNeed = metrics().perDay, startNeed = first.need0, ch = nowNeed - startNeed;
-  const studyPast = asc.filter(r => !r.today && !r.rest && r.d <= P.target);
+  const studyPast = asc.filter(r => !r.today && !r.rest);
   const missed = studyPast.filter(r => !r.watched), short = studyPast.filter(r => r.watched < r.need0 - 0.5);
   const shortfall = studyPast.reduce((x, r) => x + Math.max(0, r.need0 - r.watched / sp), 0);
   // One more skipped study day today: the same work over one day fewer.
@@ -267,20 +271,21 @@ export function view() {
     const n = r.items.filter(x => x.type === 'pass' && x.k === 'fr').length;
     const name = r.today ? 'Today' : r.d === addDays(today(), -1) ? 'Yesterday' : fmtDow(r.d);
     const sub = r.rest ? `Rest day · watched ${mins(w)}` : `Watched ${mins(w)} of ${mins(r.need0)} needed`;
-    const right = r.today ? `<span class="faint small">in progress</span><small>need ${mins(r.need0)}/day</small>`
+    const right = r.today ? `<span class="faint small">in progress</span><small>need ${mins(r.rest ? r.need1 : r.need0)}/day</small>`
       : r.rest && Math.abs(ch) < 0.5 ? `<span class="muted">±0</span><small>need ${mins(r.need1)}/day</small>`
       : `${Math.abs(ch) < 0.5 ? '±0' : `${ch > 0 ? '▲' : '▼'} ${mins(Math.abs(ch))}`}<small>need ${mins(r.need1)}/day</small>`;
     let story = '';
-    if (r.today) story = `<p class="small">Today started needing <b>${mins(r.need0)}</b> of watching (${hrs(r.left0 / sp)} of first read over ${plural(r.days0, 'study day')}). ${w ? `Watched so far: <b>${mins(w)}</b>.` : 'Nothing watched yet.'} ${!r.rest && r.days0 > 1 ? `If today ends here, every remaining day needs <b>${mins(r.need1)}</b> (${dm(ch)}).` : ''}</p>`;
+    if (r.today && !r.rest) story = `<p class="small">Today started needing <b>${mins(r.need0)}</b> of watching (${spread(r.left0, r.days0, sp)}). ${w ? `Watched so far: <b>${mins(w)}</b>.` : 'Nothing watched yet.'} ${r.days0 > 1 ? `If today ends here, every remaining day needs <b>${mins(r.need1)}</b> (${dm(ch)}).` : ''}</p>`;
     else if (r.rest) story = `<p class="small">A rest day isn't counted, so it didn't change the need (${mins(r.need1)} a study day).${w ? ` You watched ${mins(w)} anyway, which lowered it ${dm(ch).replace('−', '')}.` : ''}</p>`;
     else {
       const gap = r.need0 - w;
       story = `<div class="wl-steps small">
-        <div><span>Needed at start</span><b class="num">${mins(r.need0)}</b><em>a day · ${hrs(r.left0 / sp)} over ${r.days0} days</em></div>
+        <div><span>Needed at start</span><b class="num">${mins(r.need0)}</b><em>a day · ${spread(r.left0, r.days0, sp)}</em></div>
         <div><span>Watched</span><b class="num ${w + 0.5 < r.need0 ? 'bad-t' : 'good-t'}">${mins(w)}</b><em>${plural(n, 'lecture')}${r.real > r.watched / sp + 0.5 ? ` · ${mins(r.real)} studied in all` : ''}</em></div>
-        <div><span>Needed after</span><b class="num ${tone}">${mins(r.need1)}</b><em>a day · ${hrs(r.left1 / sp)} over ${r.days1} days</em></div>
+        <div><span>Needed after</span><b class="num ${tone}">${mins(r.need1)}</b><em>a day · ${spread(r.left1, r.days1, sp)}</em></div>
       </div>
       <p class="small">${Math.abs(gap) < 0.5 ? 'You watched exactly what the day needed, so the need stayed the same.'
+        : !r.days1 ? `<b>${mins(Math.abs(gap))}</b> ${gap > 0 ? 'short' : 'more than needed'}. With the deadline gone, each study day asks for what's left, at most ${mins(OVER_CAP)}: now <b class="${gap > 0 ? 'bad-t' : 'good-t'}">${mins(r.need1)}</b>.`
         : gap > 0 ? `<b>${mins(gap)}</b> short. Spread over the ${plural(r.days1, 'study day')} left, that's <b class="bad-t">${dm(ch)}</b> on every one of them.`
         : `<b>${mins(-gap)}</b> more than needed. Spread over the ${plural(r.days1, 'study day')} left, that's <b class="good-t">${dm(ch)}</b> off every one of them.`}
         Behind your starting plan (${wh(P.rows.find(x => x.share > 0)?.share || 0, sp)} every study day) after this day: <b>${r.after > 0 ? wh(r.after, sp) : 'nothing'}</b>. Pace so far ${mins(r.pace)} a study day, first read ${finishLine(r.finish, P.target, r.pace)}.</p>`;

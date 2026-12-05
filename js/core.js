@@ -212,9 +212,10 @@ function rawRev(v, t) {
   const m = S.mistakes.filter(x => x.video === v.id && !x.done && x.date >= prev.d).map(x => addDays(x.date, 2)).sort()[0];
   const pulled = m && m < due;
   if (pulled) due = m;
-  // Final six weeks: every revision gets 30% less time.
-  const tight = dayDiff(t, S.settings.exam) <= 42 ? 0.7 : 1;
-  return { k, due, pulled, gap, prev: prev.d, tight: tight < 1, budget: Math.max(2, Math.round(v.mins * REV[k].budget * tight)), overdue: dayDiff(due, t) };
+  // Its limit is the one for the day it's done: the due date, or today once it's due. (Final six
+  // weeks: every revision gets 30% less time.)
+  const on = due > t ? due : t;
+  return { k, due, pulled, gap, prev: prev.d, tight: dayDiff(on, S.settings.exam) <= 42, budget: passBudget(v, k, on), overdue: dayDiff(due, t) };
 }
 
 // Smoothing: when too many revisions land on one day, move some R2–R4 up to a quarter
@@ -336,7 +337,8 @@ function blockRev(v, t) {
   if (!k) return { k: null, complete: true };
   const i = PASSES.indexOf(k), prev = p[PASSES[i - 1]];
   const plan = blockDue()[v.id];
-  const budget = passBudget(v, k, t);
+  // The limit for the day it's planned on (the plan lays each day out with exactly that).
+  const budget = plan && plan.k === k ? plan.budget : passBudget(v, k, t);
   if (!plan || plan.k !== k) {
     // Its subject hasn't finished the round before (or isn't fully watched yet).
     return { k, due: null, waiting: true, gap: 0, prev: prev.d, budget, overdue: -999 };
@@ -349,7 +351,10 @@ export function revInfo(v, t = today()) {
   const r = rawRev(v, t);
   if (!r?.k) return r;
   const adj = smoothing(today())[v.id];
-  if (adj && adj.k === r.k && !r.pulled) { r.due = adj.due; r.moved = adj.from; r.overdue = dayDiff(r.due, t); }
+  if (adj && adj.k === r.k && !r.pulled) {
+    r.due = adj.due; r.moved = adj.from; r.overdue = dayDiff(r.due, t);
+    const on = r.due > t ? r.due : t; r.budget = passBudget(v, r.k, on); r.tight = dayDiff(on, S.settings.exam) <= 42;
+  }
   return r;
 }
 export function revisionsDue(t = today()) {
@@ -363,30 +368,46 @@ export function revisionsOn(d) {
 // The day's numbers, the one formula for every screen and for the reminders. R = first-read
 // runtime still to watch at the start of day d; sp = planning speed; due = revisions due by d;
 // revDone = revision minutes already done that day.
-//   new videos = R ÷ sp ÷ study days from d to the deadline (0 on a rest day; after the
-//                deadline, everything left, at most 6h)
+//   new videos = R ÷ sp ÷ study days from d (or your start date, if later) to the deadline;
+//                0 on a rest day and before your start date; once no study day is left before
+//                the deadline, everything left, at most 6h a study day
 //   goal       = new videos + revisions due + revisions already done that day
 //   minimum    = half the new videos (your "bare minimum" share) + revisions, at most 2h of them
+export const OVER_CAP = 6 * 60;
 export function needsOn(d, R, sp, due, revDone = 0) {
-  const st = S.settings, rest = isRest(d), overdue = d > st.target && R > 0;
-  const left = d <= st.target ? studyDays(d, st.target) : 0;
-  const target = overdue ? Math.min(R / sp, 6 * 60) : rest || !left ? 0 : R / sp / left;
+  const st = S.settings, rest = isRest(d), before = d < st.start, overdue = d > st.target && R > 0;
+  const left = d <= st.target ? studyDays(before ? st.start : d, st.target) : 0;
+  const target = rest || before || R <= 0 ? 0 : left ? R / sp / left : Math.min(R / sp, OVER_CAP);
   const dueMins = due.reduce((a, x) => a + x.r.budget, 0);
   const must = []; let mustMins = 0;
   for (const x of due) { if (must.length && mustMins + x.r.budget > MUST_REV_CAP - Math.min(revDone, MUST_REV_CAP)) break; must.push(x); mustMins += x.r.budget; }
   const goal = target + dueMins + revDone;
-  const minimum = (rest ? 0 : target * (st.minPct ?? 0.5)) + Math.min(MUST_REV_CAP, mustMins + revDone);
+  const minimum = target * (st.minPct ?? 0.5) + Math.min(MUST_REV_CAP, mustMins + revDone);
   return { target, dueMins, must, mustMins, goal, minimum, rest, overdue, left };
 }
-// First-read need at the start of day d: runtime not yet watched before d, ÷ speed, ÷ study days
-// from d to the deadline. For today it equals today's target; for past days it's what that day
-// asked for when it began.
+// First-read need at the start of day d (needsOn with what was not yet watched before d): what a
+// past day asked for when it began. For today it equals today's target.
 export function needAtStart(d) {
-  const st = S.settings, m = metrics();
   const R = VIDS.reduce((a, v) => { const f = prog(v.id).fr; return a + (f && f.d < d ? 0 : v.mins); }, 0);
-  if (isRest(d) || d > st.target) return 0;
-  const n = studyDays(d, st.target);
-  return n ? R / m.planSpeed / n : 0;
+  return needsOn(d, R, metrics().planSpeed, []).target;
+}
+
+// A coming day's numbers if every day before it does its share (the plan), one rule for every
+// screen that shows a later day. New lectures follow the roadmap's first read: today's per-day need
+// on each study day, what's left on its last day, 0 on rest days and once it's done. Revisions are
+// the ones planned for that day. Today's are today's own (target; revisions due + already done).
+export function newNeedOn(d) {
+  const m = metrics();
+  if (d === m.t) return m.target;
+  const fr = roadmap().stages[0];
+  if (d < m.t || !fr.from || d < fr.from || d > fr.to || isRest(d)) return 0;
+  const v = d < fr.to ? m.perDay : fr.mins - (fr.days - 1) * m.perDay;
+  return v > 0.5 ? v : 0;
+}
+export function revNeedOn(d) {
+  const m = metrics();
+  if (d === m.t) return m.dueMins + m.revDoneToday;
+  return d > m.t ? revisionsOn(d).reduce((a, x) => a + x.r.budget, 0) : 0;
 }
 
 // How the plan turns lecture runtime into watching time: your set speed, or (default, once
@@ -440,8 +461,8 @@ function metricsNow() {
   // unless you chose to plan with your set speed.
   const planSpeed = st.planBy !== 'set' && wMins >= 120 ? avgSpeed : st.speed;
   const remaining = total - done;
-  const restToday = isRest(t);
-  const daysLeft = t <= st.target ? studyDays(t, st.target) : 0;
+  const restToday = isRest(t), beforeStart = t < st.start;
+  const daysLeft = t <= st.target ? studyDays(beforeStart ? st.start : t, st.target) : 0;
   const overdue = t > st.target && remaining > 0;
   // Revisions: everything due today or overdue, plus what you've already revised today.
   const due = revisionsDue(t);
@@ -450,15 +471,17 @@ function metricsNow() {
   // Today's numbers come from the same formula as every other day's (needsOn), with what was
   // left at the start of today as the base.
   // The first read left at the start of today, the base of every per-day figure. Watching on a
-  // rest day isn't anyone's share, so it counts as done straight away (the roadmap does the same).
-  const frBase = remaining + (restToday ? 0 : frToday);
+  // rest day (or before your start date) isn't anyone's share, so it counts as done straight away
+  // (the roadmap does the same).
+  const frBase = remaining + (restToday || beforeStart ? 0 : frToday);
   const N = needsOn(t, frBase, planSpeed, due, revDoneToday);
   const { target, dueMins, must, mustMins, goal, minimum } = N;
-  // What each study day needs from here, even when today itself is a rest day.
-  const perDay = overdue ? target : daysLeft > 0 ? frBase / planSpeed / daysLeft : 0;
+  // What each study day needs from here, even when today itself is a rest day: the same rule as
+  // needsOn (once no study day is left before the deadline, everything left, at most 6h).
+  const perDay = frBase <= 0 ? 0 : daysLeft > 0 ? frBase / planSpeed / daysLeft : Math.min(frBase / planSpeed, OVER_CAP);
   const frDoneToday = frToday / planSpeed, doneToday = frDoneToday + revDoneToday;
   // Remember the day's numbers so the week strip can show how past days went.
-  if (goal && (!S.days[t] || Math.abs(S.days[t].t - goal) > 0.5 || Math.abs((S.days[t].min || 0) - minimum) > 0.5)) {
+  if ((goal || S.days[t]) && (!S.days[t] || Math.abs(S.days[t].t - goal) > 0.5 || Math.abs((S.days[t].min || 0) - minimum) > 0.5)) {
     S.days[t] = { t: Math.round(goal), min: Math.round(minimum) }; save();
   }
 
@@ -485,7 +508,7 @@ function metricsNow() {
     wMins,
     t, total, done, doneCount, remaining, frToday, frBase, realToday, frRealToday, frDoneToday, doneToday, realAll, avgSpeed, planSpeed, byDay, sessDay, otherToday, otherAll,
     due, dueMins, must, mustMins, revDoneToday, revDoneCount, goal, minimum,
-    restToday, daysLeft, overdue, target, perDay, totalDays, elapsed, expected, behind, streak,
+    restToday, beforeStart, daysLeft, overdue, target, perDay, totalDays, elapsed, expected, behind, streak,
     examDays: dayDiff(t, st.exam),
   };
 }
@@ -511,7 +534,7 @@ export function forecast(m, realPerDay = m.perDay) {
   const pool = [...carried.map(id => BY[id]), ...VIDS.filter(v => !watched(v.id) && !plannedAhead.has(v.id) && !carried.includes(v.id))];
   let ahead = plannedAhead.size;
   for (let d = t, guard = 0; (pool.length || ahead) && guard < 1500; d = addDays(d, 1), guard++) {
-    const rest = isRest(d);
+    const rest = isRest(d) || d < S.settings.start;
     const mine = (S.plan[d] || []).filter(id => BY[id] && !watched(id));
     const cap = rest ? 0 : d === t ? Math.max(0, realPerDay - m.frDoneToday) : realPerDay; // new-video time already covered today (runtime ÷ speed; revisions don't count)
     const day = { date: d, cap, items: [], total: 0, planned: (S.plan[d] || []).length > 0 };
@@ -539,7 +562,7 @@ export function simulate(capMin, { until = S.settings.exam } = {}) {
   if (blockMode()) {
     // Each day: up to that day's revision time for revisions (by subject), the rest of the
     // day's hours for new videos.
-    const dayCap = d => { let c = isRest(d) ? 0 : Math.min(capMin, freeMinutes(d) ?? capMin); if (d === t) c = Math.max(0, c - m.realToday); return c; };
+    const dayCap = d => { let c = isRest(d) || d < S.settings.start ? 0 : Math.min(capMin, freeMinutes(d) ?? capMin); if (d === t) c = Math.max(0, c - m.realToday); return c; };
     const revCap = d => isRest(d) ? Math.min(revTimeOn(d), freeMinutes(d) ?? revTimeOn(d)) : Math.min(revTimeOn(d), dayCap(d));
     const queue = forecast(m, Math.max(30, capMin)).flatMap(d => d.items.map(x => x.v));
     const r = runBlocks({ from: t, until, revCap, watch: { queue, speed: m.planSpeed, newCap: (d, used) => Math.max(0, dayCap(d) - used) } });
@@ -553,7 +576,7 @@ export function simulate(capMin, { until = S.settings.exam } = {}) {
   for (const k of PASSES.slice(1)) { passLeft[k] = VIDS.filter(v => !prog(v.id)[k]).length; if (!passLeft[k]) passDone[k] = t; }
   let finish = m.remaining <= 0 ? t : null, revPeak = 0, revTotal = 0, newTotal = 0, days = 0, lateMax = 0;
   for (let d = t, g = 0; d <= until && g < 1200; d = addDays(d, 1), g++) {
-    let avail = isRest(d) ? 0 : Math.min(capMin, freeMinutes(d) ?? capMin);
+    let avail = isRest(d) || d < S.settings.start ? 0 : Math.min(capMin, freeMinutes(d) ?? capMin);
     if (d === t) avail = Math.max(0, avail - m.realToday);
     const tight = dayDiff(d, exam) <= 42 ? 0.7 : 1;
     const due = revs.filter(r => r.due <= d).sort((a, b) => a.due.localeCompare(b.due));
@@ -690,7 +713,7 @@ export function roadmap() {
   // First read starts from what was left at the start of today (the same base as today's target),
   // and by default runs at exactly what the deadline needs, so both screens agree to the minute.
   const frDefault = m.perDay > 0 ? m.perDay / 60 : 2.5;
-  const todayStudy = !isRest(t);
+  const todayStudy = !isRest(t) && !m.beforeStart;
   const stages = ROAD.map(([k, label]) => {
     if (k === 'btr') return { k, label, days: Math.max(0, Math.round(R.btr ?? st.btrDays ?? 55)), mins: null, h: null };
     // First read: runtime at your speed. Revisions: the same per-lecture limit the rest of the app
@@ -705,8 +728,8 @@ export function roadmap() {
     // Whole study days; the tiny tolerance stops float rounding from adding a phantom day.
     return { k, label, total, mins, h, days: mins > 0 ? Math.ceil(mins / (h * 60) - 1e-6) : 0, ...(k === 'fr' ? { needH: frDefault } : {}) };
   });
-  // Lay the stages on study days, from today.
-  let cur = t;
+  // Lay the stages on study days, from today (or your start date, if that's later).
+  let cur = m.beforeStart ? st.start : t;
   for (const s of stages) {
     if (!s.days) { s.from = s.to = null; continue; }
     let d = cur, n = 0, from = null, to = null;
@@ -731,7 +754,7 @@ export function roadmap() {
 export function deadlineFor(perDayMin) {
   const fr = roadmap().stages[0];
   if (!(fr.mins > 0) || !(perDayMin > 0)) return null;
-  let n = Math.ceil(fr.mins / perDayMin - 1e-6), d = today(), last = null;
+  let n = Math.ceil(fr.mins / perDayMin - 1e-6), d = fr.from || today(), last = null;
   for (let g = 0; g < 4000 && n > 0; d = addDays(d, 1), g++) if (!isRest(d)) { last = d; n--; }
   return n > 0 ? null : last; // beyond ~11 years: no date
 }
@@ -742,7 +765,9 @@ export function phases() {
   const st = S.settings, exam = st.exam, R = roadmap().stages, by = k => R.find(s => s.k === k);
   const t = today(), fr = by('fr'), r1 = by('r1'), btr = by('btr'), r2 = by('r2'), r3 = by('r3'), r4 = by('r4');
   const p1end = fr.to || addDays(t, -1);
-  let p2start = r1.from || addDays(p1end, 1), p3start = btr.from || addDays(r1.to || p2start, 1);
+  // R1's phase starts the day after the first read ends, so rest days between the two (or today,
+  // once the first read is done) belong to it rather than to no phase at all.
+  let p2start = addDays(p1end, 1), p3start = btr.from || addDays(r1.to || p2start, 1);
   let p4start = r2.from || addDays(btr.to || p3start, 1), p5start = r4.from || addDays(r3.to || p4start, 1);
   // Keep them in order even when a stage is already done or has no days.
   if (p3start <= p2start) p3start = addDays(p2start, 1);

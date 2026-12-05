@@ -14,7 +14,8 @@
     const news = list(d.news, d.newN);
     if (kind === 'evening') {
       const real = s.today === t ? ((s.real && s.real[t]) || 0) : 0;
-      if (d.goal && real >= d.goal) return { title: `Target done: ${mins(real)} today`, body: 'Rest well.' };
+      if (!d.goal) return { title: 'Nothing was due today', body: real ? `You still put in ${mins(real)}. Rest well.` : 'Rest well.' };
+      if (real >= d.goal) return { title: `Target done: ${mins(real)} today`, body: 'Rest well.' };
       return {
         title: real ? `${mins(d.goal - real)} short of today's target` : `Not started today. Target is ${mins(d.goal)}`,
         body: d.revN ? `Revisions still due: ${revs}` : (news ? `Next up: ${news}` : 'Even 30 minutes keeps the streak going.'),

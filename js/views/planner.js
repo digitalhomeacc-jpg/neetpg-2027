@@ -1,6 +1,6 @@
 // Plan a day: pick the lectures you'll watch, against the time that day needs.
 import {
-  S, VIDS, BY, SUBJECTS, prog, save, metrics, today, addDays, isRest, revInfo, plannedOn,
+  S, VIDS, BY, SUBJECTS, prog, save, metrics, today, addDays, isRest, revInfo, plannedOn, newNeedOn,
   h, mins, sp, fmtDay, fmtDow, fmtDayLong, subjDot, subjHue, ankiQuery, vTags,
 } from '../core.js';
 import { openSheet, closeSheet, toast, ICON } from '../ui.js';
@@ -9,10 +9,14 @@ import { revTimeChips } from './revtime.js';
 let ctx = null; // { date, subject, q }
 
 function needed(m, d) {
-  // New-video time is the same every study day; revisions depend on what's due that day.
+  // New-lecture time: the day's share in the plan (newNeedOn, the figure every screen shows);
+  // revisions: what's due that day (today: still due).
   const rev = VIDS.map(v => revInfo(v, m.t)).filter(r => r?.k && (d === m.t ? r.due <= d : r.due === d));
-  return { newMins: isRest(d) ? 0 : d === m.t ? m.target : m.perDay, revMins: rev.reduce((a, r) => a + r.budget, 0), revN: rev.length };
+  return { newMins: newNeedOn(d), revMins: rev.reduce((a, r) => a + r.budget, 0), revN: rev.length };
 }
+// What a day's lectures already cover: the ones planned and not yet watched, plus (today) every
+// new lecture already watched today, in the same watching time as the target.
+const covered = (m, d, ids) => ids.reduce((a, id) => a + (prog(id).fr ? 0 : BY[id].mins / m.planSpeed), 0) + (d === m.t ? m.frDoneToday : 0);
 
 function candidates(m) {
   const q = ctx.q.trim().toLowerCase();
@@ -32,7 +36,7 @@ function candidates(m) {
 function body() {
   const m = metrics(), d = ctx.date;
   const ids = (S.plan[d] || []).filter(id => BY[id]);
-  const real = ids.reduce((a, id) => a + (prog(id).fr ? 0 : BY[id].mins / m.planSpeed), 0);
+  const real = covered(m, d, ids), watchedToday = d === m.t ? m.frDoneToday : 0;
   const need = needed(m, d);
   const target = need.newMins;
   const frac = target ? Math.min(1, real / target) : real ? 1 : 0;
@@ -48,7 +52,7 @@ function body() {
 
     <div class="plan-meter">
       <div class="row"><div class="grow"><div class="pm-big num">${mins(real)} <span class="faint">/ ${mins(target)}</span></div>
-        <div class="small ${diff >= 0 ? 'good-t' : 'muted'}">${!target ? 'No new-video target on a rest day' : diff >= -1 ? (diff > 15 ? `${mins(diff)} over the day's need` : 'Covers what the day needs') : `${mins(-diff)} more to cover the day`}</div></div>
+        <div class="small ${diff >= 0 ? 'good-t' : 'muted'}">${watchedToday >= 0.5 ? `${mins(watchedToday)} already watched today · ` : ''}${!target ? (isRest(d) ? 'No new-video target on a rest day' : 'No new lectures needed this day') : diff >= -1 ? (diff > 15 ? `${mins(diff)} over the day's need` : 'Covers what the day needs') : `${mins(-diff)} more to cover the day`}</div></div>
         ${need.revN ? `<div class="pm-rev"><b class="num">${mins(need.revMins)}</b><span>${need.revN} revision${need.revN > 1 ? 's' : ''}</span></div>` : ''}</div>
       <div class="bar-line"><i style="width:${frac * 100}%"></i></div>
     </div>
@@ -104,7 +108,7 @@ export const actions = {
   'pl-clear': () => { const was = [...list()], d = ctx.date; delete S.plan[d]; save(); toast('Day cleared', () => { S.plan[d] = was; save(); }); },
   'pl-fill': () => {
     const m = metrics(), target = needed(m, ctx.date).newMins || 60, l = list();
-    let real = l.reduce((a, id) => a + (prog(id).fr ? 0 : BY[id].mins / m.planSpeed), 0);
+    let real = covered(m, ctx.date, l);
     const taken = new Set(Object.values(S.plan).flat());
     const pool = VIDS.filter(v => !prog(v.id).fr && !taken.has(v.id) && (!ctx.subject || v.subject === ctx.subject));
     for (const v of pool) {

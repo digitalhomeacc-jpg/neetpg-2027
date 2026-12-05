@@ -10,7 +10,7 @@ import { rehearsalCard, finalCard } from './extras.js';
 import { backlogCard } from './backlog.js';
 import { todayCard as dayCard } from './dayview.js';
 import { account } from '../sync.js';
-import { paceInfo, studyDays, dayDiff, blockMode, exams, roadmap, needAtStart, revInfo, speedLabel, passBudget } from '../core.js';
+import { paceInfo, studyDays, dayDiff, blockMode, exams, roadmap, needAtStart, newNeedOn, revNeedOn, speedLabel, OVER_CAP } from '../core.js';
 import { revTimeChips, upNextHtml } from './revtime.js';
 import { todayCard } from './pyt.js';
 
@@ -26,7 +26,8 @@ function catchUp(m, st) {
   return `<section class="card catchup">
     <div class="cu-h">⚠️ At your pace since ${fmtDay(st.start)} (${mins(now)} of new lectures a finished study day), WOR's first watch ends ${when}.</div>
     <div class="cu-opts">
-      ${need > HUMAN_MAX ? `<div class="cu-opt"><b>${fmtDay(st.target)} can't be kept</b><span>It would take ${mins(need)} of new lectures every study day, more than anyone can watch. Move the deadline.</span></div>`
+      ${m.overdue ? `<button class="cu-opt" data-act="plan-day" data-v="${addDays(m.t, 1)}"><b>${fmtDay(st.target)} has passed</b><span>Every study day now asks for what's left, up to ${mins(OVER_CAP)} of new lectures (now ${mins(now)}). At that, WOR's first watch ends ${roadmap().stages[0].to ? fmtDayFar(roadmap().stages[0].to) : 'soon'}. Plan tomorrow →</span></button>`
+        : need > HUMAN_MAX ? `<div class="cu-opt"><b>${fmtDay(st.target)} can't be kept</b><span>It would take ${mins(need)} of new lectures every study day, more than anyone can watch. Move the deadline.</span></div>`
         : `<button class="cu-opt" data-act="plan-day" data-v="${addDays(m.t, 1)}"><b>+${mins(Math.max(0, need - now))} a study day</b><span>Watch ${mins(need)} of new lectures every study day (now ${mins(now)}), revisions on top, and keep ${fmtDay(st.target)}. Plan tomorrow →</span></button>`}
       ${p.finish && p.finish < addDays(st.exam, -60) ? `<button class="cu-opt" data-act="cu-deadline" data-v="${p.finish}"><b>Move deadline to ${fmtDayFar(p.finish)}</b><span>Keep your current pace. Later phases shift too.</span></button>`
         : `<div class="cu-opt"><b>Moving the deadline won't fix it</b><span>At this pace the first watch ends ${p.finish ? `on ${fmtDayFar(p.finish)}, too close to or after ${fmtDayFar(st.exam)}` : 'too far away'}. Watching a day has to go up.</span></div>`}
@@ -68,28 +69,26 @@ function greeting() {
   return hr < 5 ? 'Late night' : hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
 }
 
-// The week at a glance. Past days: what that day needed when it began (needAtStart) against the
-// first-read runtime watched that day ÷ speed; "missed" = a study day with nothing studied, "no new"
-// = something studied but no new lecture.
-// Today: today's ring. Later days: each study day's share from here (assuming today's is done)
-// plus the revisions falling due that day.
+// The week at a glance. Past days: what that day needed when it began (needAtStart, after the
+// deadline too) against the first-read runtime watched that day ÷ speed; "missed" = a day that
+// needed new lectures with nothing studied, "no new" = something studied but no new lecture.
+// Today: today's ring. Later days: what the plan asks of each (newNeedOn + revNeedOn: its share of
+// new lectures if every day before it does its own, plus the revisions planned for it).
 function weekStrip(m) {
-  const ws = weekStart(m.t), st = S.settings;
+  const ws = weekStart(m.t);
   const frByDay = {}; for (const v of VIDS) { const f = S.progress[v.id]?.fr; if (f) frByDay[f.d] = (frByDay[f.d] || 0) + v.mins; }
-  const revOn = {}; for (const { v, r } of VIDS.map(v => ({ v, r: revInfo(v) }))) if (r?.k && r.due > m.t) revOn[r.due] = (revOn[r.due] || 0) + passBudget(v, r.k, r.due);
   let cells = '';
   for (let i = 0; i < 7; i++) {
     const d = addDays(ws, i), real = (m.byDay[d] || 0) + (m.sessDay[d] || 0), rest = isRest(d);
-    const inPlan = d >= st.start && d <= st.target;
     let tgt, got;
     if (d === m.t) { tgt = m.goal; got = m.doneToday; }
-    else if (d < m.t) { tgt = inPlan ? needAtStart(d) : 0; got = (frByDay[d] || 0) / m.planSpeed; }
-    else { tgt = (rest || d > st.target ? 0 : m.perDay) + (revOn[d] || 0); got = 0; }
+    else if (d < m.t) { tgt = needAtStart(d); got = (frByDay[d] || 0) / m.planSpeed; }
+    else { tgt = newNeedOn(d) + revNeedOn(d); got = 0; }
     const frac = tgt ? got / tgt : real ? 1 : 0;
     const cls = [d === m.t ? 'now' : '', d > m.t ? 'future' : '', rest ? 'rest' : ''].join(' ');
     // The number under a day is the same quantity as its ring: watching (runtime ÷ speed), plus
     // revisions for today. A past day with only revisions or other study says "no new".
-    const sub = rest && !real ? 'rest' : d > m.t ? (tgt ? mins(tgt).replace(' min', 'm') : '') : got >= 0.5 ? mins(got).replace(' min', 'm') : real ? (d < m.t ? 'no new' : '') : d < m.t && inPlan && !rest ? 'missed' : '';
+    const sub = rest && !real ? 'rest' : d > m.t ? (tgt ? mins(tgt).replace(' min', 'm') : '') : got >= 0.5 ? mins(got).replace(' min', 'm') : real ? (d < m.t ? 'no new' : '') : d < m.t && tgt > 0 ? 'missed' : '';
     cells += `<button class="wd ${cls}" data-act="day" data-d="${d}" aria-label="Open ${d}"><div class="wl">${DOW[parse(d).getDay()]}</div>${miniRing(frac, rest ? 'restring' : '')}
       <div class="wn num">${parse(d).getDate()}</div><div class="ws num">${sub}</div></button>`;
   }
@@ -108,9 +107,15 @@ export function view() {
   const nDue = m.due.length;
   if (m.remaining <= 0 && !nDue) { status = 'All caught up'; line = 'WOR is watched and no revisions are due today.'; }
   else if (m.restToday && !nDue) { status = 'Rest day'; line = real ? `You still put in ${mins(real)}.` : 'Nothing due today. Enjoy it.'; }
+  else if (m.beforeStart && !nDue) { status = 'Not started yet'; line = `Your plan starts on ${fmtDayLong(st.start)}.${real ? ` You've already put in ${mins(real)}.` : ''}`; }
   else if (real >= goal) { status = 'Target done'; line = `${mins(real)} today. Anything extra lowers the days ahead.${clock}`; }
   else if (real > 0) { status = `${mins(goal - real)} to go`; line = `${mins(real)} of today's ${mins(goal)} done.${clock}`; }
-  else { status = `${mins(goal)} today`; line = `${nDue ? `${nDue} revision${nDue > 1 ? 's' : ''} + ` : ''}${mins(m.target)} of watching new videos at ${spTxt} (${mins(m.target * m.planSpeed)} of lecture runtime), to finish WOR by ${fmtDay(st.target)}.`; }
+  else {
+    status = `${mins(goal)} today`;
+    const newPart = m.target > 0 ? `${mins(m.target)} of watching new videos at ${spTxt} (${mins(m.target * m.planSpeed)} of lecture runtime), ${m.overdue
+      ? `${m.target < OVER_CAP - 0.5 ? 'everything left' : `the most a day holds (${mins(OVER_CAP)})`}: your ${fmtDay(st.target)} deadline has passed` : `to finish WOR by ${fmtDay(st.target)}`}` : '';
+    line = `${[nDue ? `${nDue} revision${nDue > 1 ? 's' : ''} (${mins(m.dueMins)})` : '', newPart].filter(Boolean).join(' + ')}.${m.restToday ? ' Rest day: no new videos.' : m.beforeStart ? ` New videos start on ${fmtDay(st.start)}.` : ''}`;
+  }
 
   const behindCls = m.behind / m.planSpeed > 60 ? 'bad' : m.behind > 0 ? 'warn' : 'good';
   // In hours of watching at your speed, like today's target and the Backlog card.
@@ -121,7 +126,7 @@ export function view() {
   const bonus = !mineToday && !(fc[0] && fc[0].date === m.t);
   const tmr = addDays(m.t, 1);
   const tmrIds = (S.plan[tmr] || []).filter(id => BY[id] && !prog(id).fr);
-  const tmrMins = tmrIds.reduce((a, id) => a + BY[id].mins / m.planSpeed, 0);
+  const tmrMins = tmrIds.reduce((a, id) => a + BY[id].mins / m.planSpeed, 0), tmrNeed = newNeedOn(tmr);
   let nextHtml = '', lastBlock = null, acc = 0;
   for (const { v, real, carried } of todayPlan) {
     nextHtml += videoItem(v, { showBlock: false, showSubject: true, real, note: carried ? 'carried over' : '' }); acc += real;
@@ -198,7 +203,7 @@ export function view() {
   <button class="card tomorrow" data-act="plan-day" data-v="${tmr}">
     <span class="rbadge" style="--h:215">${ICON.cal}</span>
     <span class="grow"><span class="t">${tmrIds.length ? `Tomorrow: ${tmrIds.length} lecture${tmrIds.length > 1 ? 's' : ''} · ${mins(tmrMins)}` : 'Plan tomorrow'}</span>
-      <span class="s">${tmrIds.length ? tmrIds.slice(0, 2).map(id => h(BY[id].title)).join(', ') + (tmrIds.length > 2 ? ` +${tmrIds.length - 2}` : '') : `Pick lectures for ${fmtDay(tmr)} against the ${mins(m.perDay)} it needs`}</span></span>
+      <span class="s">${tmrIds.length ? tmrIds.slice(0, 2).map(id => h(BY[id].title)).join(', ') + (tmrIds.length > 2 ? ` +${tmrIds.length - 2}` : '') : tmrNeed > 0 ? `Pick lectures for ${fmtDay(tmr)} against the ${mins(tmrNeed)} of new lectures it needs` : isRest(tmr) ? `${fmtDay(tmr)} is a rest day: no new lectures needed` : `No new lectures needed on ${fmtDay(tmr)}`}</span></span>
     <span class="faint">${ICON.chev}</span>
   </button>
   ${tmrIds.length ? `<button class="btn block anki-tmr" data-act="copy" data-q="${h(ankiQuery([...new Set(tmrIds.flatMap(id => vTags(BY[id])))], false))}">${ICON.copy}Copy tomorrow's topics for Anki</button>` : ''}` : ''}
@@ -236,7 +241,7 @@ export function view() {
     <div class="tile"><div class="k">Study days</div><div class="v num">${m.daysLeft}</div><div class="s">to ${fmtDay(st.target)} deadline</div></div>
   </section>
   <section class="card tiles" style="grid-template-columns:1fr;margin-top:-4px">
-    ${exams().filter(x => x.date >= m.t).map(x => `<div class="tile"><div class="k">${h(x.name || 'Exam')}</div><div class="v num">${dayDiff(m.t, x.date)} days</div><div class="s">${fmtDayYear(x.date)}</div></div>`).join('')}
+    ${exams().filter(x => x.date >= m.t).map(x => `<div class="tile"><div class="k">${h(x.name || 'Exam')}</div><div class="v num">${dayDiff(m.t, x.date) ? plural(dayDiff(m.t, x.date), 'day') : 'Today'}</div><div class="s">${fmtDayYear(x.date)}</div></div>`).join('')}
   </section>
 
   ${(() => { const p = paceInfo(); return p.days && m.frBase > 0 ? `<p class="small faint center">Your pace since ${fmtDay(st.start)}: ${mins(p.perDay)} of new lectures a finished study day. At it, WOR's first watch ends ${p.finish ? fmtDayFar(p.finish) : p.perDay > 0 ? 'more than 10 years from now' : 'never'}${p.late ? `, ${plural(p.late, 'study day')} late` : ''}.</p>` : ''; })()}

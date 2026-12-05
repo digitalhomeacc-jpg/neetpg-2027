@@ -1,5 +1,5 @@
 import {
-  S, VIDS, PASSES, metrics, paceInfo, forecast, simulate, finishDate, roadmap, ROAD, nextExam, exams, hoursNeeded, phases, currentPhase, save, dayDiff, addDays, weekStart, studyDays, revInfo, deadlineFor, speedLabel,
+  S, VIDS, PASSES, metrics, paceInfo, forecast, simulate, finishDate, roadmap, ROAD, nextExam, exams, hoursNeeded, phases, currentPhase, save, dayDiff, addDays, weekStart, studyDays, revInfo, deadlineFor, speedLabel, OVER_CAP,
   h, mins, hrs, sp, plural, fmtDay, fmtDow, fmtDayYear, subjDot, MON, parse,
 } from '../core.js';
 import { sectionH, CHECK, seg, more, tools, toast } from '../ui.js';
@@ -24,7 +24,7 @@ function frWhatIf(m, s) {
   const real = paceInfo().perDay;
   const E = moved ? frEstimate(v, m) : null;
   return `<div class="fr-wi small">
-    <div>Your deadline <b>${fmtDay(st.target)}</b> needs <b>${mins(m.perDay)}</b> of watching a study day (${hrs(s.mins * m.planSpeed)} of runtime left at ${speedLabel(m)}). Today's target uses this.</div>
+    <div>${m.overdue ? `Your deadline <b>${fmtDay(st.target)}</b> has passed, so each study day asks for what's left, at most ${mins(OVER_CAP)}: <b>${mins(m.perDay)}</b> of watching` : `Your deadline <b>${fmtDay(st.target)}</b> needs <b>${mins(m.perDay)}</b> of watching a study day`} (${hrs(s.mins * m.planSpeed)} of runtime left at ${speedLabel(m)}). Today's target uses this.</div>
     ${real > 0 ? `<div>Your real pace since ${fmtDay(st.start)}: <b class="${real + 0.5 < m.perDay ? 'bad-t' : 'good-t'}">${mins(real)}</b> a study day → ${frEstimate(real, m).line}. ${Math.round(real) !== v ? `<button class="linkish" data-act="fr-try" data-v="${Math.round(Math.max(5, real))}">Try it</button>` : ''}</div>` : ''}
     ${moved ? `<div class="fr-est">What if <b>${mins(v)}</b> a study day: ${E.line}.</div>
       <div class="btns">${E.d && E.d < st.exam && E.d !== st.target ? `<button class="btn small-btn primary" data-act="fr-deadline" data-v="${E.d}">Make ${yr(E.d, st.target)} my deadline</button>` : ''}<button class="btn small-btn" data-act="fr-try" data-v="">Back to ${mins(m.perDay)}</button></div>`

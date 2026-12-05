@@ -21,7 +21,7 @@ function body() {
   return `<div class="pgw-card">
     <div class="pgw-date">${fmtDayLong(t)}</div>
     <h1 class="pgw-hi">${greeting()}${name ? `,<br><span>${h(name)}</span>` : ''}</h1>
-    <div class="pgw-count"><b class="num">${toExam}</b><span>${toExam === 1 ? 'day' : 'days'} to ${h(nx.name)}</span></div>${later.length ? `<div class="pgw-later small">${later.map(x => `${h(x.name || 'Exam')} in ${dayDiff(t, x.date)} days`).join(' · ')}</div>` : ''}
+    <div class="pgw-count">${toExam ? `<b class="num">${toExam}</b><span>${toExam === 1 ? 'day' : 'days'} to ${h(nx.name)}</span>` : `<b>Today</b><span>${h(nx.name)}</span>`}</div>${later.length ? `<div class="pgw-later small">${later.map(x => `${h(x.name || 'Exam')} in ${dayDiff(t, x.date)} days`).join(' · ')}</div>` : ''}
     <ul class="pgw-today">
       <li><span class="hi-ic">🎯</span><span>${m.restToday ? 'Rest day today. Revisions only if you feel like it.' : doneToday ? '<b>Today’s target is done.</b> Anything more is a head start.' : `<b>${mins(Math.max(0, m.target - m.frDoneToday))}</b> of new videos today`}</span></li>
       <li><span class="hi-ic">🧠</span><span>${m.due.length ? `<b>${plural(m.due.length, 'revision')}</b> due` : 'No revisions due'}</span></li>

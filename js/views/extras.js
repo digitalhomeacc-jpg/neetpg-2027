@@ -1,5 +1,5 @@
 // Lookalike concepts, GT rehearsals at exam time, and the final-week plan.
-import { S, BY, SUBJECTS, VIDS, save, today, uid, addDays, dayDiff, testScore, h, mins, fmtDay, fmtDow, fmtDayLong, subjDot } from '../core.js';
+import { S, BY, SUBJECTS, VIDS, save, today, uid, addDays, dayDiff, dow, testScore, h, mins, fmtDay, fmtDow, fmtDayLong, subjDot } from '../core.js';
 import { openSheet, closeSheet, toast, sectionH, CHECK } from '../ui.js';
 
 /* ---------- lookalike pairs ---------- */
@@ -49,7 +49,7 @@ export function rehearsalCard() {
 }
 function rehearsalBody() {
   const next = S.rehearsals.filter(x => x.date >= today()).sort((a, b) => a.date.localeCompare(b.date));
-  let d = today(); while (new Date(d).getDay() !== 0) d = addDays(d, 1);
+  let d = today(); while (dow(d) !== 0) d = addDays(d, 1); // the next Sunday
   return `<h3>GT rehearsals</h3><div class="sub">Grand tests taken exactly like the exam: same hours, same routine. The app reminds you the night before and walks you through the day.</div>
     <div class="field"><label for="rh-date">Date</label><input id="rh-date" type="date" value="${d}" min="${today()}"></div>
     <button class="btn primary block" data-act="rh-add">Schedule rehearsal</button>
@@ -60,7 +60,8 @@ function rehearsalBody() {
 function weakest() {
   const score = {};
   for (const x of S.mistakes.filter(m => !m.done)) score[x.subject] = (score[x.subject] || 0) + 1;
-  for (const t of S.tests.slice(-5)) for (const [sj, [, w]] of Object.entries(t.subj || {})) score[sj] = (score[sj] || 0) + w;
+  // The five latest tests by date (they can be logged in any order).
+  for (const t of [...S.tests].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5)) for (const [sj, [, w]] of Object.entries(t.subj || {})) score[sj] = (score[sj] || 0) + w;
   return Object.entries(score).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([s]) => s);
 }
 export function finalPlan(examDays) {
@@ -79,6 +80,7 @@ export function finalPlan(examDays) {
 }
 export function finalCard(m) {
   if (m.examDays > 7 || m.examDays < 0) return '';
+  if (m.examDays === 0) return `<section class="card final-card"><div class="rh-h">🏁 Exam day</div><p class="small" style="margin:6px 0 0">Nothing new today. Admit card and ID, reach early, and trust what you've done.</p></section>`;
   return `<section class="card final-card"><div class="rh-h">🏁 Final ${m.examDays} day${m.examDays === 1 ? '' : 's'}: nothing new, only what you already know</div>${finalPlan(m.examDays)}</section>`;
 }
 

@@ -54,7 +54,8 @@ function tick() {
   const bar = document.getElementById('w-bar'); if (bar) bar.style.strokeDashoffset = 2 * Math.PI * 48 * (1 - Math.min(1, e / expect));
   const pill = document.getElementById('watch-pill-time'); if (pill) pill.textContent = w.phase === 'ready' ? '' : clock(e);
 }
-function start() { Object.assign(S.watch, { phase: 'run', startedAt: now(), first: now(), breaks: 0, elapsed: 0, running: true }); save(); }
+// The lecture is filed under the day its timer started (not the day the countdown began).
+function start() { Object.assign(S.watch, { phase: 'run', startedAt: now(), first: now(), breaks: 0, elapsed: 0, running: true, d: today() }); save(); }
 function render() { if (S.ui.watchOpen && S.watch) { el().innerHTML = html(); document.body.classList.add('locked'); } }
 function close() { S.ui.watchOpen = false; el().innerHTML = ''; document.body.classList.remove('locked'); }
 export const renderWatch = render;

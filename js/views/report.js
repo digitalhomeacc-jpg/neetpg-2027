@@ -1,6 +1,6 @@
 // Weekly report with three reflection questions, a shareable progress image,
 // and your best hours of the day.
-import { S, VIDS, PASSES, prog, passMins, metrics, level, save, today, addDays, weekStart, dayDiff, testScore, h, mins, hrs, pct, pctWor, fmtDay, fmtDow } from '../core.js';
+import { S, VIDS, PASSES, prog, passMins, metrics, level, save, today, addDays, weekStart, dayDiff, testScore, nextExam, h, mins, hrs, pct, pctWor, fmtDay, fmtDow } from '../core.js';
 import { sectionH, toast } from '../ui.js';
 
 function weekStats(ws) {
@@ -80,7 +80,9 @@ function card() {
     g.fillStyle = i === 1 ? '#34d399' : '#f1f4f9'; g.font = font(800, 96); g.fillText(v, x + 44, y + 140);
     g.fillStyle = '#9aa4b5'; g.font = font(600, 32); g.fillText(k, x + 44, y + 200);
   });
-  g.fillStyle = '#646e80'; g.font = font(600, 30); g.fillText(`${m.examDays} days to NEET PG`, 90, 1230);
+  // The next exam by name (the same countdown as Today), not a fixed label.
+  const nx = nextExam(m.t), nd = nx ? dayDiff(m.t, nx.date) : null;
+  g.fillStyle = '#646e80'; g.font = font(600, 30); if (nx) g.fillText(nd ? `${nd} day${nd === 1 ? '' : 's'} to ${nx.name || 'the exam'}` : `${nx.name || 'Exam'} today`, 90, 1230);
   // Built synchronously so the share sheet still counts as a response to your tap.
   const bin = atob(c.toDataURL('image/png').split(',')[1]);
   return new Blob([Uint8Array.from(bin, ch => ch.charCodeAt(0))], { type: 'image/png' });

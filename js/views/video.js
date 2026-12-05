@@ -31,7 +31,7 @@ function body() {
     let info, btn = '';
     if (x) {
       const lim = k === 'fr' ? null : passBudget(v, k, x.d);
-      const took = passMins(v, x), over = lim && took > lim;
+      const took = passMins(v, x), over = lim && took > lim * 1.15; // over by more than 15%, as on Revisions and Revision times
       info = ctx.editK === k
         ? `<span class="row" style="gap:8px"><input id="vs-min" class="inp num" type="number" inputmode="numeric" min="1" value="${Math.round(took)}" style="max-width:84px;min-height:38px;padding:6px 10px"> min
             <button class="btn ghost" data-act="vs-time-save" data-k="${k}">Save</button></span>`
