@@ -2,7 +2,7 @@
 // much each day added to (or cleared from) your backlog. The day amounts add up exactly to the
 // "behind schedule" number. Every entry can be corrected, moved to another day or removed right
 // here, and anything forgotten can be added to the day it happened; all numbers follow at once.
-import { S, VIDS, BY, PASSES, PLABEL, FOCUS_KINDS, metrics, forecast, exams, studyDays, prog, passMins, isRest, addDays, today, save, uid, h, mins, hrs, fmtDow, fmtDay, fmtDayFar } from '../core.js';
+import { S, VIDS, BY, PASSES, PLABEL, FOCUS_KINDS, metrics, paceInfo, pctWor, forecast, exams, studyDays, prog, passMins, isRest, addDays, today, save, uid, h, mins, hrs, fmtDow, fmtDay, fmtDayFar } from '../core.js';
 import { sectionH, openSheet, closeSheet, toast, more } from '../ui.js';
 import { ledger, bar } from './duty.js';
 import { actual, onPlan, blocksOn } from './dayview.js';
@@ -45,8 +45,8 @@ export function pastDays() {
   // first read still to do (runtime ÷ your speed) is spread over the study days from that day to
   // your deadline; at its end, over the study days after it. Today's start figure is exactly
   // today's target (metrics().perDay). Pace = your average watching per study day so far.
-  const spd = m.planSpeed, study = []; // every study day from the start, 4 years ahead
-  for (let d = st.start, g = 0; g < 1500; d = addDays(d, 1), g++) if (!isRest(d)) study.push(d);
+  const spd = m.planSpeed, study = []; // every study day from the start, about 11 years ahead (as paceInfo)
+  for (let d = st.start, g = 0; g < 4000; d = addDays(d, 1), g++) if (!isRest(d)) study.push(d);
   const left = d => { let n = 0; for (const x of study) if (x >= d && x <= st.target) n++; return n; };
   let watchedSoFar = before, cum = 0, sdays = 0, i0 = 0;
   for (const r of rows) {
@@ -111,25 +111,27 @@ function realityCard(P, A) {
   const m = metrics(), st = S.settings, t = m.t, sp = P.speed;
   const asc = [...P.rows].reverse(), tr = asc[asc.length - 1], past = asc.filter(r => !r.today);
   if (!tr) return '';
-  const studyPast = past.filter(r => !r.rest && r.d <= st.target), missed = studyPast.filter(r => !r.watched).length;
+  // Pace, finish and missed days come from paceInfo(), the one definition every screen uses.
+  const PI = paceInfo(), pace = PI.perDay, fin = PI.finish, missed = PI.missed;
+  const usedDays = past.filter(r => !r.rest && r.d <= st.target).length;
   const watchedNow = m.total - m.remaining, pct = m.total ? watchedNow / m.total : 0;
-  const usedDays = studyPast.length, timePct = m.totalDays ? Math.min(1, usedDays / m.totalDays) : 0;
-  const last = past[past.length - 1], pace = last ? last.pace : 0, fin = last ? last.finish : null;
-  const startNeed = asc[0].need0, nowNeed = tr.need0, ch = nowNeed - startNeed;
+  const timePct = m.totalDays ? Math.min(1, usedDays / m.totalDays) : 0;
+  const last = past[past.length - 1];
+  const startNeed = asc[0].need0, nowNeed = m.perDay, ch = nowNeed - startNeed;
   const wk = past.filter(r => r.d >= addDays(t, -7)), wkW = wk.reduce((x, r) => x + r.watched / sp, 0), wkStudy = wk.filter(r => !r.rest).length;
-  const N = tr.days0, R = tr.left0 / sp, skipCost = N > 1 ? R / (N - 1) - R / N : 0;
+  const N = m.daysLeft, R = m.frBase / sp, skipCost = N > 1 && !m.overdue ? R / (N - 1) - R / N : 0;
   const free = A.freeDays ? A.free / A.freeDays : 0;
   const late = fin && fin > st.target, never = !fin && pct < 1 && !(pace > 0), beyond = !fin && pace > 0 && pct < 1;
-  const bad = never || beyond || late || ch > 0.5 || (studyPast.length && missed / studyPast.length > 0.25);
-  const pc = x => x >= 0.1 || x === 0 ? `${Math.round(x * 100)}%` : `${(x * 100).toFixed(1)}%`;
+  const bad = never || beyond || late || ch > 0.5 || (PI.days && missed / PI.days > 0.25);
+  const pc = pctWor;
   const ahead = exams().filter(e => e.date > t).map(e => {
-    const proj = Math.min(m.total, watchedNow + pace * sp * studyDays(t, addDays(e.date, -1)));
+    const proj = Math.min(m.total, m.total - m.frBase + pace * sp * studyDays(t, addDays(e.date, -1)));
     return `<li class="rck-ex"><span>${h(e.name || 'Exam')} <em>${fmtDay(e.date)}</em></span><span class="rck-exbar"><i style="width:${(proj / (m.total || 1) * 100).toFixed(1)}%"></i></span><b class="num ${proj < m.total ? 'bad-t' : 'good-t'}">${proj >= m.total ? 'done' : pc(proj / m.total)}</b></li>`;
   }).join('');
   const lines = [];
-  if (studyPast.length) lines.push(`<li><b class="${missed ? 'bad-t' : 'good-t'}">${missed} of ${plural(studyPast.length, 'finished study day')}</b>: nothing watched.${wkStudy ? ` Last 7 days: <b class="${wkW < 0.5 ? 'bad-t' : ''}">${wkW < 0.5 ? 'nothing' : mins(wkW)}</b> watched${wkW >= 0.5 ? ` (${mins(wkW / wkStudy)} a study day)` : ''}.` : ''}</li>`);
+  if (PI.days) lines.push(`<li><b class="${missed ? 'bad-t' : 'good-t'}">${missed} of ${plural(PI.days, 'finished study day')}</b>: no new lecture watched.${wkStudy ? ` Last 7 finished days: <b class="${wkW < 0.5 ? 'bad-t' : ''}">${wkW < 0.5 ? 'nothing' : mins(wkW)}</b> watched${wkW >= 0.5 ? ` (${mins(wkW / wkStudy)} a study day)` : ''}.` : ''}</li>`);
   if (asc.length > 1) lines.push(`<li>Day 1 needed <b>${mins(startNeed)}</b> a study day. Today needs <b class="${ch > 0.5 ? 'bad-t' : ''}">${mins(nowNeed)}</b>${Math.abs(ch) >= 0.5 ? ` (${dm(ch)}${startNeed ? `, ${ch > 0 ? '+' : '−'}${Math.round(Math.abs(ch) / startNeed * 100)}%` : ''})` : ''}.${ch > 0.5 ? ' It keeps rising every day you fall short.' : ''}</li>`);
-  if (last) lines.push(`<li>Your pace: <b>${mins(pace)}</b> a study day. ${never ? `<b class="bad-t">At this pace the first read never finishes.</b>` : beyond ? `At this pace the first read ends <b class="bad-t">more than 4 years from now</b>, after every exam you've set.` : !fin ? '' : late ? `At this pace the first read ends <b class="bad-t">${fmtDayFar(fin, st.target)}</b>, ${plural(lateBy(fin, st.target), 'study day')} after your deadline${(() => { const ex = exams().filter(e => e.date > t && e.date < fin); return ex.length ? ` and after ${ex.length > 1 ? `all ${ex.length} of your exams` : h(ex[0].name || 'your exam')}` : ''; })()}.` : `At this pace the first read ends <b class="good-t">${fmtDay(fin)}</b>, in time.`}</li>`);
+  if (last) lines.push(`<li>Your pace since ${fmtDay(st.start)}: <b>${mins(pace)}</b> of new lectures a finished study day. ${never ? `<b class="bad-t">At this pace the first read never finishes.</b>` : beyond ? `At this pace the first read ends <b class="bad-t">more than 10 years from now</b>, after every exam you've set.` : !fin ? '' : late ? `At this pace the first read ends <b class="bad-t">${fmtDayFar(fin, st.target)}</b>, ${plural(PI.late, 'study day')} after your deadline${(() => { const ex = exams().filter(e => e.date > t && e.date < fin); return ex.length ? ` and after ${ex.length > 1 ? `all ${ex.length} of your exams` : h(ex[0].name || 'your exam')}` : ''; })()}.` : `At this pace the first read ends <b class="good-t">${fmtDay(fin)}</b>, in time.`}</li>`);
   if (free > 0 && !isRest(t) && nowNeed > 0) lines.push(`<li>On an average finished day you had <b>${hrs(free)}</b> awake, off duty and not studying. Today's ${mins(nowNeed)} is <b>${Math.round(nowNeed / free * 100)}%</b> of that.</li>`);
   if (N > 1) lines.push(`<li>Skip another study day and every one left needs <b class="bad-t">+${skipCost < 1 ? '<1 min' : mins(skipCost)}</b>.</li>`);
   return `
@@ -183,9 +185,9 @@ function record(A) {
     <div class="dv-figs">${fig('sleep', hrs(A.sleep), 'slept')}${fig('duty', hrs(A.duty), 'duty')}${fig('study', hrs(A.study), 'studied')}${A.sleepDays ? fig('other', hrs(A.other), 'other') : ''}${A.unknown > 0 ? fig('unknown', hrs(A.unknown), 'sleep not known') : ''}</div>
     <div class="an-grid">
       <div><span>Sleep a night</span><b class="num">${avg(A.night, A.nightDays)}</b><em>as in Health, finished nights</em></div>
-      <div><span>Study a day</span><b class="num">${avg(A.study, A.days)}</b></div>
+      <div><span>Study a day</span><b class="num">${avg(A.study, A.hours / 1440)}</b><em>over the ${(A.hours / 1440).toFixed(1)} days since day 1</em></div>
       <div><span>Study a study day</span><b class="num">${avg(A.study, A.days - A.rest)}</b></div>
-      <div><span>Duty a day</span><b class="num">${avg(A.duty, A.days)}</b></div>
+      <div><span>Duty a day</span><b class="num">${avg(A.duty, A.hours / 1440)}</b></div>
       <div><span>Free a finished day</span><b class="num">${avg(A.free, A.freeDays)}</b><em>awake, off duty, not studying</em></div>
       <div><span>Total studied</span><b class="num">${hrs(A.study)}</b></div>
     </div>
@@ -209,9 +211,9 @@ function record(A) {
 
 // "+3 min" style change in the daily need.
 const dm = x => Math.abs(x) < 0.5 ? 'no change' : `${x > 0 ? '+' : '−'}${mins(Math.abs(x))}`;
-const lateBy = (finish, target) => { let n = 0; for (let d = addDays(target, 1); d <= finish && n < 2000; d = addDays(d, 1)) if (!isRest(d)) n++; return n; };
+const lateBy = (finish, target) => finish > target ? studyDays(addDays(target, 1), finish) : 0;
 function finishLine(finish, target, pace) {
-  if (!finish) return pace > 0 ? '<b class="bad-t">more than 4 years away</b>' : 'never at this pace (nothing watched)';
+  if (!finish) return pace > 0 ? '<b class="bad-t">more than 10 years away</b>' : 'never at this pace (nothing watched)';
   if (finish <= target) return `done by <b>${fmtDay(finish)}</b>, on time`;
   return `done by <b>${fmtDayFar(finish, target)}</b>, <b class="bad-t">${plural(lateBy(finish, target), 'study day')} late</b>`;
 }
@@ -220,7 +222,7 @@ function finishLine(finish, target, pace) {
 function workloadCard(P) {
   const asc = [...P.rows].reverse(), sp = P.speed, first = asc[0], tr = asc[asc.length - 1];
   if (!first) return '';
-  const nowNeed = tr.need0, startNeed = first.need0, ch = nowNeed - startNeed;
+  const nowNeed = metrics().perDay, startNeed = first.need0, ch = nowNeed - startNeed;
   const studyPast = asc.filter(r => !r.today && !r.rest && r.d <= P.target);
   const missed = studyPast.filter(r => !r.watched), short = studyPast.filter(r => r.watched < r.need0 - 0.5);
   const shortfall = studyPast.reduce((x, r) => x + Math.max(0, r.need0 - r.watched / sp), 0);

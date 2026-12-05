@@ -10,29 +10,27 @@ import { rehearsalCard, finalCard } from './extras.js';
 import { backlogCard } from './backlog.js';
 import { todayCard as dayCard } from './dayview.js';
 import { account } from '../sync.js';
-import { finishDate, studyDays, dayDiff, pace, hoursNeeded, blockMode, exams, roadmap, needAtStart, revInfo, speedLabel, passBudget } from '../core.js';
+import { paceInfo, studyDays, dayDiff, blockMode, exams, roadmap, needAtStart, revInfo, speedLabel, passBudget } from '../core.js';
 import { revTimeChips, upNextHtml } from './revtime.js';
 import { todayCard } from './pyt.js';
 
-// When your recent pace won't make the deadline, offer three concrete fixes.
+// When your pace (paceInfo: new lectures a finished study day since your start date, the same
+// figure as Past days and Plan) won't make the deadline, offer concrete fixes.
+const HUMAN_MAX = 14 * 60; // more watching than this in a day isn't a plan
 function catchUp(m, st) {
-  const p = pace();
-  if (!p || m.remaining <= 0) return '';
-  const proj = p.finish || st.exam;
-  if (proj <= st.target) return '';
-  const late = dayDiff(st.target, proj);
-  // Both numbers are real study time a day, revisions included.
-  const nowReal = p.perDay, needReal = (hoursNeeded() ?? 14) * 60;
-  m = { ...m, projected: proj };
-  const daysLeft = Math.max(1, studyDays(addDays(m.t, 1), st.target));
-  const at2 = m.remaining / daysLeft / 2;
+  const p = paceInfo();
+  if (m.frBase <= 0 || p.days < 3 || (p.finish && p.finish <= st.target)) return '';
+  const when = p.finish ? `on <b>${fmtDayFar(p.finish)}</b>, ${plural(p.late, 'study day')} after your deadline`
+    : p.perDay > 0 ? '<b>more than 10 years from now</b>' : '<b>never</b>: nothing new watched yet';
+  const need = m.perDay, now = p.perDay;
   return `<section class="card catchup">
-    <div class="cu-h">⚠️ At your last two weeks' pace you finish WOR ${p.finish ? `on <b>${fmtDayFar(m.projected)}</b>` : '<b>after the exam</b>'}, ${late} day${late > 1 ? 's' : ''} after your deadline.</div>
+    <div class="cu-h">⚠️ At your pace since ${fmtDay(st.start)} (${mins(now)} of new lectures a finished study day), WOR's first watch ends ${when}.</div>
     <div class="cu-opts">
-      <button class="cu-opt" data-act="plan-day" data-v="${addDays(m.t, 1)}"><b>+${mins(Math.max(0, needReal - nowReal))} a day</b><span>Study about ${mins(needReal)} a day in all (to the nearest 15 min), revisions included (now ${mins(nowReal)}), and keep ${fmtDay(st.target)}. Plan tomorrow →</span></button>
-      ${m.projected < addDays(st.exam, -60) ? `<button class="cu-opt" data-act="cu-deadline" data-v="${m.projected}"><b>Move deadline to ${fmtDay(m.projected)}</b><span>Keep your current pace. Later phases shift too.</span></button>`
-        : `<div class="cu-opt"><b>Moving the deadline won't fix it</b><span>At this pace the first watch ends ${p.finish ? `on ${fmtDayFar(p.finish)}, too close to the exam` : 'after the exam'}. Study time a day has to go up.</span></div>`}
-      ${m.planSpeed < 2 ? `<button class="cu-opt" data-act="cu-speed"><b>Watch at 2×</b><span>New videos take ${Math.round((1 - m.planSpeed / 2) * 100)}% less time than at ${sp(m.planSpeed)}. Revision limits stay the same.</span></button>` : ''}
+      ${need > HUMAN_MAX ? `<div class="cu-opt"><b>${fmtDay(st.target)} can't be kept</b><span>It would take ${mins(need)} of new lectures every study day, more than anyone can watch. Move the deadline.</span></div>`
+        : `<button class="cu-opt" data-act="plan-day" data-v="${addDays(m.t, 1)}"><b>+${mins(Math.max(0, need - now))} a study day</b><span>Watch ${mins(need)} of new lectures every study day (now ${mins(now)}), revisions on top, and keep ${fmtDay(st.target)}. Plan tomorrow →</span></button>`}
+      ${p.finish && p.finish < addDays(st.exam, -60) ? `<button class="cu-opt" data-act="cu-deadline" data-v="${p.finish}"><b>Move deadline to ${fmtDayFar(p.finish)}</b><span>Keep your current pace. Later phases shift too.</span></button>`
+        : `<div class="cu-opt"><b>Moving the deadline won't fix it</b><span>At this pace the first watch ends ${p.finish ? `on ${fmtDayFar(p.finish)}, too close to or after ${fmtDayFar(st.exam)}` : 'too far away'}. Watching a day has to go up.</span></div>`}
+      ${m.planSpeed < 2 ? `<button class="cu-opt" data-act="cu-speed"><b>Watch at 2×</b><span>New videos take ${Math.round((1 - m.planSpeed / 2) * 100)}% less time than at ${sp(m.planSpeed)}, so today's ${mins(need)} becomes ${mins(need * m.planSpeed / 2)}. Revision limits stay the same.</span></button>` : ''}
     </div></section>`;
 }
 function backupNudge() {
@@ -61,7 +59,8 @@ export const actions = {
     const was = S.settings.target; S.settings.target = el.dataset.v; save();
     import('../ui.js').then(u => u.toast(`Deadline moved to ${fmtDay(el.dataset.v)}`, () => { S.settings.target = was; save(); }));
   },
-  'cu-speed': () => { const was = S.settings.speed; S.settings.speed = 2; save(); import('../ui.js').then(u => u.toast('Usual speed set to 2×', () => { S.settings.speed = was; save(); })); },
+  // Plans with 2× from now on (planning by your real pace would ignore the new speed).
+  'cu-speed': () => { const was = S.settings.speed, by = S.settings.planBy; S.settings.speed = 2; S.settings.planBy = 'set'; save(); import('../ui.js').then(u => u.toast('Planning at 2× now', () => { S.settings.speed = was; S.settings.planBy = by; save(); })); },
 };
 
 function greeting() {
@@ -70,7 +69,8 @@ function greeting() {
 }
 
 // The week at a glance. Past days: what that day needed when it began (needAtStart) against the
-// first-read runtime watched that day ÷ speed; "missed" = a study day with nothing studied.
+// first-read runtime watched that day ÷ speed; "missed" = a study day with nothing studied, "no new"
+// = something studied but no new lecture.
 // Today: today's ring. Later days: each study day's share from here (assuming today's is done)
 // plus the revisions falling due that day.
 function weekStrip(m) {
@@ -87,7 +87,9 @@ function weekStrip(m) {
     else { tgt = (rest || d > st.target ? 0 : m.perDay) + (revOn[d] || 0); got = 0; }
     const frac = tgt ? got / tgt : real ? 1 : 0;
     const cls = [d === m.t ? 'now' : '', d > m.t ? 'future' : '', rest ? 'rest' : ''].join(' ');
-    const sub = rest && !real ? 'rest' : d > m.t ? (tgt ? mins(tgt).replace(' min', 'm') : '') : real ? mins(real).replace(' min', 'm') : d < m.t && inPlan && !rest ? 'missed' : '';
+    // The number under a day is the same quantity as its ring: watching (runtime ÷ speed), plus
+    // revisions for today. A past day with only revisions or other study says "no new".
+    const sub = rest && !real ? 'rest' : d > m.t ? (tgt ? mins(tgt).replace(' min', 'm') : '') : got >= 0.5 ? mins(got).replace(' min', 'm') : real ? (d < m.t ? 'no new' : '') : d < m.t && inPlan && !rest ? 'missed' : '';
     cells += `<button class="wd ${cls}" data-act="day" data-d="${d}" aria-label="Open ${d}"><div class="wl">${DOW[parse(d).getDay()]}</div>${miniRing(frac, rest ? 'restring' : '')}
       <div class="wn num">${parse(d).getDate()}</div><div class="ws num">${sub}</div></button>`;
   }
@@ -229,7 +231,7 @@ export function view() {
   </section>` : ''}
 
   <section class="card tiles">
-    <button class="tile" data-act="tab" data-v="plan"><div class="k">WOR done by</div><div class="v num">${roadmap().stages[0].to ? fmtDay(roadmap().stages[0].to) : '—'}</div><div class="s">at your roadmap pace</div></button>
+    <button class="tile" data-act="tab" data-v="plan"><div class="k">WOR done by</div><div class="v num">${roadmap().stages[0].to ? fmtDayFar(roadmap().stages[0].to) : '—'}</div><div class="s">if you hit each day's target</div></button>
     <button class="tile" data-act="tab" data-v="tests"><div class="k">Last test</div><div class="v num">${lastTest ? `${4 * lastTest.c - lastTest.w}/${4 * lastTest.n}` : '—'}</div><div class="s">${lastTest ? h(lastTest.name) : 'Log one from Tests'}</div></button>
     <div class="tile"><div class="k">Study days</div><div class="v num">${m.daysLeft}</div><div class="s">to ${fmtDay(st.target)} deadline</div></div>
   </section>
@@ -237,7 +239,7 @@ export function view() {
     ${exams().filter(x => x.date >= m.t).map(x => `<div class="tile"><div class="k">${h(x.name || 'Exam')}</div><div class="v num">${dayDiff(m.t, x.date)} days</div><div class="s">${fmtDayYear(x.date)}</div></div>`).join('')}
   </section>
 
-  ${(() => { const p = pace(); return p ? `<p class="small faint center">At your last two weeks' pace (${mins(p.perDay)} a study day, revisions included), WOR first watch finishes ${p.finish ? fmtDayYear(p.finish) : 'after the exam'}.</p>` : ''; })()}
+  ${(() => { const p = paceInfo(); return p.days && m.frBase > 0 ? `<p class="small faint center">Your pace since ${fmtDay(st.start)}: ${mins(p.perDay)} of new lectures a finished study day. At it, WOR's first watch ends ${p.finish ? fmtDayFar(p.finish) : p.perDay > 0 ? 'more than 10 years from now' : 'never'}${p.late ? `, ${plural(p.late, 'study day')} late` : ''}.</p>` : ''; })()}
 `)}
   `,
   };

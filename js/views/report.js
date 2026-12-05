@@ -1,6 +1,6 @@
 // Weekly report with three reflection questions, a shareable progress image,
 // and your best hours of the day.
-import { S, VIDS, PASSES, prog, passMins, metrics, level, save, today, addDays, weekStart, dayDiff, testScore, h, mins, hrs, pct, fmtDay, fmtDow } from '../core.js';
+import { S, VIDS, PASSES, prog, passMins, metrics, level, save, today, addDays, weekStart, dayDiff, testScore, h, mins, hrs, pct, pctWor, fmtDay, fmtDow } from '../core.js';
 import { sectionH, toast } from '../ui.js';
 
 function weekStats(ws) {
@@ -16,8 +16,10 @@ function weekStats(ws) {
   const avg = tests.length ? tests.reduce((a, t) => a + testScore(t).frac, 0) / tests.length : null;
   const logged = S.mistakes.filter(x => inW(x.date)).length;
   const best = Object.entries(byDay).sort((a, b) => b[1] - a[1])[0];
-  const sleep = Array.from({ length: 7 }, (_, i) => S.health[addDays(ws, i)]?.sleep).filter(x => x != null);
-  return { study, videos, revs, tests: tests.length, avg, logged, best, sleep: sleep.length ? sleep.reduce((a, b) => a + b, 0) / sleep.length : null, active: Object.keys(byDay).length };
+  // Finished nights only (as in Health, the same rule as Past days and Backlogs): today's may still grow.
+  const t = today(), sleep = Array.from({ length: 7 }, (_, i) => addDays(ws, i)).filter(d => d < t).map(d => S.health[d]?.sleep).filter(x => x != null);
+  const days = Math.max(0, Math.min(7, dayDiff(ws, t) + 1)); // days of this week so far
+  return { days, nights: sleep.length, study, videos, revs, tests: tests.length, avg, logged, best, sleep: sleep.length ? sleep.reduce((a, b) => a + b, 0) / sleep.length : null, active: Object.keys(byDay).length };
 }
 const delta = (a, b, f = x => x) => b == null || a == null ? '' : a === b ? '<span class="faint">same as last week</span>' : `<span class="${a > b ? 'good-t' : 'bad-t'}">${a > b ? '▲' : '▼'} ${f(Math.abs(a - b))}</span>`;
 
@@ -40,9 +42,9 @@ export function view() {
       <div class="stat"><div class="v num">${w.revs}</div><div class="k">revisions ${delta(w.revs, prev.revs)}</div></div>
     </div>
     <div class="stats">
-      <div class="stat"><div class="v num">${w.active}/7</div><div class="k">days you studied</div></div>
+      <div class="stat"><div class="v num">${w.active}/${w.days}</div><div class="k">days you studied${w.days < 7 ? ' so far' : ''}</div></div>
       <div class="stat"><div class="v num">${w.avg != null ? pct(w.avg) : '—'}</div><div class="k">${w.tests ? `avg of ${w.tests} test${w.tests > 1 ? 's' : ''}` : 'no tests'}</div></div>
-      <div class="stat"><div class="v num">${w.sleep != null ? mins(w.sleep * 60) : '—'}</div><div class="k">average sleep</div></div>
+      <div class="stat"><div class="v num">${w.sleep != null ? mins(w.sleep * 60) : '—'}</div><div class="k">average sleep${w.nights ? ` (${w.nights} night${w.nights > 1 ? 's' : ''})` : ''}</div></div>
     </div>
     ${w.best ? `<p class="small muted" style="margin:14px 0 0">Best day: <b>${fmtDow(w.best[0])}</b> with ${mins(w.best[1])}. ${w.logged ? `${w.logged} mistake${w.logged > 1 ? 's' : ''} logged.` : ''}</p>` : ''}
   </section>
@@ -70,7 +72,7 @@ function card() {
   g.lineWidth = 26; g.strokeStyle = 'rgba(255,255,255,.08)'; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.stroke();
   const rg = g.createLinearGradient(cx - r, cy - r, cx + r, cy + r); rg.addColorStop(0, '#34d399'); rg.addColorStop(1, '#60a5fa');
   g.strokeStyle = rg; g.lineCap = 'round'; g.beginPath(); g.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(.01, frac)); g.stroke();
-  g.fillStyle = '#f1f4f9'; g.font = font(800, 64); g.textAlign = 'center'; g.fillText(pct(frac), cx, cy + 22); g.font = font(600, 26); g.fillStyle = '#9aa4b5'; g.fillText('of WOR', cx, cy + 62); g.textAlign = 'left';
+  g.fillStyle = '#f1f4f9'; g.font = font(800, 64); g.textAlign = 'center'; g.fillText(pctWor(frac), cx, cy + 22); g.font = font(600, 26); g.fillStyle = '#9aa4b5'; g.fillText('of WOR', cx, cy + 62); g.textAlign = 'left';
   const tiles = [[hrs(w.study), 'studied this week'], [`${m.streak}`, 'day streak'], [`${w.revs}`, 'revisions'], [`L${lv.lv}`, 'level']];
   tiles.forEach(([v, k], i) => {
     const x = 90 + (i % 2) * 460, y = 440 + Math.floor(i / 2) * 300;

@@ -1,2 +1,2 @@
 // Bumped with every release (together with VERSION in sw.js). Shown at the bottom of Settings.
-export const APP_VERSION = { v: 85, at: '2026-12-05T01:40:00+05:30' };
+export const APP_VERSION = { v: 86, at: '2026-12-05T21:00:00+05:30' };

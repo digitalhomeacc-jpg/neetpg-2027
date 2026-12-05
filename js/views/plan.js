@@ -1,5 +1,5 @@
 import {
-  S, VIDS, PASSES, metrics, forecast, simulate, finishDate, roadmap, ROAD, nextExam, exams, hoursNeeded, phases, currentPhase, save, dayDiff, addDays, weekStart, studyDays, revInfo, deadlineFor, speedLabel,
+  S, VIDS, PASSES, metrics, paceInfo, forecast, simulate, finishDate, roadmap, ROAD, nextExam, exams, hoursNeeded, phases, currentPhase, save, dayDiff, addDays, weekStart, studyDays, revInfo, deadlineFor, speedLabel,
   h, mins, hrs, sp, plural, fmtDay, fmtDow, fmtDayYear, subjDot, MON, parse,
 } from '../core.js';
 import { sectionH, CHECK, seg, more, tools, toast } from '../ui.js';
@@ -21,7 +21,7 @@ function frEstimate(perDay, m) {
 }
 function frWhatIf(m, s) {
   const st = S.settings, v = frTry(m), moved = S.ui.frTry != null && Math.round(S.ui.frTry) !== Math.round(m.perDay);
-  const P = pastDays(), last = P.rows.find(r => !r.today), real = last ? last.pace : 0;
+  const real = paceInfo().perDay;
   const E = moved ? frEstimate(v, m) : null;
   return `<div class="fr-wi small">
     <div>Your deadline <b>${fmtDay(st.target)}</b> needs <b>${mins(m.perDay)}</b> of watching a study day (${hrs(s.mins * m.planSpeed)} of runtime left at ${speedLabel(m)}). Today's target uses this.</div>
@@ -95,11 +95,14 @@ export function view() {
   const withRev = S.ui.whatifRev !== false;
   // New videos only: every hour goes to first watches (runtime at your speed), no revisions.
   const sim = m.remaining > 0 ? (withRev ? simulate(whatif * 60) : { finish: finishDate(whatif * 60 * m.planSpeed), newOnly: true }) : null;
-  const wEnd = sim ? (sim.finish || st.exam) : t;
-  const wDiff = dayDiff(st.target, wEnd);
-  const wMsg = !m.remaining ? 'WOR is done.' : wDiff <= 0
-    ? `Done <b>${fmtDayYear(wEnd)}</b>, ${wDiff === 0 ? 'right on' : `${-wDiff} days before`} your ${fmtDay(st.target)} deadline.`
-    : `Done <b>${fmtDayYear(wEnd)}</b>, ${wDiff} days after your ${fmtDay(st.target)} deadline.`;
+  // Early/late in study days, the unit every other screen uses.
+  const wEnd = sim?.finish || null;
+  const wDiff = !wEnd ? null : wEnd > st.target ? studyDays(addDays(st.target, 1), wEnd) : -studyDays(addDays(wEnd, 1), st.target);
+  const wMsg = !m.remaining ? 'WOR is done.' : !wEnd
+    ? `<b class="bad-t">Not done ${sim?.newOnly ? 'in the next 10 years' : `before ${fmtDayYear(st.exam)}`}</b> at ${whatif}h a study day${sim?.newOnly ? '' : ' with revisions taking their share'}.`
+    : wDiff <= 0
+    ? `Done <b>${fmtDayYear(wEnd)}</b>, ${wDiff === 0 ? 'right on' : `${plural(-wDiff, 'study day')} before`} your ${fmtDay(st.target)} deadline.`
+    : `Done <b>${fmtDayYear(wEnd)}</b>, ${plural(wDiff, 'study day')} after your ${fmtDay(st.target)} deadline.`;
 
   // Day-by-day schedule at today's target.
   const fc = forecast(m);
@@ -153,11 +156,11 @@ export function view() {
   ${sectionH('What if', 'real hours a day')}
   <section class="card">
     <div class="row"><input type="range" id="whatif" min="1" max="8" step="0.25" value="${whatif}" aria-label="Hours a day"><span class="whatif-v num">${whatif}h</span></div>
-    <p class="small" style="margin:10px 0 0">${sim?.finish ? wMsg : `At ${whatif}h a day the first watch doesn't finish before the exam.`}</p>
+    <p class="small" style="margin:10px 0 0">${wMsg}</p>
     ${seg('whatif-rev', [['1', 'Revisions included'], ['0', 'New videos only']], withRev ? '1' : '0')}
     ${sim?.newOnly ? '<p class="small muted" style="margin:6px 0 0">Every hour goes to new videos here. In reality revisions also need time, so switch back to see the honest date.</p>' : ''}
     ${sim && !sim.newOnly ? `<p class="small muted" style="margin:6px 0 0">Counts revisions too: they come out of the same ${whatif}h, up to <b class="num">${mins(sim.revPeak)}</b> on the busiest day. Over the whole plan, revisions take <b class="num">${hrs(sim.revTotal)}</b> and new videos <b class="num">${hrs(sim.newTotal)}</b>.</p>` : ''}
-    ${(() => { const need = hoursNeeded(); return `<p class="small" style="margin:8px 0 0">${need ? `To finish by ${fmtDay(st.target)} you need about <b class="num">${need}h</b> every study day, revisions included` : `Your ${fmtDay(st.target)} deadline can't be met even at 14h a day`}. Each study day's new-video share alone is ${mins(m.perDay)}; revisions come on top.</p>`; })()}
+    ${(() => { const need = hoursNeeded(); return `<p class="small" style="margin:8px 0 0">${need ? `To finish by ${fmtDay(st.target)} you need about <b class="num">${mins(need * 60)}</b> every study day (to the nearest 15 min), revisions included` : `Your ${fmtDay(st.target)} deadline can't be met even at 14h a day`}. Each study day's new-video share alone is ${mins(m.perDay)}; revisions come on top.</p>`; })()}
     ${sim && !sim.newOnly ? `<div class="rounds">${[['First watch', sim.finish, 0], ...PASSES.slice(1).map(k => [k.toUpperCase(), sim.passDone[k], sim.passLeft[k]])].map(([l, d, left]) => `<div class="round${d ? '' : ' miss'}"><span>${l}</span><b class="num">${d ? fmtDay(d) : 'Not by the exam'}</b>${d ? '' : `<em class="num">${left} left</em>`}</div>`).join('')}</div>
     <p class="hint">When every video has had each round, at ${whatif}h a day. A round "not by the exam" means some videos won't get it in time: add hours, start revisions earlier, or accept fewer rounds for weak-yield topics.</p>` : ''}
     <p class="small faint" style="margin:4px 0 0">Change the deadline or rest days in Settings.</p>

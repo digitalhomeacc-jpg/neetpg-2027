@@ -71,6 +71,8 @@ export const mins = m => {
 export const hrs = m => `${(m / 60).toFixed(m >= 6000 ? 0 : 1)}h`;
 export const sp = s => `${+(+s).toFixed(2)}×`;
 export const pct = x => `${Math.round(x * 100)}%`;
+// Share of WOR: one decimal under 10% (1.6%, not 2%), whole numbers above. Every screen uses it.
+export const pctWor = x => x >= 0.1 || x === 0 ? `${Math.round(x * 100)}%` : `${(x * 100).toFixed(1)}%`;
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 export const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
@@ -411,16 +413,13 @@ export function metrics() {
 }
 function metricsNow() {
   const t = today(), st = S.settings;
-  let total = 0, done = 0, doneBefore = 0, frToday = 0, realAll = 0, wSpeed = 0, wMins = 0, doneCount = 0, recent = 0;
-  const recentFrom = addDays(t, -14); // the last 14 finished days (not today)
-  const activeDays = new Set();
+  let total = 0, done = 0, doneBefore = 0, frToday = 0, realAll = 0, wSpeed = 0, wMins = 0, doneCount = 0;
   for (const v of VIDS) {
     total += v.mins;
     const p = prog(v.id);
     if (p.fr) {
       done += v.mins; doneCount++;
       if (p.fr.d < t) doneBefore += v.mins; else if (p.fr.d === t) frToday += v.mins;
-      if (p.fr.d >= recentFrom && p.fr.d < t) { recent += v.mins; activeDays.add(p.fr.d); }
       // Effective speed = runtime ÷ real time (an average of speeds would overstate it). Real
       // time is the minutes you took (timer or your correction), else runtime ÷ chosen speed.
       wSpeed += passMins(v, p.fr) || v.mins / (st.speed || 1); wMins += v.mins;
@@ -450,10 +449,13 @@ function metricsNow() {
   for (const v of VIDS) { const p = prog(v.id); for (const k of PASSES.slice(1)) if (p[k]?.d === t) { revDoneToday += passMins(v, p[k]); revDoneCount++; } }
   // Today's numbers come from the same formula as every other day's (needsOn), with what was
   // left at the start of today as the base.
-  const N = needsOn(t, remaining + frToday, planSpeed, due, revDoneToday);
+  // The first read left at the start of today, the base of every per-day figure. Watching on a
+  // rest day isn't anyone's share, so it counts as done straight away (the roadmap does the same).
+  const frBase = remaining + (restToday ? 0 : frToday);
+  const N = needsOn(t, frBase, planSpeed, due, revDoneToday);
   const { target, dueMins, must, mustMins, goal, minimum } = N;
   // What each study day needs from here, even when today itself is a rest day.
-  const perDay = overdue ? target : daysLeft > 0 ? (remaining + frToday) / planSpeed / daysLeft : 0;
+  const perDay = overdue ? target : daysLeft > 0 ? frBase / planSpeed / daysLeft : 0;
   const frDoneToday = frToday / planSpeed, doneToday = frDoneToday + revDoneToday;
   // Remember the day's numbers so the week strip can show how past days went.
   if (goal && (!S.days[t] || Math.abs(S.days[t].t - goal) > 0.5 || Math.abs((S.days[t].min || 0) - minimum) > 0.5)) {
@@ -470,10 +472,6 @@ function metricsNow() {
   const share = restToday || !totalDays || t > st.target ? 0 : Math.max(0, Math.min(total - expectedY, total / totalDays));
   const expected = expectedY + Math.min(frToday, share);
   const behind = expected - doneBefore - frToday;
-  const recentDays = t > st.start ? studyDays(recentFrom < st.start ? st.start : recentFrom, addDays(t, -1)) : 0;
-  const recentRate = recentDays ? recent / recentDays : 0;
-  let projected = null;
-  if (activeDays.size >= 3 && recentRate > 0 && remaining > 0) projected = finishDate(recentRate);
 
   // Streak: study days in a row with any watching. Rest days don't break it; today counts once you start.
   let streak = 0;
@@ -485,21 +483,19 @@ function metricsNow() {
 
   return {
     wMins,
-    t, total, done, doneCount, remaining, frToday, realToday, frRealToday, frDoneToday, doneToday, realAll, avgSpeed, planSpeed, byDay, sessDay, otherToday, otherAll,
+    t, total, done, doneCount, remaining, frToday, frBase, realToday, frRealToday, frDoneToday, doneToday, realAll, avgSpeed, planSpeed, byDay, sessDay, otherToday, otherAll,
     due, dueMins, must, mustMins, revDoneToday, revDoneCount, goal, minimum,
-    restToday, daysLeft, overdue, target, perDay, totalDays, elapsed, expected, behind, recentRate, projected, streak,
+    restToday, daysLeft, overdue, target, perDay, totalDays, elapsed, expected, behind, streak,
     examDays: dayDiff(t, st.exam),
   };
 }
 
-// Finish date if you cover `runtimePerDay` minutes of runtime every study day from tomorrow.
-export function finishDate(runtimePerDay, from = today()) {
-  let need = metricsRemaining(), d = from;
-  if (need <= 0) return from;
-  while (need > 0) { d = addDays(d, 1); if (!isRest(d)) need -= runtimePerDay; if (dayDiff(from, d) > 3650) return null; }
-  return d;
+// Finish date if you cover `runtimePerDay` minutes of runtime every study day, counted from today
+// over what was left at the start of today: the same count as deadlineFor and the roadmap.
+export function finishDate(runtimePerDay) {
+  const m = metrics();
+  return deadlineFor(runtimePerDay / m.planSpeed);
 }
-const metricsRemaining = () => VIDS.reduce((a, v) => a + (prog(v.id).fr ? 0 : v.mins), 0);
 
 /* ---------- forecast: lay the remaining videos out over study days ---------- */
 // Lectures you've planned for a day go on that day. Planned ones you didn't get to
@@ -600,19 +596,25 @@ export function hoursNeeded(by = S.settings.target) {
   while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (fits(mid)) hi = mid; else lo = mid; }
   needKey = key; return (needVal = hi / 4);
 }
-// When the first watch finishes if you keep studying as much as in the last two weeks
-// (real time a study day, revisions included). Revisions grow, so this is simulated too.
-export function pace() {
-  // The last 14 finished days (today is still going, so counting it would drag the average down).
-  const m = metrics(), from = addDays(m.t, -14), st = S.settings;
-  let sum = 0, days = 0, active = 0;
-  for (let d = from < st.start ? st.start : from; d < m.t; d = addDays(d, 1)) {
-    if (isRest(d)) continue;
-    days++; const x = m.byDay[d] || 0; sum += x; if (x) active++;
+// YOUR PACE, the one definition every screen uses: first-watch time (runtime ÷ your planning
+// speed) per finished study day since your start date. Today isn't counted until it ends; rest
+// days don't count as days, though anything watched on them counts. Finish = that pace from today
+// over the first read left at the start of today; late = study days after the deadline.
+export function paceInfo() {
+  const m = metrics(), st = S.settings, t = m.t, sp = m.planSpeed;
+  const by = {};
+  for (const v of VIDS) { const x = prog(v.id).fr; if (x && x.d >= st.start && x.d < t) by[x.d] = (by[x.d] || 0) + v.mins; }
+  // missed = finished study days with no first watch; idle = with nothing logged at all (no
+  // watch, revision or study session).
+  let sum = 0, days = 0, missed = 0, idle = 0;
+  for (let d = st.start, g = 0; d < t && g < 4000; d = addDays(d, 1), g++) {
+    sum += by[d] || 0;
+    if (!isRest(d)) { days++; if (!by[d]) missed++; if (!(m.byDay[d] || m.sessDay[d])) idle++; }
   }
-  const perDay = days ? sum / days : 0;
-  if (active < 3 || !perDay || m.remaining <= 0) return null;
-  return { perDay, finish: simulate(perDay).finish };
+  const perDay = days ? sum / sp / days : 0, left = m.frBase / sp;
+  const finish = left <= 0 ? t : perDay > 0 ? deadlineFor(perDay) : null;
+  const late = finish && finish > st.target ? studyDays(addDays(st.target, 1), finish) : 0;
+  return { perDay, days, missed, idle, watched: sum, finish, late, left };
 }
 // Duty for a day is either hours (8) or clock times ({ from: '21:00', to: '09:00' }); a shift
 // that ends at or before it starts runs past midnight into the next day.
@@ -731,7 +733,7 @@ export function deadlineFor(perDayMin) {
   if (!(fr.mins > 0) || !(perDayMin > 0)) return null;
   let n = Math.ceil(fr.mins / perDayMin - 1e-6), d = today(), last = null;
   for (let g = 0; g < 4000 && n > 0; d = addDays(d, 1), g++) if (!isRest(d)) { last = d; n--; }
-  return last;
+  return n > 0 ? null : last; // beyond ~11 years: no date
 }
 
 /* ---------- phases from now to the exam ---------- */

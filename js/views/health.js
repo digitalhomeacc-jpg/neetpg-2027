@@ -233,11 +233,13 @@ export function sleepCard(m) {
   const pts = days.map((d, i) => S.health[d]?.sleep != null ? [L + i * bw + bw / 2, y(S.health[d].sleep, 12)] : null);
   const line = pts.filter(Boolean).map(p => p.join(',')).join(' ');
   const labels = days.map((d, i) => i % 3 === 0 ? `<text x="${L + i * bw + bw / 2}" y="${H - 5}" text-anchor="middle">${parse(d).getDate()} ${MON[parse(d).getMonth()]}</text>` : '').join('');
-  const good = have.filter(d => S.health[d].sleep >= 7), poor = have.filter(d => S.health[d].sleep < 7);
+  // Averages use finished days only: today's study (and maybe its night) isn't over yet.
+  const fin = have.filter(d => d < m.t);
+  const good = fin.filter(d => S.health[d].sleep >= 7), poor = fin.filter(d => S.health[d].sleep < 7);
   const avg = ds => ds.reduce((a, d) => a + study(d), 0) / ds.length;
   const insight = good.length >= 2 && poor.length >= 2
     ? `After 7h+ of sleep you studied <b>${hrs(avg(good) * 60)}</b> a day, against <b>${hrs(avg(poor) * 60)}</b> after less.`
-    : `Average sleep: <b>${hm(have.reduce((a, d) => a + S.health[d].sleep, 0) / have.length)}</b> over ${have.length} nights.`;
+    : fin.length ? `Average sleep: <b>${hm(fin.reduce((a, d) => a + S.health[d].sleep, 0) / fin.length)}</b> over ${fin.length} finished night${fin.length > 1 ? 's' : ''}.` : '';
   return `<section class="card"><svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Study hours and sleep, last 14 days">${bars}
     ${line ? `<polyline class="sleep-line" points="${line}"/>` : ''}${pts.filter(Boolean).map(p => `<circle class="sleep-pt" cx="${p[0]}" cy="${p[1]}" r="3"/>`).join('')}${labels}</svg>
     <div class="legend"><span><i class="bar-key"></i>Study hours</span><span><i class="sleep-key"></i>Sleep (0–12h)</span></div><p class="hint">Sleep is counted the way the Health app does: each night from 6 pm to 6 pm, shown under the day you woke up, Awake and In Bed time left out.</p>

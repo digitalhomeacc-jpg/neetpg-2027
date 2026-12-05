@@ -102,7 +102,8 @@ export function view() {
   const short = rows.filter(r => r.free != null && r.need.total > r.free + 5);
   const now = new Date(), past = Array.from({ length: 7 }, (_, i) => ledger(addDays(t, -i), now));
   const sum = k => past.reduce((a, L) => a + L[k], 0);
-  const known = past.filter(L => L.sleepKnown);
+  // Sleep a night: the 7 finished nights before today (today's may still grow), as in Past days.
+  const known = Array.from({ length: 7 }, (_, i) => ledger(addDays(t, -i - 1), now)).filter(L => L.night != null);
   return {
     title: 'Duty & free time',
     meta: 'Where your time goes',
@@ -138,7 +139,7 @@ export function view() {
   ${more('duty-past', 'Last 7 days: sleep, duty, study, other', `
   <section class="card du-sum">
     <div class="an-grid" style="margin:0">
-      <div><span>Sleep a night</span><b class="num">${known.length ? mins(known.reduce((a, L) => a + L.night, 0) / known.length) : '—'}</b>${known.length && known.length < 7 ? `<em>${known.length} of 7 nights known</em>` : ''}</div>
+      <div><span>Sleep a night</span><b class="num">${known.length ? mins(known.reduce((a, L) => a + L.night, 0) / known.length) : '—'}</b><em>${known.length && known.length < 7 ? `${known.length} of the last 7 finished nights known` : 'last 7 finished nights'}</em></div>
       <div><span>Duty</span><b class="num">${hrs(sum('duty'))}</b></div>
       <div><span>Studied</span><b class="num">${hrs(sum('study'))}</b></div>
       <div><span>Other</span><b class="num">${known.length ? hrs(known.reduce((a, L) => a + L.other, 0)) : '—'}</b><em>awake, off duty, not studying</em></div>

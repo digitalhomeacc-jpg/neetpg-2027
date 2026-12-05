@@ -1,6 +1,6 @@
 import {
   S, VIDS, SUBJECTS, PASSES, prog, metrics, isRest, addDays, dayDiff, parse, studyDays,
-  h, mins, hrs, sp, pct, fmtDay, MON, subjDot, subjHue, level, achievements,
+  h, mins, hrs, sp, pct, pctWor, fmtDay, MON, subjDot, subjHue, level, achievements,
 } from '../core.js';
 import { ring, sectionH, more, tools } from '../ui.js';
 import { sleepCard } from './health.js';
@@ -76,7 +76,7 @@ export function view() {
       return `<button data-act="open-video" data-id="${v.id}" data-l="${l}" aria-label="${h(v.title)}"></button>`; }).join('')}</div></div>`).join('');
   return {
     title: 'Progress',
-    meta: `${pct(m.done / m.total)} of WOR`,
+    meta: `${pctWor(m.done / m.total)} of WOR`,
     html: `
   <section class="card level">
     <div class="lvl-badge"><div style="text-align:center"><small>LEVEL</small>${lv.lv}</div></div>
@@ -89,7 +89,7 @@ export function view() {
 
   <section class="card">
     <div class="hero">
-      ${ring(m.done / m.total, pct(m.done / m.total), 'watched')}
+      ${ring(m.done / m.total, pctWor(m.done / m.total), 'watched')}
       <div class="hero-text grow">
         <p class="status num">${hrs(m.done)} of ${hrs(m.total)}</p>
         <p class="num">${m.doneCount} of ${VIDS.length} videos</p>
@@ -97,7 +97,7 @@ export function view() {
       </div>
     </div>
     <div class="stats">
-      <div class="stat"><div class="v num">${hrs(weekReal)}</div><div class="k">studied, last 7 days</div></div>
+      <div class="stat"><div class="v num">${hrs(weekReal)}</div><div class="k">studied, last 7 days with today</div></div>
       <div class="stat"><div class="v num">${m.avgSpeed ? sp(m.avgSpeed) : '—'}</div><div class="k">your average speed</div></div>
       <div class="stat"><div class="v num">${hrs(m.realAll)}</div><div class="k">total time watching</div></div>
     </div>
