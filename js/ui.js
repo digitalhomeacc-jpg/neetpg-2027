@@ -1,5 +1,5 @@
 // Shared bits of UI: rings, list rows, the bottom sheet, toasts.
-import { S, prog, PASSES, h, mins, sp, fmtDow, subjDot } from './core.js';
+import { S, prog, PASSES, metrics, passMins, h, mins, sp, fmtDow, subjDot } from './core.js';
 export const clockTime = iso => new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }).toLowerCase();
 
 export const CHECK = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
@@ -42,13 +42,15 @@ export function revPill(p) {
   return n ? `<span class="pill good">R${n}</span>` : '';
 }
 
-export function videoItem(v, { showSubject = false, showBlock = true, real = null, note = '' } = {}) {
+// A lecture in a list: its runtime first (what targets count), then about how long it takes you at
+// the pace the planner uses (the same speed it's labelled with).
+export function videoItem(v, { showSubject = false, showBlock = true, note = '' } = {}) {
   const p = prog(v.id), done = !!p.fr;
   const bits = [];
   if (showSubject) bits.push(h(v.subject));
   if (showBlock && !done) bits.push(`Block ${v.block}`);
-  if (done) bits.push(`<span class="stamp">✓ Watched ${fmtDow(p.fr.d)}${p.fr.t ? ` · ${clockTime(p.fr.t)}` : ''}</span> ${sp(p.fr.s)}`);
-  else bits.push(`${mins(v.mins)} runtime · ${mins(real ?? v.mins / S.settings.speed)} at ${sp(S.settings.speed)}`);
+  if (done) bits.push(`<span class="stamp">✓ Watched ${fmtDow(p.fr.d)}${p.fr.t ? ` · ${clockTime(p.fr.t)}` : ''}</span> ${p.fr.m != null ? mins(p.fr.m) : `~${mins(passMins(v, p.fr))}`}`);
+  else { const s = metrics().planSpeed; bits.push(`${mins(v.mins)} · ~${mins(v.mins / s)} at ${sp(s)}`); }
   if (note) bits.push(`<span class="warn-t">${h(note)}</span>`);
   const open = S.mistakes.filter(x => x.video === v.id && !x.done).length;
   return `<li class="item${done ? ' done' : ''}">

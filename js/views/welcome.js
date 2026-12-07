@@ -12,7 +12,7 @@ function perDay() {
   const st = S.settings;
   const left = VIDS.reduce((a, v) => a + (done.has(v.subject) ? 0 : v.mins), 0);
   const days = Math.max(1, studyDays(st.start > today() ? st.start : today(), st.target));
-  return left / st.speed / days;
+  return left / days; // minutes of video a study day, the same rule as Today's target
 }
 
 function screen() {
@@ -44,7 +44,7 @@ function screen() {
         <p class="hint">NBEMS hasn't announced NEET PG 2027 yet. You can change this any time.</p></div>
       <div class="field"><span class="lbl">Rest days</span><div class="days">${DOW.map((d, i) => `<button data-act="wl-rest" data-v="${i}" aria-pressed="${st.rest.includes(i)}" aria-label="${DOW_LONG[i]}">${d}</button>`).join('')}</div></div>
       <div class="field"><span class="lbl">Usual watching speed</span><div class="seg">${SPEEDS.map(s => `<button data-act="wl-speed" data-v="${s}" aria-pressed="${s === st.speed}">${sp(s)}</button>`).join('')}</div></div>
-      <div class="wl-calc"><b class="num">${mins(pd)}</b><span>a study day of new videos to finish by ${fmtDayYear(st.target)}${pd > 360 ? ' — that\'s a lot. Try a later date.' : ''}</span></div>
+      <div class="wl-calc"><b class="num">${mins(pd)}</b><span>of new videos a study day to finish by ${fmtDayYear(st.target)} (${mins(pd / st.speed)} of watching at ${sp(st.speed)})${pd / st.speed > 360 ? ' — that\'s a lot. Try a later date.' : ''}</span></div>
     </div>
     <div class="wl-foot">${dots}<div class="btns"><button class="btn" data-act="wl-back">Back</button><button class="btn primary" data-act="wl-next">Next</button></div></div>`;
   }
@@ -53,7 +53,7 @@ function screen() {
       <div class="wl-step">Step 2 of 2</div><h2>Already watched any?</h2>
       <p class="muted">Tap every subject you've finished. You can tick single videos in Library later.</p>
       <div class="wl-subjects">${SUBJECTS.map(s => `<button class="chip" data-act="wl-subject" data-v="${h(s)}" aria-pressed="${done.has(s)}" style="--h:${subjHue(s)}">${subjDot(s)}${h(s)}</button>`).join('')}</div>
-      <div class="wl-calc"><b class="num">${mins(perDay())}</b><span>a study day after this</span></div>
+      <div class="wl-calc"><b class="num">${mins(perDay())}</b><span>of new videos a study day after this</span></div>
     </div>
     <div class="wl-foot">${dots}<div class="btns"><button class="btn" data-act="wl-back">Back</button><button class="btn primary" data-act="wl-finish">${done.size ? `Finish · ${done.size} done` : 'Finish'}</button></div></div>`;
   }

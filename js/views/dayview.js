@@ -3,7 +3,7 @@
 // revision, Study now and Focus session at its real time, a running timer live). Sleep from
 // Apple Health and duty shifts are drawn behind both. The summary compares plan with reality,
 // including how much of your study happened at the times you planned it.
-import { S, VIDS, BY, PASSES, PLABEL, FOCUS_KINDS, prog, passMins, dutyOn, dayHours, dayNeed, addDays, today, iso, save, uid, h, mins, fmtDow, fmtDayLong, metrics } from '../core.js';
+import { S, VIDS, BY, PASSES, PLABEL, FOCUS_KINDS, prog, passMins, dutyOn, dayHours, dayNeed, needAtStart, speedLabel, addDays, today, iso, save, uid, h, mins, fmtDow, fmtDayLong, metrics } from '../core.js';
 import { sectionH, openSheet, closeSheet, toast } from '../ui.js';
 import { ledger, bar } from './duty.js';
 
@@ -81,11 +81,12 @@ function summary(d, L, act, x) {
   const t = today(), fig = (cls, v, k) => `<span class="dv-f ${cls}"><i></i><b class="num">${v}</b> ${k}</span>`;
   const blocks = blocksOn(d);
   if (x.future) {
-    // The same figures as the week planner: 24h less duty, your average sleep and meals/travel/rest.
+    // The same figures as the week planner: 24h less duty, your average sleep and meals/travel/rest;
+    // the need in video runtime + revision limits, and the time it takes at your pace.
     const H = dayHours(d), N = dayNeed(d), ids = x.lecturesPlanned;
     return `<section class="card dv-sum"><div class="dv-figs dv-glance">${fig('duty', H.entered ? mins(H.duty) : '—', 'duty')}${fig('free', mins(H.free), 'free to study')}${fig('study', mins(x.plannedMin), 'study planned')}</div>
       <p class="dv-note num">24h − ${H.entered ? `${mins(H.duty)} duty` : 'no duty entered (counted as off)'} − ${mins(H.sleep)} sleep (your average) − ${mins(H.ess)} meals, travel, rest = <b>${mins(H.free)}</b> free${H.lost ? `: the duty leaves no room for ${mins(H.lost)} of your usual sleep and meals` : ''}.</p>
-      <p class="dv-note">${N.need ? `Needs <b>${mins(N.need)}</b>${N.fresh && N.rev ? `: ${mins(N.fresh)} new lectures + ${mins(N.rev)} revisions` : N.rev ? ' of revisions' : ' of new lectures'}${N.need > H.free + 5 ? `, <b class="bad-t">${mins(N.need - H.free)} more than its free time</b>` : ''}.` : 'Nothing needed that day.'} ${ids.length ? `${ids.length} lecture${ids.length > 1 ? 's' : ''} planned.` : 'No lectures planned yet.'} <button class="linkish" data-act="plan-day" data-v="${d}">${ids.length ? 'Change lectures' : 'Pick lectures'}</button></p></section>`;
+      <p class="dv-note">${N.need ? `Needs <b>${mins(N.need)}</b>${N.fresh && N.rev ? `: ${mins(N.fresh)} of new videos + ${mins(N.rev)} of revisions` : N.rev ? ' of revisions' : ' of new videos'}${N.fresh ? `, about ${mins(N.time)} at ${speedLabel()}` : ''}${N.time > H.free ? `, <b class="bad-t">${mins(N.time - H.free)} more than its free time</b>` : ''}.` : 'Nothing needed that day.'} ${ids.length ? `${ids.length} lecture${ids.length > 1 ? 's' : ''} planned.` : 'No lectures planned yet.'} <button class="linkish" data-act="plan-day" data-v="${d}">${ids.length ? 'Change lectures' : 'Pick lectures'}</button></p></section>`;
   }
   const n = new Date(), nowM = n.getHours() * 60 + n.getMinutes();
   const still = d === t ? blocks.reduce((a, b) => { const s = toMin(b.from), e = s + b.mins; return a + Math.max(0, e - Math.max(s, nowM)); }, 0) : 0;
@@ -115,7 +116,7 @@ function summary(d, L, act, x) {
     </div>
     ${x.plannedMin ? `<div class="dv-plan"><div class="row"><span class="grow">Planned <b class="num">${mins(x.plannedMin)}</b> · done <b class="num">${mins(x.studied)}</b></span><b class="num">${pctPlan}%</b></div>
       <div class="bar-line"><i style="width:${pctPlan}%"></i></div>
-      <p class="dv-note">${timed ? `${Math.round((x.on / timed) * 100)}% of your study happened at the planned times` : 'No timed study yet'}${d === t && still ? ` · ${mins(still)} planned still to come` : ''}${x.need ? ` · the day needed ${mins(x.need)}` : ''}.</p></div>`
+      <p class="dv-note">${timed ? `${Math.round((x.on / timed) * 100)}% of your study happened at the planned times` : 'No timed study yet'}${d === t && still ? ` · ${mins(still)} planned still to come` : ''}${x.need ? ` · ${d === t ? 'today needs' : 'the day needed'} ${mins(x.need)}${d === t ? '' : ' of new videos'}` : ''}.</p></div>`
       : `<p class="dv-note">${d === t ? `No study blocks planned today${x.need ? `; today needs ${mins(x.need)}` : ''}. Tap an hour on the timeline to plan one.` : 'No study blocks were planned this day.'}</p>`}
     ${!L.sleepKnown ? '<p class="dv-note faint">"Other" (time not spent sleeping, on duty or studying) shows once sleep is in, from Apple Health or the morning check-in.</p>' : ''}
   </section>`;
@@ -127,7 +128,9 @@ export function view() {
   const plannedMin = blocksOn(d).reduce((a, b) => a + b.mins, 0);
   const studied = L.study, on = onPlan(d, act);
   const past = d < t, future = d > t;
-  const need = d === t ? m.goal : future ? dayNeed(d).need : S.days[d]?.t;
+  // Today: Today's goal. Later: the plan's need (as on Plan). Earlier: the new videos it needed when
+  // it began (as on the week strip and in Hindsight).
+  const need = d === t ? m.goal : future ? dayNeed(d).need : needAtStart(d);
   const lecturesPlanned = (S.plan[d] || []).filter(id => BY[id]);
   return {
     title: d === t ? 'Your day' : fmtDow(d),
@@ -162,7 +165,7 @@ function sheet() {
       const extra = [fit, b.mins].filter(n => n && !opts.includes(n));
       return [...new Set([...opts, ...extra])].sort((x, y) => x - y).map(n => `<button class="chip" data-act="dv-len" data-v="${n}" aria-pressed="${b.mins === n}">${mins(n)}${n === fit ? ' · fits lectures' : ''}</button>`).join('');
     })()}</div>
-      ${b.ids?.length ? `<p class="hint">${b.ids.length} lecture${b.ids.length > 1 ? 's' : ''}: ${mins(lecRaw(b.ids))} of watching at ${speed().toFixed(2).replace(/0$/, '')}× (your ${S.settings.planBy === 'set' ? 'set speed' : 'real pace'}), rounded up to ${mins(lecFit(b.ids))}.${b.mins < lecRaw(b.ids) ? ' <span class="warn-t">This block is shorter than that.</span>' : ''}</p>` : ''}</div>
+      ${b.ids?.length ? `<p class="hint">${b.ids.length} lecture${b.ids.length > 1 ? 's' : ''}: ${mins(b.ids.reduce((a, id) => a + (BY[id]?.mins || 0), 0))} of video, ${mins(lecRaw(b.ids))} of watching at ${speedLabel()}, rounded up to ${mins(lecFit(b.ids))}.${b.mins < lecRaw(b.ids) ? ' <span class="warn-t">This block is shorter than that.</span>' : ''}</p>` : ''}</div>
     <div class="field"><span class="lbl">Alarm</span><div class="chips">${[[null, 'None'], [0, 'At start'], [5, '5 min before'], [10, '10 min'], [15, '15 min'], [30, '30 min']].map(([v, l]) => `<button class="chip" data-act="dv-alarm" data-v="${v ?? ''}" aria-pressed="${(b.alarm ?? null) === v}">${l}</button>`).join('')}</div>
       ${b.alarm != null ? '<p class="hint">Your Shortcut puts it in the Clock app as a real alarm (Settings → Apple Health & alarms).</p>' : ''}</div>
     <div class="field"><label for="dv-note">Note (optional)</label><input id="dv-note" class="inp" value="${h(b.note || '')}" placeholder="e.g. library, after duty"></div>

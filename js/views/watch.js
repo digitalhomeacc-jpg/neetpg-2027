@@ -1,6 +1,8 @@
 // "Study now": a short get-ready countdown (breathe, open Marrow, find the video),
 // then a timer. Stopping it marks the video watched with the real time it took.
-import { S, BY, save, today, h, mins, sp, subjDot } from '../core.js';
+import { S, BY, save, today, metrics, h, mins, sp, subjDot } from '../core.js';
+// The time a video should take: its runtime at the pace the rest of the app uses for estimates.
+const pace = () => metrics().planSpeed || S.settings.speed || 1;
 import { toast, confetti, closeSheet, ICON } from '../ui.js';
 
 let ticker = null;
@@ -27,11 +29,11 @@ function html() {
       </div>
       <button class="btn ghost danger" data-act="watch-cancel">Cancel</button></div>`;
   }
-  const e = elapsed(), expect = v.mins / S.settings.speed * 60;
+  const e = elapsed(), expect = v.mins / pace() * 60;
   return `<div class="focus watch">${head}
     <div class="ring"><svg viewBox="0 0 116 116"><circle class="track" cx="58" cy="58" r="48"/>
       <circle id="w-bar" class="bar" cx="58" cy="58" r="48" stroke-dasharray="${2 * Math.PI * 48}" stroke-dashoffset="${2 * Math.PI * 48 * (1 - Math.min(1, e / expect))}"/></svg>
-      <div class="label"><div class="big num" id="w-clock">${clock(e)}</div><div class="of">of ~${mins(expect / 60)} at ${sp(S.settings.speed)}</div></div></div>
+      <div class="label"><div class="big num" id="w-clock">${clock(e)}</div><div class="of">of ~${mins(expect / 60)} at ${sp(pace())}</div></div></div>
     <div class="w-meta num">${mins(v.mins)} runtime${w.running ? '' : ' · paused'}</div>
     <div class="f-actions">
       <button class="btn" data-act="watch-toggle">${w.running ? 'Pause' : 'Resume'}</button>
@@ -49,7 +51,7 @@ function tick() {
     if (left <= 0) { start(); render(); }
     return;
   }
-  const e = elapsed(), expect = BY[w.id].mins / S.settings.speed * 60;
+  const e = elapsed(), expect = BY[w.id].mins / pace() * 60;
   const c = document.getElementById('w-clock'); if (c) c.textContent = clock(e);
   const bar = document.getElementById('w-bar'); if (bar) bar.style.strokeDashoffset = 2 * Math.PI * 48 * (1 - Math.min(1, e / expect));
   const pill = document.getElementById('watch-pill-time'); if (pill) pill.textContent = w.phase === 'ready' ? '' : clock(e);

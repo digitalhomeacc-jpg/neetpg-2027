@@ -1,6 +1,6 @@
 // Video panels: quick "mark watched" and the full detail with passes, Anki tags and mistakes.
-import { S, BY, PASSES, PLABEL, SPEEDS, prog, save, today, h, mins, sp, fmtDay, fmtDow, fmtDayLong, subjDot, REASONS, revInfo, passMins, passBudget, ratingName, plannedOn } from '../core.js';
-import { openSheet, closeSheet, toast, seg, clockTime } from '../ui.js';
+import { S, BY, PASSES, PLABEL, prog, save, today, h, mins, sp, fmtDay, fmtDow, fmtDayLong, subjDot, REASONS, revInfo, passMins, passTimed, estSpeed, passBudget, ratingName, plannedOn } from '../core.js';
+import { openSheet, closeSheet, toast, clockTime } from '../ui.js';
 import { openMistake } from './tests.js';
 import { pinBox } from './pins.js';
 import { ankiBlock, chaptersList } from './anki.js';
@@ -10,19 +10,19 @@ let ctx = null; // { id, kind, speed, date }
 
 function body() {
   const v = BY[ctx.id], p = prog(v.id);
-  const speeds = seg('vs-speed', SPEEDS.map(s => [s, sp(s)]), ctx.speed);
   const head = `<h3>${h(v.title)}</h3>
     <div class="sub num">${subjDot(v.subject)}${h(v.subject)} · Block ${v.block} · <button class="link num" data-act="vs-rt">${mins(v.mins)} runtime${S.runtimes[v.id] ? ' (corrected)' : ''} ✎</button></div>
     ${ctx.rt ? `<div class="field rt-edit"><label for="vs-rt">Runtime in Marrow (minutes)</label>
       <div class="row"><input id="vs-rt" class="inp num" type="number" inputmode="numeric" min="1" max="300" value="${ctx.rtVal ?? Math.round(v.mins)}" style="max-width:110px">
       <button class="btn primary" data-act="vs-rt-save">Save</button><button class="btn ghost" data-act="vs-rt-cancel">Cancel</button></div>
       <p class="hint">Your sheet says ${mins(v.sheetMins)}.${S.runtimes[v.id] ? ` <button class="link" data-act="vs-rt-reset">Go back to ${mins(v.sheetMins)}</button>` : ''} Revision limits and plans follow the new runtime.</p></div>` : ''}
-    ${p.fr ? `<div class="stamp-big">✓ Watched on ${fmtDayLong(p.fr.d)}${p.fr.t ? ` at ${clockTime(p.fr.t)}` : ''} · ${p.fr.m ? `${mins(p.fr.m)} studied` : sp(p.fr.s)}${p.fr.breaks ? `<span class="span-note">across ${mins(p.fr.span)} with ${p.fr.breaks} break${p.fr.breaks > 1 ? 's' : ''}</span>` : ''}</div>` : plannedOn(v.id) ? `<div class="stamp-big plan">Planned for ${fmtDayLong(plannedOn(v.id))}</div>` : ''}`;
+    ${p.fr ? `<div class="stamp-big">✓ Watched on ${fmtDayLong(p.fr.d)}${p.fr.t ? ` at ${clockTime(p.fr.t)}` : ''} · ${p.fr.m != null ? `${mins(p.fr.m)} studied` : `time not recorded (~${mins(passMins(v, p.fr))} estimated)`}${p.fr.breaks ? `<span class="span-note">across ${mins(p.fr.span)} with ${p.fr.breaks} break${p.fr.breaks > 1 ? 's' : ''}</span>` : ''}</div>` : plannedOn(v.id) ? `<div class="stamp-big plan">Planned for ${fmtDayLong(plannedOn(v.id))}</div>` : ''}`;
   if (ctx.kind === 'mark') {
     return `${head}
-      <div class="field"><span class="lbl">Watched at</span>${speeds}</div>
+      <div class="field"><label for="vs-took">How long did it take? (minutes, pauses and notes included)</label><input id="vs-took" class="inp num" type="number" inputmode="numeric" min="1" max="600" value="${ctx.took ?? ''}" placeholder="e.g. ${Math.round(v.mins / estSpeed())}"></div>
       <div class="field"><label for="vs-date">On</label><input id="vs-date" type="date" value="${ctx.date}" max="${today()}"></div>
-      <button class="btn primary block" data-act="vs-confirm">Mark watched · ${mins(v.mins / ctx.speed)}</button>`;
+      <button class="btn primary block" data-act="vs-confirm">Mark watched</button>
+      <p class="hint">Leave the time blank if you don't remember: it's shown as an estimate (~${mins(v.mins / estSpeed())}) and doesn't count toward your real pace. Next time, ▶ Study now times it for you.</p>`;
   }
   const r = revInfo(v);
   const rows = PASSES.map(k => {
@@ -32,10 +32,10 @@ function body() {
       const lim = k === 'fr' ? null : passBudget(v, k, x.d);
       const took = passMins(v, x), over = lim && took > lim * 1.15; // over by more than 15%, as on Revisions and Revision times
       info = ctx.editK === k
-        ? `<span class="row" style="gap:8px"><input id="vs-min" class="inp num" type="number" inputmode="numeric" min="1" value="${Math.round(took)}" style="max-width:84px;min-height:38px;padding:6px 10px"> min
+        ? `<span class="row" style="gap:8px"><input id="vs-min" class="inp num" type="number" inputmode="numeric" min="1" value="${passTimed(x) ? Math.round(took) : ''}" placeholder="~${Math.round(took)}" style="max-width:84px;min-height:38px;padding:6px 10px"> min
             <button class="btn ghost" data-act="vs-time-save" data-k="${k}">Save</button></span>`
         : `<span class="stamp">✓ ${fmtDow(x.d)}${x.t ? ` · ${clockTime(x.t)}` : ''}</span>
-           <button class="time-chip${over ? ' over' : ''}" data-act="vs-time" data-k="${k}" aria-label="Edit time">${mins(took)}${lim ? ` / ${mins(lim)}` : ''}</button>${x.s && k === 'fr' ? ` at ${sp(x.s)}` : ''}${x.q ? ` · recalled ${ratingName(x.q).toLowerCase()}` : ''}${x.breaks ? ` · <span class="faint">over ${mins(x.span)}, ${x.breaks} break${x.breaks > 1 ? 's' : ''}</span>` : ''}`;
+           <button class="time-chip${over ? ' over' : ''}" data-act="vs-time" data-k="${k}" aria-label="Edit time">${passTimed(x) ? '' : '~'}${mins(took)}${lim ? ` / ${mins(lim)}` : ''}</button>${k === 'fr' ? (passTimed(x) ? ` · ${sp(Math.round(v.mins / x.m * 100) / 100)} real` : ' · tap to enter the time') : ''}${x.q ? ` · recalled ${ratingName(x.q).toLowerCase()}` : ''}${x.breaks ? ` · <span class="faint">over ${mins(x.span)}, ${x.breaks} break${x.breaks > 1 ? 's' : ''}</span>` : ''}`;
       const latest = PASSES.filter(kk => p[kk]).pop() === k;
       btn = latest ? `<button class="btn ghost danger" data-act="vs-unpass" data-k="${k}">Undo</button>` : '';
     } else if (k === 'fr') {
@@ -104,10 +104,11 @@ export const actions = {
   },
   'mark': el => openMark(el.dataset.id),
   'open-video': el => openVideo(el.dataset.id),
-  'vs-speed': el => { ctx.speed = +el.dataset.v; const d = document.getElementById('vs-date'); if (d?.value) ctx.date = d.value; },
   'vs-confirm': () => {
-    const d = document.getElementById('vs-date').value || today();
-    (S.progress[ctx.id] ||= {}).fr = { d, s: ctx.speed, ...(d === today() ? { t: new Date().toISOString() } : {}) };
+    const d = document.getElementById('vs-date').value || today(), raw = document.getElementById('vs-took').value.trim(), n = Math.round(+raw);
+    if (raw && !(n >= 1 && n <= 600)) { toast('Enter the minutes it took (1–600), or leave it blank'); return; }
+    if (d > today()) { toast("That day hasn't come yet"); return; }
+    (S.progress[ctx.id] ||= {}).fr = { d, ...(raw ? { m: n } : {}), ...(d === today() ? { t: new Date().toISOString() } : {}) };
     save(); const id = ctx.id, title = BY[id].title; closeSheet();
     toast(`Watched: ${title}`, () => { delete S.progress[id].fr; if (!Object.keys(S.progress[id]).length) delete S.progress[id]; save(); });
   },

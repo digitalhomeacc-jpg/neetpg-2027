@@ -44,11 +44,14 @@ function insights(tests) {
   const timed = tests.filter(t => t.time > 0);
   if (g.length || timed.length) {
     const G = g.reduce((a, t) => a + t.g, 0), R = g.reduce((a, t) => a + t.gr, 0), net = 4 * R - (G - R);
-    const spq = timed.length ? timed.reduce((a, t) => a + t.time * 60 / t.n, 0) / timed.length : 0;
+    // Seconds a question over all your timed tests together (a 50-question test counts less than a 200).
+    const spq = timed.length ? timed.reduce((a, t) => a + t.time * 60, 0) / timed.reduce((a, t) => a + t.n, 0) : 0;
+    // With +4/−1, a guess right a fraction p of the time is worth 4p − (1 − p) = 5p − 1 marks.
+    const perGuess = G ? net / G : 0, fx = x => `${x >= 0 ? '+' : '−'}${Math.abs(x).toFixed(2)}`;
     out += `<section class="card"><div class="stats" style="margin:0">
       ${g.length ? `<div class="stat ${net >= 0 ? 'good' : 'bad'}"><div class="v num">${net >= 0 ? '+' : ''}${net}</div><div class="k">marks from guessing (${pct(R / G)} right)</div></div>` : ''}
       ${timed.length ? `<div class="stat ${spq > 63 ? 'warn' : ''}"><div class="v num">${Math.round(spq)}s</div><div class="k">per question (paper allows ~63s)</div></div>` : ''}
-    </div>${g.length ? `<p class="hint">With +4/−1, a guess pays off on average once you can rule out ${net >= 0 ? 'one option, which you seem to be doing' : 'at least one option. Yours are costing marks, so guess only after eliminating two'}.</p>` : ''}</section>`;
+    </div>${g.length ? `<p class="hint">With +4/−1, a guess gains marks on average when it's right more than 1 time in 5 (20%). A blind guess among four options is right 1 in 4: ${fx(0.25)} a guess; rule out one option and it's 1 in 3: ${fx(5 / 3 - 1)}; rule out two, 1 in 2: ${fx(1.5)}. Yours were right ${pct(R / G)} of the time: ${fx(perGuess)} marks a guess${perGuess < 0 ? ', worse than blind guessing. Guess only after ruling out at least one option' : perGuess < 0.25 ? ', below a blind guess. Rule out an option before you guess' : ''}.</p>` : ''}</section>`;
   }
   return out;
 }

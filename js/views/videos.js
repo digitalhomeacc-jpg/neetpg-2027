@@ -1,4 +1,4 @@
-import { S, VIDS, SUBJECTS, prog, save, h, hrs, subjDot, subjHue } from '../core.js';
+import { S, VIDS, SUBJECTS, prog, save, h, hrs, pctOf, subjDot, subjHue } from '../core.js';
 import { videoItem, sectionH } from '../ui.js';
 import { libraryCard } from './pyt.js';
 import { libraryCard as ankiCard } from './anki.js';
@@ -11,7 +11,7 @@ export function results() {
     const tot = vs.reduce((a, v) => a + v.mins, 0);
     const dn = vs.reduce((a, v) => a + (prog(v.id).fr ? v.mins : 0), 0);
     return `<button class="subj" data-act="subject" data-s="${h(s)}" aria-pressed="${ui.subject === s}" style="--h:${subjHue(s)}">
-      <div class="n">${h(s)}</div><span class="pc num">${tot ? Math.round((dn / tot) * 100) : 0}%</span>
+      <div class="n">${h(s)}</div><span class="pc num">${pctOf(dn, tot)}</span>
       <div class="m num">${vs.filter(v => prog(v.id).fr).length}/${vs.length} · ${tot - dn > 0 ? `${hrs(tot - dn)} left` : 'Done'}</div>
       <div class="bar-line subj-bar"><i style="width:${tot ? (dn / tot) * 100 : 0}%"></i></div>
     </button>`;

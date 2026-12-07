@@ -71,8 +71,26 @@ export const mins = m => {
 export const hrs = m => `${(m / 60).toFixed(m >= 6000 ? 0 : 1)}h`;
 export const sp = s => `${+(+s).toFixed(2)}×`;
 export const pct = x => `${Math.round(x * 100)}%`;
-// Share of WOR: one decimal under 10% (1.6%, not 2%), whole numbers above. Every screen uses it.
-export const pctWor = x => x >= 0.1 || x === 0 ? `${Math.round(x * 100)}%` : `${(x * 100).toFixed(1)}%`;
+// Share of WOR: one decimal under 10% (1.6%, not 2%), whole numbers above. Never 100% before it's
+// all watched (99.6%, not 100%) and never 0% once anything is. Every screen uses it.
+export const pctWor = x => x <= 0 ? '0%' : x >= 1 ? '100%' : x < 0.001 ? '<0.1%' : x < 0.1 ? `${(x * 100).toFixed(1)}%`
+  : x >= 0.995 ? `${(Math.floor(x * 1000) / 10).toFixed(1)}%` : `${Math.round(x * 100)}%`;
+// a out of b as a whole percent that never overstates: 100% only once a reaches b, and never 0%
+// once a is above 0 (it says <1% instead).
+export const pctOf = (a, b) => {
+  if (!(b > 0)) return a > 0 ? '100%' : '0%';
+  const r = Math.round(a / b * 100);
+  return `${a < b && r >= 100 ? 99 : a > 0 && r < 1 ? '<1' : r}%`;
+};
+// Whole numbers that add up to a rounded total: each value rounded down, then the leftover units
+// go to the largest remainders (so 33.4 + 33.3 + 33.3 shows 33 + 33 + 34 = 100, never 99 or 101).
+export function roundTo(vals, total = vals.reduce((a, x) => a + x, 0)) {
+  const fl = vals.map(Math.floor), want = Math.round(total);
+  let left = want - fl.reduce((a, x) => a + x, 0);
+  const order = vals.map((x, i) => [x - fl[i], i]).sort((a, b) => b[0] - a[0]);
+  for (let k = 0; left > 0 && k < order.length; k++, left--) fl[order[k][1]]++;
+  return fl;
+}
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 export const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
@@ -191,7 +209,25 @@ export function sessionsByDay() {
   for (const x of S.sessions) out[x.d] = (out[x.d] || 0) + x.m;
   return out;
 }
-export const passMins = (v, x) => x.m != null ? x.m : v.mins / (x.s || 1);
+// Your real pace: runtime ÷ the minutes it actually took, from first watches with a measured time
+// (the Watch timer, or the time you entered). Watches without a time don't count toward it.
+let tpKey = -1, tpVal = null;
+export function timedPace() {
+  if (tpKey === saveVersion) return tpVal;
+  let runtime = 0, took = 0, n = 0;
+  for (const v of VIDS) { const f = S.progress[v.id]?.fr; if (f && f.m > 0) { runtime += v.mins; took += f.m; n++; } }
+  tpKey = saveVersion; tpVal = { runtime, took, n, speed: took ? runtime / took : null };
+  return tpVal;
+}
+// The speed used to estimate a watch with no time recorded: your real pace once there's 2h+ of
+// timed lectures (unless you plan with your set speed), else your set speed.
+export function estSpeed() {
+  const P = timedPace();
+  return S.settings.planBy !== 'set' && P.runtime >= 120 ? P.speed : (S.settings.speed || 1);
+}
+// Minutes a pass took: the measured or entered time, else an estimate (runtime ÷ estSpeed).
+export const passMins = (v, x) => x.m != null ? x.m : v.mins / estSpeed();
+export const passTimed = x => x.m != null;
 
 /* ---------- spaced revisions ---------- */
 export const nextPass = p => PASSES.find(k => !p[k]);
@@ -366,27 +402,31 @@ export function revisionsOn(d) {
 }
 
 // The day's numbers, the one formula for every screen and for the reminders. R = first-read
-// runtime still to watch at the start of day d; sp = planning speed; due = revisions due by d;
-// revDone = revision minutes already done that day.
-//   new videos = R ÷ sp ÷ study days from d (or your start date, if later) to the deadline;
+// runtime still to watch at the start of day d; sp = planning speed (used only for the cap after
+// the deadline); due = revisions due by d; revDone = revision minutes already done that day.
+// New videos count by their length (video runtime), not by the time they take you, so a day's
+// target doesn't change with your speed. All figures are whole minutes, so every sum adds up.
+//   new videos = R ÷ study days from d (or your start date, if later) to the deadline;
 //                0 on a rest day and before your start date; once no study day is left before
-//                the deadline, everything left, at most 6h a study day
+//                the deadline, everything left, at most what 6h of watching covers at your pace
 //   goal       = new videos + revisions due + revisions already done that day
 //   minimum    = half the new videos (your "bare minimum" share) + revisions, at most 2h of them
 export const OVER_CAP = 6 * 60;
+// The most video a study day asks for after the deadline: 6h of watching at your pace.
+export const overCap = sp => Math.round(OVER_CAP * sp);
 export function needsOn(d, R, sp, due, revDone = 0) {
   const st = S.settings, rest = isRest(d), before = d < st.start, overdue = d > st.target && R > 0;
   const left = d <= st.target ? studyDays(before ? st.start : d, st.target) : 0;
-  const target = rest || before || R <= 0 ? 0 : left ? R / sp / left : Math.min(R / sp, OVER_CAP);
+  const target = rest || before || R <= 0 ? 0 : left ? Math.round(R / left) : Math.min(R, overCap(sp));
   const dueMins = due.reduce((a, x) => a + x.r.budget, 0);
   const must = []; let mustMins = 0;
   for (const x of due) { if (must.length && mustMins + x.r.budget > MUST_REV_CAP - Math.min(revDone, MUST_REV_CAP)) break; must.push(x); mustMins += x.r.budget; }
   const goal = target + dueMins + revDone;
-  const minimum = target * (st.minPct ?? 0.5) + Math.min(MUST_REV_CAP, mustMins + revDone);
+  const minimum = Math.round(target * (st.minPct ?? 0.5)) + Math.min(MUST_REV_CAP, mustMins + revDone);
   return { target, dueMins, must, mustMins, goal, minimum, rest, overdue, left };
 }
 // First-read need at the start of day d (needsOn with what was not yet watched before d): what a
-// past day asked for when it began. For today it equals today's target.
+// past day asked for when it began, in video runtime. For today it equals today's target.
 export function needAtStart(d) {
   const R = VIDS.reduce((a, v) => { const f = prog(v.id).fr; return a + (f && f.d < d ? 0 : v.mins); }, 0);
   return needsOn(d, R, metrics().planSpeed, []).target;
@@ -410,8 +450,9 @@ export function revNeedOn(d) {
   return d > m.t ? revisionsOn(d).reduce((a, x) => a + x.r.budget, 0) : 0;
 }
 
-// How the plan turns lecture runtime into watching time: your set speed, or (default, once
-// there's 2h+ of history) your real pace = runtime watched ÷ the minutes it actually took.
+// How the app turns video runtime into time out of your day (the planner's free hours, the what-if,
+// the Watch timer): your set speed, or (default, once there's 2h+ of history) your real pace =
+// runtime watched ÷ the minutes it actually took. Targets themselves are in runtime.
 export function speedLabel(m = metrics()) {
   const real = S.settings.planBy !== 'set' && m.wMins >= 120;
   return real ? `your real pace (${sp(m.planSpeed)})` : sp(m.planSpeed);
@@ -434,29 +475,28 @@ export function metrics() {
 }
 function metricsNow() {
   const t = today(), st = S.settings;
-  let total = 0, done = 0, doneBefore = 0, frToday = 0, realAll = 0, wSpeed = 0, wMins = 0, doneCount = 0;
+  let total = 0, done = 0, doneBefore = 0, frToday = 0, realAll = 0, doneCount = 0;
   for (const v of VIDS) {
     total += v.mins;
     const p = prog(v.id);
     if (p.fr) {
       done += v.mins; doneCount++;
       if (p.fr.d < t) doneBefore += v.mins; else if (p.fr.d === t) frToday += v.mins;
-      // Effective speed = runtime ÷ real time (an average of speeds would overstate it). Real
-      // time is the minutes you took (timer or your correction), else runtime ÷ chosen speed.
-      wSpeed += passMins(v, p.fr) || v.mins / (st.speed || 1); wMins += v.mins;
     }
     for (const k of PASSES) if (p[k]) realAll += passMins(v, p[k]);
   }
   const byDay = realByDay();
   const realToday = byDay[t] || 0;
   const frRealToday = VIDS.reduce((a, v) => { const f = prog(v.id).fr; return a + (f?.d === t ? passMins(v, f) : 0); }, 0);
-  // Progress toward today's target is counted the way the target is set: first-read runtime
-  // watched today ÷ your planning speed (so finishing it keeps tomorrow's need where it was),
-  // plus revision minutes done today. Clock time (frRealToday, realToday) is shown separately.
+  // Progress toward today's target is counted the way the target is set: the runtime of the new
+  // videos watched today (so finishing it keeps tomorrow's need where it was), plus revision
+  // minutes done today. Clock time (frRealToday, realToday) is shown separately.
   const sessDay = sessionsByDay();
   const otherToday = sessDay[t] || 0;
   const otherAll = S.sessions.reduce((a, x) => a + x.m, 0);
-  const avgSpeed = wMins ? wMins / wSpeed : null;
+  // Effective speed = runtime ÷ real time, over timed first watches only (an average of speeds
+  // would overstate it, and a watch with no time recorded would only echo the estimate back).
+  const TP = timedPace(), wMins = TP.runtime, avgSpeed = TP.speed;
   // Plan with the speed you really watch at (pauses included) once there's 2h+ of history,
   // unless you chose to plan with your set speed.
   const planSpeed = st.planBy !== 'set' && wMins >= 120 ? avgSpeed : st.speed;
@@ -468,6 +508,7 @@ function metricsNow() {
   const due = revisionsDue(t);
   let revDoneToday = 0, revDoneCount = 0;
   for (const v of VIDS) { const p = prog(v.id); for (const k of PASSES.slice(1)) if (p[k]?.d === t) { revDoneToday += passMins(v, p[k]); revDoneCount++; } }
+  revDoneToday = Math.round(revDoneToday); // whole minutes, like every other part of the day's goal
   // Today's numbers come from the same formula as every other day's (needsOn), with what was
   // left at the start of today as the base.
   // The first read left at the start of today, the base of every per-day figure. Watching on a
@@ -476,14 +517,12 @@ function metricsNow() {
   const frBase = remaining + (restToday || beforeStart ? 0 : frToday);
   const N = needsOn(t, frBase, planSpeed, due, revDoneToday);
   const { target, dueMins, must, mustMins, goal, minimum } = N;
-  // What each study day needs from here, even when today itself is a rest day: the same rule as
-  // needsOn (once no study day is left before the deadline, everything left, at most 6h).
-  const perDay = frBase <= 0 ? 0 : daysLeft > 0 ? frBase / planSpeed / daysLeft : Math.min(frBase / planSpeed, OVER_CAP);
-  const frDoneToday = frToday / planSpeed, doneToday = frDoneToday + revDoneToday;
-  // Remember the day's numbers so the week strip can show how past days went.
-  if ((goal || S.days[t]) && (!S.days[t] || Math.abs(S.days[t].t - goal) > 0.5 || Math.abs((S.days[t].min || 0) - minimum) > 0.5)) {
-    S.days[t] = { t: Math.round(goal), min: Math.round(minimum) }; save();
-  }
+  // What each study day needs from here, in video runtime, even when today itself is a rest day:
+  // the same rule as needsOn (once no study day is left before the deadline, everything left, at
+  // most what 6h of watching covers). Kept exact: the roadmap counts days with it, and on screen
+  // it rounds to today's target.
+  const perDay = frBase <= 0 ? 0 : daysLeft > 0 ? frBase / daysLeft : Math.min(frBase, overCap(planSpeed));
+  const doneToday = frToday + revDoneToday;
 
   const totalDays = studyDays(st.start, st.target);
   const elapsed = t > st.start ? studyDays(st.start, addDays(t, -1)) : 0;
@@ -494,7 +533,7 @@ function metricsNow() {
   const expectedY = total * Math.min(1, totalDays ? elapsed / totalDays : 1);
   const share = restToday || !totalDays || t > st.target ? 0 : Math.max(0, Math.min(total - expectedY, total / totalDays));
   const expected = expectedY + Math.min(frToday, share);
-  const behind = expected - doneBefore - frToday;
+  const behind = Math.round(expected - doneBefore - frToday); // whole minutes of video
 
   // Streak: study days in a row with any watching. Rest days don't break it; today counts once you start.
   let streak = 0;
@@ -506,7 +545,7 @@ function metricsNow() {
 
   return {
     wMins,
-    t, total, done, doneCount, remaining, frToday, frBase, realToday, frRealToday, frDoneToday, doneToday, realAll, avgSpeed, planSpeed, byDay, sessDay, otherToday, otherAll,
+    t, total, done, doneCount, remaining, frToday, frBase, realToday, frRealToday, doneToday, realAll, avgSpeed, planSpeed, byDay, sessDay, otherToday, otherAll,
     due, dueMins, must, mustMins, revDoneToday, revDoneCount, goal, minimum,
     restToday, beforeStart, daysLeft, overdue, target, perDay, totalDays, elapsed, expected, behind, streak,
     examDays: dayDiff(t, st.exam),
@@ -515,15 +554,13 @@ function metricsNow() {
 
 // Finish date if you cover `runtimePerDay` minutes of runtime every study day, counted from today
 // over what was left at the start of today: the same count as deadlineFor and the roadmap.
-export function finishDate(runtimePerDay) {
-  const m = metrics();
-  return deadlineFor(runtimePerDay / m.planSpeed);
-}
+export const finishDate = runtimePerDay => deadlineFor(runtimePerDay);
 
 /* ---------- forecast: lay the remaining videos out over study days ---------- */
 // Lectures you've planned for a day go on that day. Planned ones you didn't get to
 // carry over to the front of the queue. Days you haven't planned are filled with
-// suggestions in sheet order, up to the day's required time.
+// suggestions in sheet order, up to the day's share of video runtime (realPerDay, in runtime;
+// each item's `real` is its runtime too).
 export function forecast(m, realPerDay = m.perDay) {
   const t = m.t, days = [];
   const watched = id => !!prog(id).fr;
@@ -536,12 +573,12 @@ export function forecast(m, realPerDay = m.perDay) {
   for (let d = t, guard = 0; (pool.length || ahead) && guard < 1500; d = addDays(d, 1), guard++) {
     const rest = isRest(d) || d < S.settings.start;
     const mine = (S.plan[d] || []).filter(id => BY[id] && !watched(id));
-    const cap = rest ? 0 : d === t ? Math.max(0, realPerDay - m.frDoneToday) : realPerDay; // new-video time already covered today (runtime ÷ speed; revisions don't count)
+    const cap = rest ? 0 : d === t ? Math.max(0, realPerDay - m.frToday) : realPerDay; // less the new videos already watched today (revisions don't count)
     const day = { date: d, cap, items: [], total: 0, planned: (S.plan[d] || []).length > 0 };
-    for (const id of mine) { const v = BY[id], real = v.mins / m.planSpeed; day.items.push({ v, real, planned: true }); day.total += real; ahead--; }
+    for (const id of mine) { const v = BY[id], real = v.mins; day.items.push({ v, real, planned: true }); day.total += real; ahead--; }
     if (!day.planned && !rest && realPerDay > 0) {
       while (pool.length) {
-        const v = pool[0], real = v.mins / m.planSpeed;
+        const v = pool[0], real = v.mins;
         // Start the next day when this video would push the day more than 15% over.
         if (day.items.length ? day.total + real > cap * 1.15 : cap < Math.min(real, realPerDay) * 0.5) break;
         pool.shift(); day.items.push({ v, real, carried: carried.includes(v.id) }); day.total += real;
@@ -564,13 +601,13 @@ export function simulate(capMin, { until = S.settings.exam } = {}) {
     // day's hours for new videos.
     const dayCap = d => { let c = isRest(d) || d < S.settings.start ? 0 : Math.min(capMin, freeMinutes(d) ?? capMin); if (d === t) c = Math.max(0, c - m.realToday); return c; };
     const revCap = d => isRest(d) ? Math.min(revTimeOn(d), freeMinutes(d) ?? revTimeOn(d)) : Math.min(revTimeOn(d), dayCap(d));
-    const queue = forecast(m, Math.max(30, capMin)).flatMap(d => d.items.map(x => x.v));
+    const queue = forecast(m, Math.max(30, capMin) * m.planSpeed).flatMap(d => d.items.map(x => x.v)); // the order lectures come in (runtime a day at this pace)
     const r = runBlocks({ from: t, until, revCap, watch: { queue, speed: m.planSpeed, newCap: (d, used) => Math.max(0, dayCap(d) - used) } });
     return { finish: r.finish, revPeak: r.revPeak, revTotal: r.revTotal, newTotal: r.newTotal, revLeft: Object.values(r.passLeft).reduce((a, x) => a + x, 0), lateMax: 0, passDone: r.passDone, passLeft: r.passLeft };
   }
   const revs = [];
   for (const v of VIDS) { const r = rawRev(v, t); if (r?.k) revs.push({ due: r.due, v, i: PASSES.indexOf(r.k) }); }
-  const queue = forecast(m, Math.max(30, capMin)).flatMap(d => d.items.map(x => x.v));
+  const queue = forecast(m, Math.max(30, capMin) * m.planSpeed).flatMap(d => d.items.map(x => x.v)); // the order lectures come in (runtime a day at this pace)
   // When each round (R1…R4) is done for every video. Rounds already complete count from today.
   const passDone = {}, passLeft = {};
   for (const k of PASSES.slice(1)) { passLeft[k] = VIDS.filter(v => !prog(v.id)[k]).length; if (!passLeft[k]) passDone[k] = t; }
@@ -619,12 +656,12 @@ export function hoursNeeded(by = S.settings.target) {
   while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (fits(mid)) hi = mid; else lo = mid; }
   needKey = key; return (needVal = hi / 4);
 }
-// YOUR PACE, the one definition every screen uses: first-watch time (runtime ÷ your planning
-// speed) per finished study day since your start date. Today isn't counted until it ends; rest
-// days don't count as days, though anything watched on them counts. Finish = that pace from today
-// over the first read left at the start of today; late = study days after the deadline.
+// YOUR PACE, the one definition every screen uses: video runtime watched for the first time per
+// finished study day since your start date. Today isn't counted until it ends; rest days don't
+// count as days, though anything watched on them counts. Finish = that pace from today over the
+// first read left at the start of today; late = study days after the deadline.
 export function paceInfo() {
-  const m = metrics(), st = S.settings, t = m.t, sp = m.planSpeed;
+  const m = metrics(), st = S.settings, t = m.t;
   const by = {};
   for (const v of VIDS) { const x = prog(v.id).fr; if (x && x.d >= st.start && x.d < t) by[x.d] = (by[x.d] || 0) + v.mins; }
   // missed = finished study days with no first watch; idle = with nothing logged at all (no
@@ -634,7 +671,7 @@ export function paceInfo() {
     sum += by[d] || 0;
     if (!isRest(d)) { days++; if (!by[d]) missed++; if (!(m.byDay[d] || m.sessDay[d])) idle++; }
   }
-  const perDay = days ? sum / sp / days : 0, left = m.frBase / sp;
+  const perDay = days ? sum / days : 0, left = m.frBase;
   const finish = left <= 0 ? t : perDay > 0 ? deadlineFor(perDay) : null;
   const late = finish && finish > st.target ? studyDays(addDays(st.target, 1), finish) : 0;
   return { perDay, days, missed, idle, watched: sum, finish, late, left };
@@ -678,52 +715,28 @@ export function dayHours(d, g = sleepGuess()) {
 }
 // Free study time on a day with duty entered (null if none): what the what-ifs plan around.
 export const freeMinutes = d => { const x = dayHours(d); return x.entered ? x.free : null; };
-// What a day needs in whole minutes (newNeedOn + revNeedOn), so a week's rows add up to its total.
-export const dayNeed = d => { const fresh = Math.round(newNeedOn(d)), rev = Math.round(revNeedOn(d)); return { fresh, rev, need: fresh + rev }; };
+// What a day needs in whole minutes (newNeedOn + revNeedOn), so a week's rows add up to its total:
+// fresh = new videos (runtime), rev = revisions (their time limits), need = fresh + rev, the figure
+// Today shows. watch = what those videos take at your pace, and time = watch + rev: what the day
+// takes out of its free hours.
+export const dayNeed = d => {
+  const fresh = Math.round(newNeedOn(d)), rev = Math.round(revNeedOn(d)), watch = Math.round(fresh / metrics().planSpeed);
+  return { fresh, rev, need: fresh + rev, watch, time: watch + rev };
+};
 // Days from..to: each day's hours (dayHours) and what it needs (dayNeed), and the totals.
 export function weekHours(from, to) {
   const g = sleepGuess(), days = [];
   for (let d = from; d <= to; d = addDays(d, 1)) days.push({ ...dayHours(d, g), ...dayNeed(d) });
   const sum = k => days.reduce((a, x) => a + x[k], 0);
-  return { days, g, total: 1440 * days.length, duty: sum('duty'), sleep: sum('sleep'), ess: sum('ess'), free: sum('free'), lost: sum('lost'), fresh: sum('fresh'), rev: sum('rev'), need: sum('need'), missing: days.filter(x => !x.entered).map(x => x.d) };
+  return { days, g, total: 1440 * days.length, duty: sum('duty'), sleep: sum('sleep'), ess: sum('ess'), free: sum('free'), lost: sum('lost'), fresh: sum('fresh'), rev: sum('rev'), need: sum('need'), watch: sum('watch'), time: sum('time'), missing: days.filter(x => !x.entered).map(x => x.d) };
 }
 
 export const plannedOn = id => Object.keys(S.plan).filter(d => d >= today() && S.plan[d].includes(id)).sort()[0] || null;
 
-/* ---------- rounds: you choose the dates, the app works out the time ---------- */
-// Each round's share of the lecture runtime: first read 100%, R1 50%, R2 35%, R3 25%, R4 15%.
-// BTR has its own total hours, which you enter.
-// In your order: WOR first read → R1 → BTR → R2, R3, R4 (from combined notes).
-export const ROUNDS = [['fr', 'First read', 1], ['r1', 'R1', REV.r1.budget], ['btr', 'BTR', null], ['r2', 'R2', REV.r2.budget], ['r3', 'R3', REV.r3.budget], ['r4', 'R4', REV.r4.budget]];
-export function roundsPlan() {
-  const st = S.settings, m = metrics(), t = m.t, R = st.rounds || {};
-  const rows = ROUNDS.map(([k, label, pct]) => {
-    const r = k === 'fr' ? { from: st.start, to: st.target } : R[k] || {};
-    let total, left;
-    if (k === 'btr') { total = (+r.hours || 0) * 60; left = Math.max(0, total - (+r.done || 0) * 60); }
-    else {
-      total = VIDS.reduce((a, v) => a + v.mins * pct, 0) / m.planSpeed;
-      left = VIDS.reduce((a, v) => a + (prog(v.id)[k] ? 0 : v.mins * pct), 0) / m.planSpeed;
-    }
-    const set = !!(r.from && r.to && r.from <= r.to);
-    const from = set ? (r.from > t ? r.from : t) : null;
-    const days = set && r.to >= t ? studyDays(from, r.to) : 0;
-    return { k, label, pct, from: r.from || '', to: r.to || '', hours: r.hours ?? '', set, total, left, days, perDay: days ? left / days : null, late: set && r.to < t && left > 0 };
-  });
-  // The busiest study day when rounds overlap: the sum of what each round needs that day.
-  let peak = { mins: 0, d: null, ks: [] };
-  for (let d = t, g = 0; d <= st.exam && g < 800; d = addDays(d, 1), g++) {
-    if (isRest(d)) continue;
-    const on = rows.filter(x => x.set && x.perDay && d >= x.from && d <= x.to && d >= t);
-    const sum = on.reduce((a, x) => a + x.perDay, 0);
-    if (sum > peak.mins) peak = { mins: sum, d, ks: on.map(x => x.label) };
-  }
-  return { rows, peak };
-}
-
 /* ---------- roadmap: each stage's hours a day → days → dates, and where each exam falls ---------- */
-// Your order: first read → R1 → BTR → R2 → R3 → R4. Lecture stages take their share of the
-// runtime (100/50/35/25/15%) at your speed, minus what's already done, at the hours a day you
+// Your order: first read → R1 → BTR → R2 → R3 → R4. The first read is video runtime at what the
+// deadline needs a study day (perDay, the same runtime as today's target). Revision stages take
+// their time limits (50/35/25/15% of runtime), minus what's already done, at the hours a day you
 // set; BTR has no runtimes yet, so it's set in days. Stages follow one another on study days.
 export const ROAD = [['fr', 'First read'], ['r1', 'R1'], ['btr', 'BTR'], ['r2', 'R2'], ['r3', 'R3'], ['r4', 'R4']];
 let roadKey = '', roadVal = null;
@@ -737,9 +750,9 @@ export function roadmap() {
   const todayStudy = !isRest(t) && !m.beforeStart;
   const stages = ROAD.map(([k, label]) => {
     if (k === 'btr') return { k, label, days: Math.max(0, Math.round(R.btr ?? st.btrDays ?? 55)), mins: null, h: null };
-    // First read: runtime at your speed. Revisions: the same per-lecture limit the rest of the app
-    // uses (passBudget: 50/35/25/15% of runtime in real minutes, rounded, at least 2 min).
-    const per = v => k === 'fr' ? v.mins / m.planSpeed : passBudget(v, k, t);
+    // First read: video runtime. Revisions: the same per-lecture limit the rest of the app uses
+    // (passBudget: 50/35/25/15% of runtime in real minutes, rounded, at least 2 min).
+    const per = v => k === 'fr' ? v.mins : passBudget(v, k, t);
     const total = VIDS.reduce((a, v) => a + per(v), 0);
     const left = v => { const x = prog(v.id)[k]; return !x || (k === 'fr' && todayStudy && x.d === t); };
     const mins = VIDS.reduce((a, v) => a + (left(v) ? per(v) : 0), 0);
@@ -770,8 +783,8 @@ export function roadmap() {
   return roadVal;
 }
 
-// The deadline that a first-read pace of `perDayMin` watching minutes per study day gives:
-// the study day on which what's left (from the start of today) runs out.
+// The deadline that a first-read pace of `perDayMin` minutes of video runtime per study day
+// gives: the study day on which what's left (from the start of today) runs out.
 export function deadlineFor(perDayMin) {
   const fr = roadmap().stages[0];
   if (!(fr.mins > 0) || !(perDayMin > 0)) return null;
@@ -812,12 +825,6 @@ export function phases() {
       blurb: 'Fast revision, mistakes diary, and tests every few days. Nothing new.',
       goals: [['p4-r4', 'R4: last fast pass of everything'], ['p4-diary', 'Go through the whole mistakes diary twice'], ['p4-gt', 'A grand test every 3 days, at exam time of day'], ['p4-sleep', 'Fix sleep to the exam schedule in the last 2 weeks']] },
   ];
-}
-// Does the stretch between WOR and the final sprint hold R1, BTR and R2/R3 at BTR's usual length?
-export function phaseRoom() {
-  const st = S.settings, ps = phases(), btrDays = st.btrDays ?? 55;
-  const span = Math.max(0, dayDiff(ps[1].start, ps[4].start));
-  return { span, btrDays, fits: span - btrDays >= 20, from: ps[1].start, to: ps[4].start };
 }
 // All your exams, soonest first: the first exam (the plan aims here) plus any later ones.
 export function exams() {

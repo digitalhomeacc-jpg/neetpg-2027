@@ -2,7 +2,7 @@
 // counts its tag, and all the cards under it, as hit. Card counts come from your Anki export
 // (js/data-anki.js, made by tools/anki_map.py); the mapping is automatic, so some cards sit
 // under a neighbouring video. Fix those in Anki as you meet them.
-import { S, VIDS, SUBJECTS, ANKI, ankiOf, pgTag, usePg, prog, save, ankiQuery, h, pct, plural, fmtDayYear, subjDot, subjHue } from '../core.js';
+import { S, VIDS, SUBJECTS, ANKI, ankiOf, pgTag, usePg, prog, save, ankiQuery, h, pctOf, roundTo, plural, fmtDayYear, subjDot, subjHue } from '../core.js';
 import { ICON, sectionH } from '../ui.js';
 import { chapterCounts } from './pyt.js';
 
@@ -82,8 +82,10 @@ function bulkQuery(vs, suspended) {
 // ---------- Overview: what's in the collection, and what the app can reach ----------
 const n = x => (x || 0).toLocaleString('en-IN');
 function splitBar(parts, total) {
+  // Whole percentages that add up to exactly 100 (when the parts make up the total).
+  const pc = roundTo(parts.map(p => p[1] / total * 100), parts.reduce((a, p) => a + p[1], 0) / total * 100);
   return `<div class="split">${parts.filter(p => p[1]).map(([cls, v]) => `<i class="${cls}" style="width:${(v / total) * 100}%"></i>`).join('')}</div>
-    <div class="split-key">${parts.map(([cls, v, l]) => `<span><b class="${cls}"></b>${l} <span class="num">${n(v)}</span> <span class="faint num">${Math.round((v / total) * 100)}%</span></span>`).join('')}</div>`;
+    <div class="split-key">${parts.map(([cls, v, l], i) => `<span><b class="${cls}"></b>${l} <span class="num">${n(v)}</span> <span class="faint num">${pc[i]}%</span></span>`).join('')}</div>`;
 }
 function overview(hit) {
   const A = ANKI.summary.all, tagged = usePg();
@@ -93,7 +95,7 @@ function overview(hit) {
   return `
   <section class="card pyt-hero">
     <div class="row" style="gap:16px">
-      <div class="ak-ring" style="--p:${(reach / A.cards) * 100}"><b class="num">${Math.round((reach / A.cards) * 100)}%</b><span>searchable</span></div>
+      <div class="ak-ring" style="--p:${(reach / A.cards) * 100}"><b class="num">${pctOf(reach, A.cards)}</b><span>searchable</span></div>
       <div class="grow"><div class="t"><b class="num">${n(A.cards)}</b> <b>cards</b> <span class="muted">· ${n(A.notes)} notes</span></div>
         <div class="small muted">${n(reach)} can be found from their lecture's Anki search ${tagged ? '(PG27 tags added)' : 'today. Add the PG27 tags in Anki to reach all placed cards.'}</div></div>
     </div>
@@ -142,7 +144,7 @@ export function libraryCard() {
   const A = ANKI.summary.all, reach = usePg() ? A.placed : A.searchNow;
   return `<button class="card tomorrow pyt-entry" data-act="anki"><span class="rbadge" style="--h:200">🗂️</span>
     <span class="grow"><span class="t">Anki · ${n(A.cards)} cards</span>
-      <span class="s">${n(A.frozen)} frozen · ${n(A.deckOnly)} without tags · ${n(A.unsure)} not placed · ${Math.round((reach / A.cards) * 100)}% searchable</span></span><span class="faint">›</span></button>`;
+      <span class="s">${n(A.frozen)} frozen · ${n(A.deckOnly)} without tags · ${n(A.unsure)} not placed · ${pctOf(reach, A.cards)} searchable</span></span><span class="faint">›</span></button>`;
 }
 
 export function view() {
@@ -165,7 +167,7 @@ export function view() {
     html: `${seg}
   <section class="card anki-sum">
     <div class="row" style="gap:16px">
-      <div class="ak-ring" style="--p:${frac * 100}"><b class="num">${Math.round(frac * 100)}%</b><span>of cards</span></div>
+      <div class="ak-ring" style="--p:${frac * 100}"><b class="num">${pctOf(cardsHit, cards)}</b><span>of cards</span></div>
       <div class="grow">
         <div class="t"><b class="num">${hit.length}</b> of ${VIDS.length} tags hit</div>
         <div class="small muted num">${cardsHit.toLocaleString('en-IN')} of ${cards.toLocaleString('en-IN')} study cards are under videos you've watched</div>
@@ -206,7 +208,7 @@ export function view() {
   ${groups.map(g => {
     const s = g[0].v.subject, c = sum(g, 'c'), ch = sum(g.filter(x => x.done), 'c');
     return `<section class="card flush ak-group">
-      <div class="ak-head">${subjDot(s)}<b class="grow">${h(s)}</b><span class="small num muted">${g.filter(x => x.done).length}/${g.length} tags · ${pct(c ? ch / c : 0)} of ${c.toLocaleString('en-IN')} cards</span></div>
+      <div class="ak-head">${subjDot(s)}<b class="grow">${h(s)}</b><span class="small num muted">${g.filter(x => x.done).length}/${g.length} tags · ${pctOf(ch, c)} of ${c.toLocaleString('en-IN')} cards</span></div>
       <div class="bar-line" style="margin:0 14px 6px"><i style="width:${c ? (ch / c) * 100 : 0}%"></i></div>
       <ul class="list">${g.map(x => `<li class="item ak-row${x.done ? ' done' : ''}">
         <span class="ak-check">${x.done ? '✓' : ''}</span>

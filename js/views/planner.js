@@ -1,6 +1,6 @@
 // Plan a day: pick the lectures you'll watch, against the time that day needs.
 import {
-  S, VIDS, BY, SUBJECTS, prog, save, metrics, today, addDays, isRest, revInfo, plannedOn, newNeedOn, dayHours,
+  S, VIDS, BY, SUBJECTS, prog, save, metrics, today, addDays, isRest, revInfo, plannedOn, newNeedOn, dayHours, speedLabel,
   h, mins, sp, fmtDow, fmtDayLong, subjDot, subjHue, ankiQuery, vTags,
 } from '../core.js';
 import { openSheet, closeSheet, toast, ICON } from '../ui.js';
@@ -9,14 +9,14 @@ import { revTimeChips } from './revtime.js';
 let ctx = null; // { date, subject, q }
 
 function needed(m, d) {
-  // New-lecture time: the day's share in the plan (newNeedOn, the figure every screen shows);
-  // revisions: what's due that day (today: still due).
+  // New videos: the day's share in the plan (newNeedOn, in video runtime, whole minutes: the figure
+  // every screen shows); revisions: what's due that day (today: still due, plus what's done).
   const rev = VIDS.map(v => revInfo(v, m.t)).filter(r => r?.k && (d === m.t ? r.due <= d : r.due === d));
-  return { newMins: newNeedOn(d), revMins: rev.reduce((a, r) => a + r.budget, 0), revN: rev.length };
+  return { newMins: Math.round(newNeedOn(d)), revMins: rev.reduce((a, r) => a + r.budget, 0), revN: rev.length, revDone: d === m.t ? m.revDoneToday : 0 };
 }
-// What a day's lectures already cover: the ones planned and not yet watched, plus (today) every
-// new lecture already watched today, in the same watching time as the target.
-export const covered = (m, d, ids) => ids.reduce((a, id) => a + (prog(id).fr ? 0 : BY[id].mins / m.planSpeed), 0) + (d === m.t ? m.frDoneToday : 0);
+// What a day's lectures already cover, in video runtime: the ones planned and not yet watched,
+// plus (today) every new video already watched today.
+export const covered = (m, d, ids) => ids.reduce((a, id) => a + (prog(id).fr ? 0 : BY[id].mins), 0) + (d === m.t ? m.frToday : 0);
 
 function candidates(m) {
   const q = ctx.q.trim().toLowerCase();
@@ -29,18 +29,18 @@ function candidates(m) {
     const other = plannedOn(v.id);
     return `<li class="item pick"><button class="addbtn" data-act="pl-add" data-id="${v.id}" aria-label="Add">${ICON.plus}</button>
       <button class="open" data-act="pl-add" data-id="${v.id}"><div class="t">${h(v.title)}</div>
-      <div class="s num">${subjDot(v.subject)}${h(v.subject)} · ${mins(v.mins / m.planSpeed)} at ${sp(m.planSpeed)}${other ? ` · <span class="warn-t">planned ${fmtDow(other)}</span>` : ''}</div></button></li>`;
+      <div class="s num">${subjDot(v.subject)}${h(v.subject)} · ${mins(v.mins)} · ~${mins(v.mins / m.planSpeed)} at ${sp(m.planSpeed)}${other ? ` · <span class="warn-t">planned ${fmtDow(other)}</span>` : ''}</div></button></li>`;
   }).join('') || `<li class="empty small">${q ? 'No unwatched videos match.' : 'Everything here is watched or planned.'}</li>`;
 }
 
 function body() {
   const m = metrics(), d = ctx.date;
   const ids = (S.plan[d] || []).filter(id => BY[id]);
-  const real = covered(m, d, ids), watchedToday = d === m.t ? m.frDoneToday : 0;
+  const real = covered(m, d, ids), watchedToday = d === m.t ? m.frToday : 0;
   const need = needed(m, d);
   const target = need.newMins;
   const frac = target ? Math.min(1, real / target) : real ? 1 : 0;
-  const diff = real - target;
+  const diff = real - target; // whole minutes of video
   const days = Array.from({ length: 8 }, (_, i) => addDays(m.t, i));
   const label = x => x === m.t ? 'Today' : x === addDays(m.t, 1) ? 'Tomorrow' : fmtDow(x);
   const recent = [...new Set(ids.map(id => BY[id].subject))];
@@ -52,16 +52,19 @@ function body() {
 
     <div class="plan-meter">
       <div class="row"><div class="grow"><div class="pm-big num">${mins(real)} <span class="faint">/ ${mins(target)}</span></div>
-        <div class="small ${diff >= 0 ? 'good-t' : 'muted'}">${watchedToday >= 0.5 ? `${mins(watchedToday)} already watched today · ` : ''}${!target ? (isRest(d) ? 'No new-video target on a rest day' : 'No new lectures needed this day') : diff >= -1 ? (diff > 15 ? `${mins(diff)} over the day's need` : 'Covers what the day needs') : `${mins(-diff)} more to cover the day`}</div></div>
+        <div class="small ${diff >= 0 ? 'good-t' : 'muted'}">${watchedToday ? `${mins(watchedToday)} already watched today · ` : ''}${!target ? (isRest(d) ? 'No new-video target on a rest day' : 'No new videos needed this day') : diff === 0 ? 'Exactly what the day needs' : diff > 0 ? `Covers the day, ${mins(diff)} over` : `${mins(-diff)} more to cover the day`}</div></div>
         ${need.revN ? `<div class="pm-rev"><b class="num">${mins(need.revMins)}</b><span>${need.revN} revision${need.revN > 1 ? 's' : ''}</span></div>` : ''}</div>
       <div class="bar-line"><i style="width:${frac * 100}%"></i></div>
-      ${(() => { const H = dayHours(d); return `<p class="pm-free num">${H.free ? mins(H.free) : 'No time'} free that day: 24h less ${H.entered ? (H.duty ? `${mins(H.duty)} duty` : 'no duty (off)') : 'no duty entered'}, ${mins(H.sleep)} sleep and ${mins(H.ess)} meals, travel, rest.${real + need.revMins > H.free + 5 ? ' <b class="bad-t">This plan needs more than that.</b>' : ''}</p>`; })()}
+      ${(() => {
+        // Out of the day's free hours: these videos at your pace, plus every revision of the day.
+        const H = dayHours(d), take = Math.round(real / m.planSpeed) + need.revMins + need.revDone;
+        return `<p class="pm-free num">${H.free ? mins(H.free) : 'No time'} free that day: 24h less ${H.entered ? (H.duty ? `${mins(H.duty)} duty` : 'no duty (off)') : 'no duty entered'}, ${mins(H.sleep)} sleep and ${mins(H.ess)} meals, travel, rest.${take ? ` Its lectures and revisions take about <b>${mins(take)}</b> at ${speedLabel(m)}${take > H.free ? `: <b class="bad-t">${mins(take - H.free)} more than that</b>` : ''}.` : ''}</p>`; })()}
     </div>
 
     ${ids.length ? `<ul class="list plan-list">${ids.map((id, i) => {
       const v = BY[id], done = !!prog(id).fr;
       return `<li class="item${done ? ' done' : ''}"><span class="pl-n num">${i + 1}</span>
-        <div class="grow"><div class="t">${h(v.title)}</div><div class="s num">${subjDot(v.subject)}${done ? `<span class="stamp">✓ Watched ${fmtDow(prog(id).fr.d)}</span>` : `${mins(v.mins / m.planSpeed)} · ${h(v.subject)}`}</div></div>
+        <div class="grow"><div class="t">${h(v.title)}</div><div class="s num">${subjDot(v.subject)}${done ? `<span class="stamp">✓ Watched ${fmtDow(prog(id).fr.d)}</span>` : `${mins(v.mins)} · ${h(v.subject)}`}</div></div>
         ${i > 0 ? `<button class="icon-mini" data-act="pl-up" data-id="${id}" aria-label="Move up">↑</button>` : ''}
         <button class="icon-mini danger" data-act="pl-remove" data-id="${id}" aria-label="Remove">${ICON.x}</button></li>`;
     }).join('')}</ul>` : `<div class="card empty small" style="margin:12px 0"><div class="e1">Nothing planned yet</div>Add lectures below, or let the app fill the day for you.</div>`}
@@ -113,7 +116,7 @@ export const actions = {
     const taken = new Set(Object.values(S.plan).flat());
     const pool = VIDS.filter(v => !prog(v.id).fr && !taken.has(v.id) && (!ctx.subject || v.subject === ctx.subject));
     for (const v of pool) {
-      const r = v.mins / m.planSpeed;
+      const r = v.mins;
       if (real && real + r > target * 1.15) break;
       l.push(v.id); real += r;
       if (real >= target) break;

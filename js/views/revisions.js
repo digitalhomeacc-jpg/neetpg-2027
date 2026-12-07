@@ -11,7 +11,7 @@ function rows(k) {
   const t = today();
   return VIDS.map(v => {
     const p = prog(v.id), x = p[k], lim = limitOf(v, k, x?.d);
-    if (x) return { v, state: 'done', date: x.d, lim, took: passMins(v, x), x };
+    if (x) return { v, state: 'done', date: x.d, lim, took: Math.round(passMins(v, x)), x }; // whole minutes, as shown
     const r = revInfo(v, t);
     if (r?.k === k && r.waiting) return { v, state: 'waiting', date: null, lim: r.budget, took: null };
     if (r?.k === k) return { v, state: r.due < t ? 'overdue' : r.due === t ? 'today' : 'due', date: r.due, lim: r.budget, took: null, over: r.overdue };
@@ -59,7 +59,7 @@ export function view() {
       ${r.state === 'done' ? `<button class="num rt-took${r.took > r.lim * 1.15 ? ' over' : ''}" data-act="rv-edit" data-id="${r.v.id}">${mins(r.took)}</button>`
         : ['overdue', 'today', 'due', 'waiting'].includes(r.state) ? `<button class="rt-go" data-act="revise" data-id="${r.v.id}">Start</button>` : '<span class="faint">—</span>'}
     </div>`).join('')}
-    <div class="rt-row rt-foot"><span>Total (${list.length})</span><span></span><span class="num">${hrs(list.reduce((a, r) => a + r.lim, 0))}</span><span class="num">${hrs(list.reduce((a, r) => a + (r.took || 0), 0))}</span></div>
+    <div class="rt-row rt-foot"><span>Total (${list.length})</span><span></span><span class="num">${mins(list.reduce((a, r) => a + r.lim, 0))}</span><span class="num">${mins(list.reduce((a, r) => a + (r.took || 0), 0))}</span></div>
   </div>` : `<section class="card empty"><div class="ei">🧠</div><div class="e1">No ${k.toUpperCase()}s yet</div>${k === 'r1' ? (blockMode() ? `A subject's R1 opens ${BLOCK_GAP.r1} days after you've watched all its videos.` : `R1 falls due ${REV.r1.gap} days after you first watch a video.`) : `${k.toUpperCase()} comes after ${PASSES[PASSES.indexOf(k) - 1].toUpperCase()}.`}</section>`}`,
   };
 }

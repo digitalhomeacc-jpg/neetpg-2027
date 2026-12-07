@@ -1,6 +1,6 @@
 import {
   S, VIDS, SUBJECTS, PASSES, prog, metrics, isRest, addDays, dayDiff, parse,
-  h, mins, hrs, sp, pctWor, fmtDay, MON, subjDot, subjHue, passMins,
+  h, mins, hrs, sp, pctWor, roundTo, speedLabel, fmtDay, MON, subjDot, subjHue, passMins,
 } from '../core.js';
 import { ring, sectionH, more, tools } from '../ui.js';
 
@@ -45,13 +45,14 @@ function heatmap(m) {
   const start = addDays(end, -(weeks * 7) + 1);
   let cells = '';
   for (let d = start; d <= end; d = addDays(d, 1)) {
-    const val = (m.byDay[d] || 0) + (m.sessDay[d] || 0), ref = S.days[d]?.t || m.perDay || 180;
-    const l = val <= 0 ? 0 : val < ref * .35 ? 1 : val < ref * .7 ? 2 : val < ref ? 3 : 4;
+    // Shade = hours studied that day (any study: lectures, revisions, focus sessions).
+    const val = (m.byDay[d] || 0) + (m.sessDay[d] || 0);
+    const l = val <= 0 ? 0 : val < 60 ? 1 : val < 120 ? 2 : val < 240 ? 3 : 4;
     const cls = [d > m.t ? 'future' : '', isRest(d) && !val ? 'rest' : '', d === m.t ? 'today' : ''].filter(Boolean).join(' ');
-    cells += `<i data-l="${l}"${cls ? ` class="${cls}"` : ''} title="${fmtDay(d)}: ${mins(val)}"></i>`;
+    cells += `<i data-l="${l}"${cls ? ` class="${cls}"` : ''} title="${fmtDay(d)}: ${mins(val)} studied"></i>`;
   }
   return `<div class="heat">${cells}</div>
-    <div class="legend"><span>Last ${weeks} weeks · darker = closer to that day's target · dashed = rest day</span></div>`;
+    <div class="legend"><span>Last ${weeks} weeks · darker = more study: under 1h, 1–2h, 2–4h, 4h+ · dashed = rest day</span></div>`;
 }
 
 // Hindsight's last part: how far you've come. WOR watched, pace against the plan, each subject;
@@ -71,15 +72,17 @@ export function progressPart(m = metrics()) {
   const mosaic = SUBJECTS.map(s => `<div class="mz-row" style="--h:${subjHue(s)}"><div class="mz-name">${h(s)}</div><div class="mz-tiles">${
     VIDS.filter(v => v.subject === s).map(v => { const p = prog(v.id); const l = PASSES.filter(k => p[k]).length;
       return `<button data-act="open-video" data-id="${v.id}" data-l="${l}" aria-label="${h(v.title)}"></button>`; }).join('')}</div></div>`).join('');
+  // Watched + left = total in the tenths of an hour shown (rounded together so they add up).
+  const [dT, lT] = roundTo([m.done / 6, m.remaining / 6], m.total / 6), tT = dT + lT, h1 = x => `${(x / 10).toFixed(1)}h`;
   return `
   ${sectionH('Progress', `${pctWor(m.done / m.total)} of WOR`)}
   <section class="card">
     <div class="hero">
       ${ring(m.done / m.total, pctWor(m.done / m.total), 'watched')}
       <div class="hero-text grow">
-        <p class="status num">${hrs(m.done)} of ${hrs(m.total)}</p>
+        <p class="status num">${h1(dT)} of ${h1(tT)}</p>
         <p class="num">${m.doneCount} of ${VIDS.length} videos</p>
-        <p class="num">${hrs(m.remaining / m.planSpeed)} real time left at ${sp(m.planSpeed)}</p>
+        <p class="num">${h1(lT)} of video left${m.remaining > 0 ? `, about ${hrs(m.remaining / m.planSpeed)} at ${speedLabel(m)}` : ''}</p>
       </div>
     </div>
     <div class="stats">
