@@ -1,9 +1,9 @@
-// Day planner: one day at a time on a 24-hour timeline, for any past, present or future day.
+// A day's page: one day at a time on a 24-hour timeline, for any past, present or future day.
 // Two lanes: what you planned (study blocks you schedule) and what happened (every lecture,
 // revision, Study now and Focus session at its real time, a running timer live). Sleep from
 // Apple Health and duty shifts are drawn behind both. The summary compares plan with reality,
 // including how much of your study happened at the times you planned it.
-import { S, VIDS, BY, PASSES, PLABEL, FOCUS_KINDS, prog, passMins, dutyOn, freeMinutes, addDays, today, iso, save, uid, h, mins, fmtDow, fmtDayLong, metrics, newNeedOn, revNeedOn } from '../core.js';
+import { S, VIDS, BY, PASSES, PLABEL, FOCUS_KINDS, prog, passMins, dutyOn, dayHours, dayNeed, addDays, today, iso, save, uid, h, mins, fmtDow, fmtDayLong, metrics } from '../core.js';
 import { sectionH, openSheet, closeSheet, toast } from '../ui.js';
 import { ledger, bar } from './duty.js';
 
@@ -81,9 +81,11 @@ function summary(d, L, act, x) {
   const t = today(), fig = (cls, v, k) => `<span class="dv-f ${cls}"><i></i><b class="num">${v}</b> ${k}</span>`;
   const blocks = blocksOn(d);
   if (x.future) {
-    const du = dutyOn(d), free = freeMinutes(d);
-    return `<section class="card dv-sum"><div class="dv-figs dv-glance">${fig('duty', mins(du.mins), 'duty')}${fig('free', free != null ? mins(free) : '—', 'free to study')}${fig('study', mins(x.plannedMin), 'study planned')}</div>
-      <p class="dv-note">${x.need ? `The day needs about <b>${mins(x.need)}</b> (new lectures and revisions planned for it).` : 'Nothing needed that day.'}${x.lecturesPlanned.length ? ` ${x.lecturesPlanned.length} lecture${x.lecturesPlanned.length > 1 ? 's' : ''} planned.` : ''}</p></section>`;
+    // The same figures as the week planner: 24h less duty, your average sleep and meals/travel/rest.
+    const H = dayHours(d), N = dayNeed(d), ids = x.lecturesPlanned;
+    return `<section class="card dv-sum"><div class="dv-figs dv-glance">${fig('duty', H.entered ? mins(H.duty) : '—', 'duty')}${fig('free', mins(H.free), 'free to study')}${fig('study', mins(x.plannedMin), 'study planned')}</div>
+      <p class="dv-note num">24h − ${H.entered ? `${mins(H.duty)} duty` : 'no duty entered (counted as off)'} − ${mins(H.sleep)} sleep (your average) − ${mins(H.ess)} meals, travel, rest = <b>${mins(H.free)}</b> free${H.lost ? `: the duty leaves no room for ${mins(H.lost)} of your usual sleep and meals` : ''}.</p>
+      <p class="dv-note">${N.need ? `Needs <b>${mins(N.need)}</b>${N.fresh && N.rev ? `: ${mins(N.fresh)} new lectures + ${mins(N.rev)} revisions` : N.rev ? ' of revisions' : ' of new lectures'}${N.need > H.free + 5 ? `, <b class="bad-t">${mins(N.need - H.free)} more than its free time</b>` : ''}.` : 'Nothing needed that day.'} ${ids.length ? `${ids.length} lecture${ids.length > 1 ? 's' : ''} planned.` : 'No lectures planned yet.'} <button class="linkish" data-act="plan-day" data-v="${d}">${ids.length ? 'Change lectures' : 'Pick lectures'}</button></p></section>`;
   }
   const n = new Date(), nowM = n.getHours() * 60 + n.getMinutes();
   const still = d === t ? blocks.reduce((a, b) => { const s = toMin(b.from), e = s + b.mins; return a + Math.max(0, e - Math.max(s, nowM)); }, 0) : 0;
@@ -125,7 +127,7 @@ export function view() {
   const plannedMin = blocksOn(d).reduce((a, b) => a + b.mins, 0);
   const studied = L.study, on = onPlan(d, act);
   const past = d < t, future = d > t;
-  const need = d === t ? m.goal : future ? newNeedOn(d) + revNeedOn(d) : S.days[d]?.t;
+  const need = d === t ? m.goal : future ? dayNeed(d).need : S.days[d]?.t;
   const lecturesPlanned = (S.plan[d] || []).filter(id => BY[id]);
   return {
     title: d === t ? 'Your day' : fmtDow(d),

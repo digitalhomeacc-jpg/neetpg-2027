@@ -659,12 +659,33 @@ export function dutyOn(d) {
   for (const r of raw) { const l = segs[segs.length - 1]; if (l && r[0] <= l[1]) l[1] = Math.max(l[1], r[1]); else segs.push([...r]); }
   return { segs, untimed, mins: untimed + segs.reduce((a, [p, q]) => a + q - p, 0), entered };
 }
-// Free study time on a day from the duty you entered (null if none entered).
-export function freeMinutes(d) {
-  const du = dutyOn(d);
-  if (!du.entered) return null;
-  const st = S.settings;
-  return Math.max(0, (st.awake ?? 16) * 60 - du.mins - (st.essentials ?? 3) * 60);
+// Probable sleep a night: your average over the last 7 finished nights (a night is filed under the
+// day you woke up; today's can still grow), from Apple Health or your check-ins. With no night
+// known yet, 24h minus your "hours awake" setting. Whole minutes, so every sum on screen adds up.
+export function sleepGuess(t = today()) {
+  const n = Array.from({ length: 7 }, (_, i) => S.health?.[addDays(t, -i - 1)]).filter(x => x?.sleep != null);
+  if (!n.length) return { mins: Math.round((24 - (S.settings.awake ?? 16)) * 60), nights: 0, health: 0 };
+  return { mins: Math.round(n.reduce((a, x) => a + Math.round(x.sleep * 60), 0) / n.length), nights: n.length, health: n.filter(x => x.src === 'health').length };
+}
+// A day's 24 hours: the duty you entered, probable sleep, meals/travel/rest (your setting) and what's
+// left to study. Sleep and meals only take what duty leaves of the day, so the parts always add up
+// to 24h; `lost` is the sleep and meals a long duty leaves no room for. A day with no duty entered
+// counts as off duty (entered: false says so).
+export function dayHours(d, g = sleepGuess()) {
+  const du = dutyOn(d), duty = Math.min(1440, Math.round(du.mins)), essSet = Math.round((S.settings.essentials ?? 3) * 60);
+  const sleep = Math.min(g.mins, 1440 - duty), ess = Math.min(essSet, 1440 - duty - sleep);
+  return { d, entered: du.entered, duty, sleep, ess, free: 1440 - duty - sleep - ess, lost: g.mins - sleep + essSet - ess };
+}
+// Free study time on a day with duty entered (null if none): what the what-ifs plan around.
+export const freeMinutes = d => { const x = dayHours(d); return x.entered ? x.free : null; };
+// What a day needs in whole minutes (newNeedOn + revNeedOn), so a week's rows add up to its total.
+export const dayNeed = d => { const fresh = Math.round(newNeedOn(d)), rev = Math.round(revNeedOn(d)); return { fresh, rev, need: fresh + rev }; };
+// Days from..to: each day's hours (dayHours) and what it needs (dayNeed), and the totals.
+export function weekHours(from, to) {
+  const g = sleepGuess(), days = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) days.push({ ...dayHours(d, g), ...dayNeed(d) });
+  const sum = k => days.reduce((a, x) => a + x[k], 0);
+  return { days, g, total: 1440 * days.length, duty: sum('duty'), sleep: sum('sleep'), ess: sum('ess'), free: sum('free'), lost: sum('lost'), fresh: sum('fresh'), rev: sum('rev'), need: sum('need'), missing: days.filter(x => !x.entered).map(x => x.d) };
 }
 
 export const plannedOn = id => Object.keys(S.plan).filter(d => d >= today() && S.plan[d].includes(id)).sort()[0] || null;
@@ -842,33 +863,3 @@ export const ankiQuery = (tags, onlySuspended) => {
   return onlySuspended ? `(${q}) is:suspended` : q;
 };
 
-/* ---------- levels and achievements ---------- */
-// Level from total hours studied: L2 at 3h, L5 at 48h, L10 at 243h.
-export function level(totalMins) {
-  const h = totalMins / 60;
-  const lv = Math.floor(Math.sqrt(h / 3)) + 1;
-  const at = l => 3 * (l - 1) ** 2 * 60;
-  return { lv, from: at(lv), to: at(lv + 1), frac: (totalMins - at(lv)) / (at(lv + 1) - at(lv)) };
-}
-export function achievements(m) {
-  const passes = VIDS.reduce((a, v) => a + PASSES.slice(1).filter(k => prog(v.id)[k]).length, 0);
-  const subjectDone = SUBJECTS.some(s => VIDS.filter(v => v.subject === s).every(v => prog(v.id).fr));
-  const best = Math.max(0, ...S.tests.map(t => testScore(t).frac));
-  const fixed = S.mistakes.filter(x => x.done).length;
-  const hours = (m.realAll + m.otherAll) / 60;
-  const list = [
-    ['first', '🎬', 'First video', 'Watch one WOR video', m.doneCount >= 1],
-    ['v50', '📚', '50 videos', 'Watch 50 WOR videos', m.doneCount >= 50],
-    ['subject', '✅', 'Subject done', 'Finish every video in a subject', subjectDone],
-    ['wor', '🏁', 'WOR complete', 'Watch all 271 videos', m.doneCount >= VIDS.length],
-    ['rev1', '🔁', 'First revision', 'Finish an R1', passes >= 1],
-    ['rev100', '🧠', '100 revisions', 'Finish 100 revision passes', passes >= 100],
-    ['s7', '🔥', '7-day streak', 'Study 7 study days in a row', m.streak >= 7],
-    ['s30', '⚡', '30-day streak', 'Study 30 study days in a row', m.streak >= 30],
-    ['h100', '⏱️', '100 hours', 'Log 100 hours of study', hours >= 100],
-    ['gt', '📝', 'First GT', 'Log a grand test', S.tests.some(t => t.type === 'gt')],
-    ['zone', '🎯', 'In the zone', `Score ${Math.round(TARGET_PCT * 100)}%+ in a test`, best >= TARGET_PCT],
-    ['fix10', '🩹', '10 fixed', 'Revisit 10 mistakes', fixed >= 10],
-  ];
-  return list.map(([id, icon, name, desc, got]) => ({ id, icon, name, desc, got: got || !!S.badges[id] }));
-}

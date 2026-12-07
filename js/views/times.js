@@ -1,5 +1,5 @@
 // How long each pass really took: first watch and R1–R4, per video and per subject, against the limits.
-import { S, VIDS, SUBJECTS, PASSES, PLABEL, REV, prog, passMins, passBudget, h, mins, hrs, subjDot, subjHue } from '../core.js';
+import { S, VIDS, SUBJECTS, PASSES, PLABEL, prog, passMins, passBudget, h, mins, hrs, subjDot, subjHue } from '../core.js';
 import { sectionH, closeSheet } from '../ui.js';
 
 // The same limit the plan gave that pass on its day (revisions get 30% less in the last six weeks).

@@ -10,12 +10,12 @@ import { rehearsalCard, finalCard } from './extras.js';
 import { backlogCard } from './backlog.js';
 import { todayCard as dayCard } from './dayview.js';
 import { account } from '../sync.js';
-import { paceInfo, studyDays, dayDiff, blockMode, exams, roadmap, needAtStart, newNeedOn, revNeedOn, speedLabel, OVER_CAP } from '../core.js';
+import { paceInfo, dayDiff, blockMode, exams, roadmap, needAtStart, newNeedOn, revNeedOn, speedLabel, OVER_CAP } from '../core.js';
 import { revTimeChips, upNextHtml } from './revtime.js';
 import { todayCard } from './pyt.js';
 
 // When your pace (paceInfo: new lectures a finished study day since your start date, the same
-// figure as Past days and Plan) won't make the deadline, offer concrete fixes.
+// figure as Hindsight and Plan) won't make the deadline, offer concrete fixes.
 const HUMAN_MAX = 14 * 60; // more watching than this in a day isn't a plan
 function catchUp(m, st) {
   const p = paceInfo();
@@ -177,7 +177,6 @@ export function view() {
   ${catchUp(m, st)}
   ${checkinCard()}
   ${backupNudge()}
-  ${new Date().getDay() === 0 ? `<button class="card tomorrow" data-act="report"><span class="rbadge" style="--h:250">📊</span><span class="grow"><span class="t">Your week in review</span><span class="s">Two minutes: what went well, what didn't, one change</span></span><span class="faint">›</span></button>` : ''}
 
   ${dayCard()}
   ${sectionH('Revise today', `${nDue ? `<span class="num">${nDue} due · ${mins(m.dueMins)}</span> · ` : ''}<button class="link" data-act="revisions" data-v="r1">All revisions</button>`)}

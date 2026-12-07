@@ -1,5 +1,5 @@
 // Shared bits of UI: rings, list rows, the bottom sheet, toasts.
-import { S, prog, PASSES, h, mins, sp, fmtDay, fmtDow, subjDot } from './core.js';
+import { S, prog, PASSES, h, mins, sp, fmtDow, subjDot } from './core.js';
 export const clockTime = iso => new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }).toLowerCase();
 
 export const CHECK = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';

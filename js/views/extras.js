@@ -1,33 +1,6 @@
-// Lookalike concepts, GT rehearsals at exam time, and the final-week plan.
-import { S, BY, SUBJECTS, VIDS, save, today, uid, addDays, dayDiff, dow, testScore, h, mins, fmtDay, fmtDow, fmtDayLong, subjDot } from '../core.js';
-import { openSheet, closeSheet, toast, sectionH, CHECK } from '../ui.js';
-
-/* ---------- lookalike pairs ---------- */
-let pctx = null;
-function pairBody() {
-  const x = pctx;
-  return `<h3>${x.id ? 'Edit pair' : 'Add a lookalike pair'}</h3><div class="sub">Two things you keep mixing up, and the one detail that tells them apart.</div>
-    <div class="grid2"><div class="field"><label for="pr-a">This</label><input id="pr-a" class="inp" value="${h(x.a || '')}" placeholder="e.g. Nephritic"></div>
-    <div class="field"><label for="pr-b">vs that</label><input id="pr-b" class="inp" value="${h(x.b || '')}" placeholder="Nephrotic"></div></div>
-    <div class="field"><label for="pr-how">How to tell them apart</label><textarea id="pr-how" class="inp" rows="3" placeholder="Haematuria + hypertension vs proteinuria > 3.5 g/day + oedema">${h(x.how || '')}</textarea></div>
-    <div class="field"><label for="pr-s">Subject</label><select id="pr-s" class="inp">${SUBJECTS.map(s => `<option${s === x.subject ? ' selected' : ''}>${h(s)}</option>`).join('')}</select></div>
-    <button class="btn primary block" data-act="pr-save">${x.id ? 'Save' : 'Add pair'}</button>
-    ${x.id ? `<button class="btn ghost danger block" data-act="pr-del" style="margin-top:6px">Delete</button>` : ''}`;
-}
-export function pairsView() {
-  const q = (S.ui.pairQ || '').toLowerCase();
-  const list = S.pairs.filter(p => !q || `${p.a} ${p.b} ${p.how}`.toLowerCase().includes(q));
-  return {
-    title: 'Lookalikes',
-    meta: `${S.pairs.length} pair${S.pairs.length === 1 ? '' : 's'} you mix up`,
-    html: `<button class="btn primary block" data-act="pr-new">+ Add a pair</button>
-    ${list.length ? `<div class="pairs">${list.map(p => `<button class="pair" data-act="pr-edit" data-id="${p.id}">
-      <div class="pr-top"><span class="pr-a">${h(p.a)}</span><span class="pr-vs">vs</span><span class="pr-b">${h(p.b)}</span></div>
-      ${p.how ? `<div class="pr-how">${h(p.how)}</div>` : ''}<div class="pr-s">${subjDot(p.subject)}${h(p.subject)}</div></button>`).join('')}</div>`
-      : `<section class="card empty"><div class="ei">🔀</div><div class="e1">No pairs yet</div>When a mistake comes from confusing two similar things, add them here side by side. You can also make one from any mistake in the diary.</section>`}`,
-  };
-}
-export function openPair(pre = {}) { pctx = { subject: SUBJECTS[0], ...pre }; openSheet(pairBody); }
+// GT rehearsals at exam time, and the final-week plan.
+import { S, save, today, uid, addDays, dow, h, fmtDow, fmtDayLong, subjDot } from '../core.js';
+import { openSheet, toast, CHECK } from '../ui.js';
 
 /* ---------- GT rehearsal at exam time ---------- */
 const CHECKS = [
@@ -67,11 +40,11 @@ function weakest() {
 export function finalPlan(examDays) {
   const weak = weakest();
   const day = n => n === 1
-    ? [['Morning', 'High-yield sheet and lookalikes, once through'], ['Afternoon', 'Light: images and formulas only. No new topics, no GT'], ['Evening', 'Admit card, ID, route and timing ready'], ['10 pm', 'Sleep']]
+    ? [['Morning', 'High-yield sheet, once through'], ['Afternoon', 'Light: images and formulas only. No new topics, no GT'], ['Evening', 'Admit card, ID, route and timing ready'], ['10 pm', 'Sleep']]
     : [['6:30', 'Wake at exam time'],
       ['9:00–12:30', [7, 5, 3].includes(n) ? 'GT rehearsal at exam hours' : `Weakest subjects: ${weak.slice(0, 2).join(' and ') || 'from your mistakes diary'}`],
       ['2–5 pm', [7, 5, 3].includes(n) ? 'Review every wrong answer from the morning GT' : 'Mistakes diary: every open mistake once'],
-      ['5–7 pm', 'High-yield sheet (your pins) and lookalike pairs'],
+      ['5–7 pm', 'High-yield sheet (your pins)'],
       ['7–9 pm', 'Anki reviews only, nothing new'],
       ['10:30 pm', 'Sleep']];
   const days = [7, 6, 5, 4, 3, 2, 1].filter(n => examDays == null || n <= Math.max(1, examDays));
@@ -85,21 +58,8 @@ export function finalCard(m) {
 }
 
 export const actions = {
-  'pairs': () => { closeSheet(); S.ui.pairsBack = S.ui.tab === 'pairs' ? S.ui.pairsBack : S.ui.tab; S.ui.tab = 'pairs'; return 'enter'; },
-  'pr-new': () => openPair(),
-  'pr-edit': el => { pctx = { ...S.pairs.find(p => p.id === el.dataset.id) }; openSheet(pairBody); },
-  'pr-save': () => {
-    const g = id => document.getElementById(id).value.trim();
-    const p = { ...pctx, a: g('pr-a'), b: g('pr-b'), how: g('pr-how'), subject: g('pr-s') };
-    if (!p.a || !p.b) { toast('Fill in both sides'); return; }
-    if (p.id) S.pairs = S.pairs.map(x => x.id === p.id ? p : x); else S.pairs.unshift({ ...p, id: uid(), d: today() });
-    save(); closeSheet(); toast('Pair saved');
-  },
-  'pr-del': () => { const gone = S.pairs.find(x => x.id === pctx.id); S.pairs = S.pairs.filter(x => x.id !== pctx.id); save(); closeSheet(); toast('Pair deleted', () => { S.pairs.unshift(gone); save(); }); },
-  'mistake-pair': () => {
-    const note = document.getElementById('m-note')?.value.trim() || '', subject = document.getElementById('m-subject')?.value;
-    openPair({ a: note.slice(0, 60), subject });
-  },
+
+
   'rehearsals': () => openSheet(rehearsalBody),
   'rh-add': () => { const d = document.getElementById('rh-date').value; if (!d) return; if (S.rehearsals.some(x => x.date === d)) { toast('Already scheduled that day'); return; } S.rehearsals.push({ id: uid(), date: d, checks: {} }); save(); toast(`GT rehearsal on ${fmtDow(d)}`); },
   'rh-del': el => { S.rehearsals = S.rehearsals.filter(x => x.id !== el.dataset.id); save(); },

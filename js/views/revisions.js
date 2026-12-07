@@ -1,7 +1,7 @@
 // One screen per revision pass (R1–R4): every video with its due or done date, time limit
 // and the time it really took, plus totals. Times can be corrected right here.
-import { S, VIDS, SUBJECTS, PASSES, REV, BLOCK_GAP, blockMode, prog, passMins, passBudget, revInfo, save, today, dayDiff, h, mins, hrs, fmtDay, fmtDow, subjDot } from '../core.js';
-import { sectionH, openSheet, closeSheet, toast } from '../ui.js';
+import { S, VIDS, PASSES, REV, BLOCK_GAP, blockMode, prog, passMins, passBudget, revInfo, save, today, h, mins, hrs, fmtDay, fmtDow, subjDot } from '../core.js';
+import { openSheet, closeSheet, toast } from '../ui.js';
 
 // The limit the plan gives a pass on a day (30% less in the last six weeks before the exam).
 const limitOf = (v, k, d = today()) => passBudget(v, k, d);

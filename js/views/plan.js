@@ -1,9 +1,9 @@
 import {
-  S, VIDS, PASSES, metrics, paceInfo, forecast, simulate, finishDate, roadmap, ROAD, nextExam, exams, hoursNeeded, phases, currentPhase, save, dayDiff, addDays, weekStart, studyDays, revInfo, deadlineFor, speedLabel, OVER_CAP,
-  h, mins, hrs, sp, plural, fmtDay, fmtDow, fmtDayYear, subjDot, MON, parse,
+  S, VIDS, PASSES, metrics, paceInfo, forecast, simulate, finishDate, roadmap, nextExam, exams, hoursNeeded, phases, currentPhase, save, dayDiff, addDays, weekStart, studyDays, revInfo, deadlineFor, speedLabel, OVER_CAP,
+  h, mins, hrs, plural, fmtDay, fmtDayYear, MON, parse,
 } from '../core.js';
 import { sectionH, CHECK, seg, more, tools, toast } from '../ui.js';
-import { pastDays } from './past.js';
+import { weekPlanner } from './week.js';
 
 // Roadmap: each stage's hours a day (a slider) → how many days → its dates; one bar of the stages
 // with your exams marked, what each exam catches you with, and the note about questions.
@@ -104,19 +104,6 @@ export function view() {
     ? `Done <b>${fmtDayYear(wEnd)}</b>, ${wDiff === 0 ? 'right on' : `${plural(-wDiff, 'study day')} before`} your ${fmtDay(st.target)} deadline.`
     : `Done <b>${fmtDayYear(wEnd)}</b>, ${plural(wDiff, 'study day')} after your ${fmtDay(st.target)} deadline.`;
 
-  // Day-by-day schedule at today's target.
-  const fc = forecast(m);
-  const soon = fc.slice(0, 14);
-  const later = fc.slice(14);
-  const weeks = [];
-  for (const d of later) {
-    const w = weekStart(d.date);
-    let wk = weeks[weeks.length - 1];
-    if (!wk || wk.w !== w) { wk = { w, total: 0, subjects: [], n: 0 }; weeks.push(wk); }
-    wk.total += d.total; wk.n += d.items.length;
-    for (const { v } of d.items) if (!wk.subjects.includes(v.subject)) wk.subjects.push(v.subject);
-  }
-
   // Revisions by due date (overdue ones count as today).
   const revBy = {};
   for (const v of VIDS) { const r = revInfo(v, t); if (r?.k && r.due) { const d = r.due < t ? t : r.due; (revBy[d] ||= []).push({ v, r }); } }
@@ -128,18 +115,13 @@ export function view() {
   });
   const maxW = Math.max(60, ...revWeeks.map(w => w.tot));
 
-  const dayRow = d => { const rv = revBy[d.date] || []; const rvMins = rv.reduce((a, x) => a + x.r.budget, 0); return `<li class="day">
-    <div class="day-h"><span class="t num">${d.date === t ? 'Today' : fmtDow(d.date)} ${d.planned ? '<span class="pill accent">Your plan</span>' : '<span class="pill">Suggested</span>'}</span>
-      <span class="row" style="gap:10px"><span class="small faint num">${mins(d.total + rvMins)}</span><button class="link" data-act="plan-day" data-v="${d.date}">Edit</button></span></div>
-    ${rv.length ? `<ul class="list">${rv.map(({ v, r }) => `<li><button class="day-v" data-act="revise" data-id="${v.id}"><span class="rtag">${r.k.toUpperCase()}</span><span class="grow">${h(v.title)}</span><span class="small faint num">${mins(r.budget)}</span></button></li>`).join('')}</ul>` : ''}
-    <ul class="list">${d.items.map(({ v, real }) => `<li><button class="day-v" data-act="open-video" data-id="${v.id}">${subjDot(v.subject)}<span class="grow">${h(v.title)}</span><span class="small faint num">${mins(real)}</span></button></li>`).join('')}</ul>
-  </li>`; };
-  const dayHtml = soon.slice(0, 4).map(dayRow).join(''), dayHtmlLater = soon.slice(4).map(dayRow).join('');
-
   return {
     title: 'Plan',
     meta: (() => { const fr = roadmap().stages[0]; return fr.to ? `WOR done by ${fmtDay(fr.to)}` : 'WOR watched'; })(),
     html: `
+  ${weekPlanner()}
+
+  ${sectionH('The road ahead')}
   <section class="card">
     <div class="row" style="margin-bottom:12px"><div class="grow"><div class="small muted">Now</div><div class="status">${cur ? h(cur.name) : 'Exam done'}</div></div>
       ${(() => { const nx = nextExam(t); return nx ? `<div style="text-align:right"><div class="small muted">${h(nx.name)}</div><div class="status num">${dayDiff(t, nx.date)} days</div></div>` : ''; })()}</div>
@@ -148,7 +130,9 @@ export function view() {
 
   ${roadmapCard(m, t)}
 
-  ${more('plan-detail', 'Phases with goals, and the day-by-day “what if”', `
+  ${tools([['revisions', '🔁', 'Revisions', 'data-v="r1"'], ['ics', '📅', 'Calendar'], ['rehearsals', '🎯', 'GT rehearsal'], ['final-preview', '🏁', 'Final 7 days']])}
+
+  ${more('plan-detail', 'Phases with goals, and the “what if”', `
   ${sectionH('Phases', 'tap to see goals')}
   <ul class="card flush list phases">${phaseList}</ul>
 
@@ -163,30 +147,16 @@ export function view() {
     ${(() => { const need = hoursNeeded(); return `<p class="small" style="margin:8px 0 0">${need ? `To finish by ${fmtDay(st.target)} you need about <b class="num">${mins(need * 60)}</b> every study day (to the nearest 15 min), revisions included` : `Your ${fmtDay(st.target)} deadline can't be met even at 14h a day`}. Each study day's new-video share alone is ${mins(m.perDay)}; revisions come on top.</p>`; })()}
     ${sim && !sim.newOnly ? `<div class="rounds">${[['First watch', sim.finish, 0], ...PASSES.slice(1).map(k => [k.toUpperCase(), sim.passDone[k], sim.passLeft[k]])].map(([l, d, left]) => `<div class="round${d ? '' : ' miss'}"><span>${l}</span><b class="num">${d ? fmtDay(d) : 'Not by the exam'}</b>${d ? '' : `<em class="num">${left} left</em>`}</div>`).join('')}</div>
     <p class="hint">When every video has had each round, at ${whatif}h a day. A round "not by the exam" means some videos won't get it in time: add hours, start revisions earlier, or accept fewer rounds for weak-yield topics.</p>` : ''}
-    <p class="small faint" style="margin:4px 0 0">Change the deadline or rest days in Settings.</p>
+    <p class="small faint" style="margin:4px 0 0">Change the deadline or rest days in Settings. Days with duty entered count only their free time.</p>
   </section>
   ` : ''}
   `)}
 
-  ${m.remaining > 0 ? `
-  ${sectionH('Next two weeks', `<button class="link" data-act="plan-day" data-v="${addDays(t, 1)}">Plan a day</button>`)}
-  <button class="btn primary block" data-act="plan-week" style="margin:0 0 10px">Plan the week</button>
-  ${tools([['day', '🗓', 'Day planner'], ['duty-open', '🏥', 'Duty'], ['revisions', '🔁', 'Revisions', 'data-v="r1"'], ['backlog', '⚠️', 'Backlogs'], ['ics', '📅', 'Calendar'], ['rehearsals', '🎯', 'GT rehearsal'], ['final-preview', '🏁', 'Final 7 days'], ['past', '📈', 'Past days']])}
-  <p class="small faint" style="margin:0 4px 8px">Days you plan keep exactly your lectures. The rest are filled in sheet order at ${mins(m.perDay)} a study day.</p>
-  <ul class="card flush list daylist">${dayHtml}</ul>
-  ${dayHtmlLater ? more('plan-days', `The ${soon.length - 4} study days after that`, `<ul class="card flush list daylist">${dayHtmlLater}</ul>`) : ''}
-
-  ${more('plan', 'More: revision load by week, and the weeks after', `  ${sectionH('Revision load', 'next 8 weeks')}
+  ${more('plan', 'Revision load, next 8 weeks', `
   <section class="card">
     <div class="wbars">${revWeeks.map(w => `<div class="wbar"><span class="wb" style="height:${Math.max(3, (w.tot / maxW) * 100)}%" title="${w.n} revisions"></span><span class="wv num">${w.tot ? hrs(w.tot) : ''}</span><span class="wl num">${fmtDay(w.w)}</span></div>`).join('')}</div>
     <p class="small faint" style="margin:10px 0 0">Every video you watch adds 4 revisions, each shorter than the last. This load grows as you watch more, so keep clearing what's due.</p>
-  </section>
-
-  ${weeks.length ? `${sectionH('After that')}
-  <ul class="card flush list">${weeks.map(w => `<li class="item"><div class="grow"><div class="t num">Week of ${fmtDay(w.w)}</div>
-    <div class="s">${w.subjects.map(s => `${subjDot(s)}${h(s)}`).join(' · ')}</div></div><div class="end num">${hrs(w.total)}<br>${w.n} videos</div></li>`).join('')}</ul>` : ''}
-  `)}
-  ` : ''}`,
+  </section>`)}`,
   };
 }
 

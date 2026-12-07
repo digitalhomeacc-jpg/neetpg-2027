@@ -8,7 +8,6 @@ const reasonName = Object.fromEntries(REASONS);
 const typeName = Object.fromEntries(TEST_TYPES);
 const kindName = Object.fromEntries(FOCUS_KINDS);
 const SETTING = { start: 'Started on', target: 'WOR deadline', exam: 'Exam date', rest: 'Rest days', speed: 'Usual speed', theme: 'Theme', questions: 'Questions per test' };
-const BADGE = { first: 'First video', v50: '50 videos', subject: 'Subject done', wor: 'WOR complete', rev1: 'First revision', rev100: '100 revisions', s7: '7-day streak', s30: '30-day streak', h100: '100 hours', gt: 'First GT', zone: 'In the zone', fix10: '10 fixed' };
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const passText = (v, x, k) => !x ? null
@@ -47,7 +46,6 @@ function snapshot() {
   for (const k of Object.keys(SETTING)) f[SETTING[k]] = k === 'rest' ? st.rest.slice().sort().map(i => DAYS[i]).join(', ') || 'None' : k === 'speed' ? sp(st.speed) : String(st[k]);
   recs.settings = { kind: 'settings', title: 'Settings', f };
   for (const id of Object.keys(S.goals)) recs[`goal:${id}`] = { kind: 'goal', title: goalLabel(id), f: { Status: 'Done' } };
-  for (const [id, d] of Object.entries(S.badges)) recs[`badge:${id}`] = { kind: 'badge', title: BADGE[id] || id, f: { Unlocked: fmtDay(d) } };
   return recs;
 }
 let goalLabels = {};

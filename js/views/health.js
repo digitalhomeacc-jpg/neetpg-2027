@@ -2,7 +2,7 @@
 // iPhone Shortcut (web apps can't read Health directly, but a Shortcut can open this app
 // with last night's numbers in the link).
 import { S, save, today, addDays, parse, iso, MON, h, mins, hrs, fmtDow } from '../core.js';
-import { toast, copy, sectionH } from '../ui.js';
+import { toast, copy } from '../ui.js';
 import * as sync from '../sync.js';
 
 const ENERGY = [[1, '😴'], [2, '😕'], [3, '🙂'], [4, '😊'], [5, '⚡']];
@@ -250,7 +250,7 @@ function alarmSetup(c) {
   const up = (S.alarmsOut || []).filter(a => Date.parse(a.at) > Date.now());
   const when = a => new Date(a.at).toLocaleString('en-IN', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
   return `<div class="hk-sec"><b>Alarms</b>
-    <p class="small muted" style="margin:4px 0 8px">Duty shifts and study blocks with an alarm (set them in the Day planner or Duty & free time) become real alarms in the Clock app, so they ring even through silent mode and sleep.</p>
+    <p class="small muted" style="margin:4px 0 8px">Duty shifts and study blocks with an alarm (set them on Plan's week or on a day's page) become real alarms in the Clock app, so they ring even through silent mode and sleep.</p>
     ${up.length ? `<ul class="list mini-list">${up.slice(0, 6).map(a => `<li class="item"><span class="grow small">⏰ <b>${h(when(a))}</b> · ${h(a.label)}</span></li>`).join('')}</ul>` : '<p class="small faint" style="margin:0 0 8px">No alarms set for the next two days.</p>'}
     <div class="btns" style="margin:4px 0 10px"><button class="btn" data-act="hk-test-alarm">Test alarm (in 3 min)</button><button class="btn" data-act="hk-resend">Send upcoming again</button></div>
     <div class="hk-row"><span class="hk-l">Alarms URL</span><code class="hk-v">${h(c.url)}/rest/v1/rpc/pg27_alarms?apikey=${h(c.key)}</code><button class="btn small-btn" data-act="hk-copy" data-k="alarms">Copy</button></div>
@@ -304,7 +304,7 @@ export function healthSettings() {
         <li><b>Get Details of Health Samples</b> → <i>Start Date</i>. Then <b>Format Date</b> → Date Format <i>ISO 8601</i>, <i>Include Time</i> on. Then <b>Combine Text</b> → <i>Custom</i>, type a comma <code>,</code>. Then <b>Set Variable</b> named <code>Starts</code>.</li>
         <li>Again for the end: <b>Get Details of Health Samples</b> → <i>End Date</i> (tap its input and pick the <i>Health Samples</i> from step 1), <b>Format Date</b> ISO 8601, <b>Combine Text</b> with <code>,</code>, <b>Set Variable</b> <code>Ends</code>.</li>
         <li><b>Get Contents of URL</b>: paste the URL above. Tap <i>Show More</i>: Method <b>POST</b>. No header needed (the URL carries it). Request Body <b>JSON</b>: add Text fields <code>k</code> (your key), <code>ss</code> = variable <i>Starts</i>, <code>se</code> = variable <i>Ends</i>.</li>
-        <li>Run it once. Add <b>Show Result</b> at the end the first time: it should say <code>ok</code>. Then open this app: Today shows the sleep, and Duty & free time shows when you slept.</li>
+        <li>Run it once. Add <b>Show Result</b> at the end the first time: it should say <code>ok</code>. Then open this app: Today shows the sleep, and each day's page shows when you slept.</li>
         <li><b>Run it by itself</b>: Automation tab → <b>+</b> → <i>Time of Day</i> → pick a time → <i>Daily</i> → <b>Run Immediately</b> (turn off <i>Notify When Run</i>) → this Shortcut. Make a few: e.g. 9 am, 1 pm, 6 pm, 11 pm. Also <b>+</b> → <i>Sleep</i> → <i>Waking Up</i> for right after you wake.</li>
       </ol><p class="hint">iPhone only lets Shortcuts read Health while the phone is unlocked, so a run while it's locked may send nothing; the next one catches up (each run covers the last 2 days).</p></details>`;
   return `<p class="small muted" style="margin:0 0 10px">Apps on the web can't read Apple Health directly, but an iPhone Shortcut can send your sleep (from your Watch or iPhone) to PG 2027.</p>

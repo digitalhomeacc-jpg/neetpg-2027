@@ -1,7 +1,7 @@
 // Plan a day: pick the lectures you'll watch, against the time that day needs.
 import {
-  S, VIDS, BY, SUBJECTS, prog, save, metrics, today, addDays, isRest, revInfo, plannedOn, newNeedOn,
-  h, mins, sp, fmtDay, fmtDow, fmtDayLong, subjDot, subjHue, ankiQuery, vTags,
+  S, VIDS, BY, SUBJECTS, prog, save, metrics, today, addDays, isRest, revInfo, plannedOn, newNeedOn, dayHours,
+  h, mins, sp, fmtDow, fmtDayLong, subjDot, subjHue, ankiQuery, vTags,
 } from '../core.js';
 import { openSheet, closeSheet, toast, ICON } from '../ui.js';
 import { revTimeChips } from './revtime.js';
@@ -16,7 +16,7 @@ function needed(m, d) {
 }
 // What a day's lectures already cover: the ones planned and not yet watched, plus (today) every
 // new lecture already watched today, in the same watching time as the target.
-const covered = (m, d, ids) => ids.reduce((a, id) => a + (prog(id).fr ? 0 : BY[id].mins / m.planSpeed), 0) + (d === m.t ? m.frDoneToday : 0);
+export const covered = (m, d, ids) => ids.reduce((a, id) => a + (prog(id).fr ? 0 : BY[id].mins / m.planSpeed), 0) + (d === m.t ? m.frDoneToday : 0);
 
 function candidates(m) {
   const q = ctx.q.trim().toLowerCase();
@@ -55,6 +55,7 @@ function body() {
         <div class="small ${diff >= 0 ? 'good-t' : 'muted'}">${watchedToday >= 0.5 ? `${mins(watchedToday)} already watched today · ` : ''}${!target ? (isRest(d) ? 'No new-video target on a rest day' : 'No new lectures needed this day') : diff >= -1 ? (diff > 15 ? `${mins(diff)} over the day's need` : 'Covers what the day needs') : `${mins(-diff)} more to cover the day`}</div></div>
         ${need.revN ? `<div class="pm-rev"><b class="num">${mins(need.revMins)}</b><span>${need.revN} revision${need.revN > 1 ? 's' : ''}</span></div>` : ''}</div>
       <div class="bar-line"><i style="width:${frac * 100}%"></i></div>
+      ${(() => { const H = dayHours(d); return `<p class="pm-free num">${H.free ? mins(H.free) : 'No time'} free that day: 24h less ${H.entered ? (H.duty ? `${mins(H.duty)} duty` : 'no duty (off)') : 'no duty entered'}, ${mins(H.sleep)} sleep and ${mins(H.ess)} meals, travel, rest.${real + need.revMins > H.free + 5 ? ' <b class="bad-t">This plan needs more than that.</b>' : ''}</p>`; })()}
     </div>
 
     ${ids.length ? `<ul class="list plan-list">${ids.map((id, i) => {

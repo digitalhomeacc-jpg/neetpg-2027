@@ -1,14 +1,18 @@
-// Past days: every day from your start date, what the schedule asked for, what you did, and how
-// much each day added to (or cleared from) your backlog. The day amounts add up exactly to the
+// Hindsight (Past days and Backlogs in one): every day from your start date, what the schedule
+// asked for, what you did, and how much each day added to (or cleared from) your backlog. The day amounts add up exactly to the
 // "behind schedule" number. Every entry can be corrected, moved to another day or removed right
 // here, and anything forgotten can be added to the day it happened; all numbers follow at once.
-import { S, VIDS, BY, PASSES, PLABEL, FOCUS_KINDS, metrics, paceInfo, pctWor, forecast, exams, studyDays, prog, passMins, isRest, addDays, today, save, uid, h, mins, hrs, fmtDow, fmtDay, fmtDayFar } from '../core.js';
+import { S, VIDS, BY, PASSES, PLABEL, FOCUS_KINDS, metrics, paceInfo, pctWor, exams, studyDays, prog, passMins, isRest, addDays, today, save, uid, h, mins, hrs, fmtDow, fmtDay, fmtDayFar } from '../core.js';
 import { sectionH, openSheet, closeSheet, toast, more } from '../ui.js';
 import { ledger, bar } from './duty.js';
 import { actual, onPlan, timedMins, blocksOn } from './dayview.js';
 import { DOW_SHORT, weekStart, dow, plural, OVER_CAP } from '../core.js';
+import { backlogParts, hoursCard, plansCard } from './backlog.js';
+import { progressPart, bestHours } from './progress.js';
+import { sleepCard } from './health.js';
 
 const KIND = Object.fromEntries(FOCUS_KINDS);
+const RECENT = 14; // Day by day lists the newest two weeks; older days are a tap away
 
 // Day rows, newest first. share = what the schedule asks of that day (runtime); watched = first
 // watches that day (runtime). gap = share − watched; the gaps before today sum to "behind".
@@ -149,23 +153,12 @@ function realityCard(P, A) {
   </section>`;
 }
 
-// What to do about it, right now.
-function doNow() {
-  const m = metrics(), t = m.t, tmr = addDays(t, 1);
-  const nx = forecast(m).flatMap(d => d.items)[0]?.v;
-  const left = Math.max(0, m.goal - m.doneToday), frac = m.goal ? Math.min(1, m.doneToday / m.goal) : 1;
-  const head = isRest(t) ? `Rest day. Anything you watch today lowers every study day ahead.`
-    : left < 0.5 ? `Today's ${mins(m.goal)} is done. Anything extra lowers tomorrow.`
-    : m.doneToday > 0 ? `<b>${mins(left)}</b> left of today's ${mins(m.goal)}.`
-    : `Today needs <b>${mins(m.goal)}</b> and nothing is done yet.`;
-  return `
-  ${sectionH('Do this now')}
-  <section class="card rck-do">
-    <p class="small" style="margin:0 0 8px">${head}</p>
-    ${!isRest(t) && m.goal ? `<div class="bar-line" style="margin:0 0 10px"><i style="width:${(frac * 100).toFixed(1)}%"></i></div>` : ''}
-    ${nx ? `<div class="rck-next"><div class="grow"><span class="small muted">Next lecture</span><div class="t">${h(nx.title)}</div><div class="s small muted num">${mins(nx.mins)} runtime · ${mins(nx.mins / m.planSpeed)} at ${m.planSpeed}×</div></div><button class="btn primary small-btn" data-act="mark" data-id="${nx.id}">Watched it</button></div>` : ''}
-    <div class="rck-acts"><button class="btn small-btn" data-act="focus-open">▶ Focus timer</button><button class="btn small-btn" data-act="day" data-d="${t}">🗓 Plan today</button><button class="btn small-btn" data-act="plan-day" data-v="${tmr}">📋 Plan tomorrow</button><button class="btn small-btn" data-act="pd-add-w" data-d="${t}">+ Log a lecture</button></div>
-  </section>`;
+
+// Where one day's hours went (today: so far): the 24-hour bar and its parts, the same ledger as the
+// Day page. Duty is edited from the Day page.
+function dayLedger(d) {
+  const L = ledger(d), fig = (cls, v, k) => `<span class="dv-f ${cls}"><i></i><b class="num">${v}</b> ${k}</span>`;
+  return `<div class="pd-ledger">${bar(L)}<div class="dv-figs">${L.sleepKnown ? fig('sleep', mins(L.sleep), 'slept') : ''}${fig('duty', mins(L.duty), 'duty')}${fig('study', mins(L.study), 'studied')}${L.sleepKnown ? fig('other', mins(L.other), 'other') : '<span class="faint">sleep not recorded</span>'}</div></div>`;
 }
 
 // The full record since day 1, kept below the fold.
@@ -182,21 +175,6 @@ function record(A) {
   const weeks = Object.entries(A.weeks).sort(([a], [b]) => a.localeCompare(b)).slice(-10);
   const wmax = Math.max(1, ...weeks.map(x => x[1]));
   return `
-  ${more('past-time', `Every hour since ${fmtDay(st.start)}: sleep, duty, study`, `
-  <section class="card an-hero">
-    <div class="an-sub small muted num">${plural(A.days - A.rest, 'study day')} (today included) · ${plural(A.rest, 'rest day')} · sleep known for ${A.sleepDays} of ${A.days} days${A.sleepDays < A.days ? ` (missing: ${A.noSleep.map(fmtDay).join(', ')})` : ''}</div>
-    <div class="tl an-bar">${seg('sleep', A.sleep)}${seg('duty', A.duty)}${seg('study', A.study)}${seg('other', A.other)}${A.unknown > 0 ? `<i class="tl-unknown" style="position:relative;display:inline-block;height:100%;width:${(A.unknown / H * 100).toFixed(2)}%"></i>` : ''}</div>
-    <div class="dv-figs">${fig('sleep', hrs(A.sleep), 'slept')}${fig('duty', hrs(A.duty), 'duty')}${fig('study', hrs(A.study), 'studied')}${A.sleepDays ? fig('other', hrs(A.other), 'other') : ''}${A.unknown > 0 ? fig('unknown', hrs(A.unknown), 'sleep not known') : ''}</div>
-    <div class="an-grid">
-      <div><span>Sleep a night</span><b class="num">${avg(A.night, A.nightDays)}</b><em>as in Health, finished nights</em></div>
-      <div><span>Study a day</span><b class="num">${avg(A.study, A.hours / 1440)}</b><em>over the ${(A.hours / 1440).toFixed(1)} days since day 1</em></div>
-      <div><span>Study a study day</span><b class="num">${avg(A.study, A.days - A.rest)}</b></div>
-      <div><span>Duty a day</span><b class="num">${avg(A.duty, A.hours / 1440)}</b></div>
-      <div><span>Free a finished day</span><b class="num">${avg(A.free, A.freeDays)}</b><em>awake, off duty, not studying</em></div>
-      <div><span>Total studied</span><b class="num">${hrs(A.study)}</b></div>
-    </div>
-  </section>`)}
-  ${more('past-patterns', 'Streaks, weekdays and weeks', `
   <section class="card an-grid an-grid-card">
     <div><span>Days you studied</span><b class="num">${A.studied} / ${A.days}</b><em>any day, rest days too</em></div>
     <div><span>Study days missed</span><b class="num ${A.missed ? 'bad-t' : ''}">${A.missed} / ${A.days - A.rest - (isRest(today()) ? 0 : 1)}</b><em>finished study days; today isn't counted until it ends</em></div>
@@ -210,7 +188,7 @@ function record(A) {
   ${sectionH('By weekday', 'average study')}
   <section class="card"><div class="an-dow">${dows.map(x => `<div><span class="an-col"><i style="height:${Math.max(3, (x.v / dmax) * 100)}%"></i></span><b class="num">${x.n ? mins(x.v).replace(' min', 'm') : '—'}</b><em>${x.l}</em></div>`).join('')}</div></section>
   ${sectionH('Week by week', 'hours studied')}
-  <section class="card"><div class="an-dow">${weeks.map(([w, v]) => `<div><span class="an-col"><i style="height:${Math.max(3, (v / wmax) * 100)}%"></i></span><b class="num">${hrs(v)}</b><em>${fmtDay(w)}</em></div>`).join('')}</div></section>`)}`;
+  <section class="card"><div class="an-dow">${weeks.map(([w, v]) => `<div><span class="an-col"><i style="height:${Math.max(3, (v / wmax) * 100)}%"></i></span><b class="num">${hrs(v)}</b><em>${fmtDay(w)}</em></div>`).join('')}</div></section>`;
 }
 
 // "+3 min" style change in the daily need.
@@ -255,17 +233,26 @@ function workloadCard(P) {
   </section>`;
 }
 
+// Hindsight: where it went wrong and what it cost, in one place. The verdict, the backlog and how
+// to pull it back, where your hours went, the plans you made against what happened, patterns,
+// every day with its fixes, and at the end how far you've come.
 export function view() {
-  const P = pastDays(), A = analysis(), sp = P.speed, open = S.ui.pastOpen || {};
-  const worst = P.rows.filter(r => !r.today && r.gap > 0).sort((a, b) => b.gap - a.gap).slice(0, 3);
+  const m = metrics(), P = pastDays(), A = analysis(), sp = P.speed, open = S.ui.pastOpen || {}, B = backlogParts();
   return {
-    title: 'Past days',
-    meta: 'Everything since you started',
-    html: `${A.days ? realityCard(P, A) + doNow() : ''}
+    title: 'Hindsight',
+    meta: 'Where it went, and what it cost',
+    html: `${A.days ? realityCard(P, A) : ''}
+  ${B.now}
+  ${hoursCard(m)}
+  ${plansCard(m)}
+  ${B.patterns}
+  ${more('hs-more', 'Best hours, sleep and study, streaks, weekdays, weeks', `${sectionH('Your best hours', 'when you study and recall best')}${bestHours()}
+  ${sectionH('Sleep and study', 'last 14 days')}${sleepCard(m)}${A.days ? record(A) : ''}`)}
+  ${more('hs-skip', 'What skipping costs: today, and as a habit', `${B.skip}${B.habit}`)}
   ${sectionH('Your workload', 'how each day changed it')}
   ${workloadCard(P)}
   ${sectionH('Day by day', 'newest first')}
-  <ul class="card flush list past-list">${P.rows.map(r => {
+  <ul class="card flush list past-list">${(S.ui.pastAll ? P.rows : P.rows.slice(0, RECENT)).map(r => {
     const o = open[r.d] ?? r.today, ch = r.need1 - r.need0, w = r.watched / sp;
     const tone = r.today ? '' : ch > 0.5 ? 'bad-t' : ch < -0.5 ? 'good-t' : 'muted';
     const n = r.items.filter(x => x.type === 'pass' && x.k === 'fr').length;
@@ -297,23 +284,16 @@ export function view() {
         <span class="past-gap num ${tone}">${right}</span>
       </button>
       ${o ? `<div class="past-body">
+        ${dayLedger(r.d)}
         ${story}
         ${r.items.length ? `<ul class="list">${r.items.map(itemRow).join('')}</ul>` : `<p class="small muted" style="margin:4px 0 10px">Nothing logged ${r.rest ? 'on this rest day' : 'this day'}.</p>`}
-        <div class="btns"><button class="btn small-btn" data-act="pd-add-w" data-d="${r.d}">+ Lecture watched</button><button class="btn small-btn" data-act="pd-add-s" data-d="${r.d}">+ Study time</button></div>
+        <div class="btns"><button class="btn small-btn" data-act="pd-add-w" data-d="${r.d}">+ Lecture</button><button class="btn small-btn" data-act="pd-add-s" data-d="${r.d}">+ Study</button><button class="btn small-btn" data-act="day" data-d="${r.d}">Day page</button></div>
       </div>` : ''}
     </li>`;
   }).join('')}</ul>
-  ${A.days ? record(A) : ''}
-  ${more('past-backlog', 'Behind your starting plan', `
-  <section class="card">
-    <div class="stats" style="margin:0">
-      <div class="stat ${P.behind > 0 ? 'bad' : 'good'}"><div class="v num">${P.behind > 0 ? wh(P.behind, sp) : `+${wh(-P.behind, sp)}`}</div><div class="k">${P.behind > 0 ? 'behind schedule' : 'ahead of schedule'}</div></div>
-      <div class="stat"><div class="v num">${P.rows.filter(r => !r.today && r.share > 0 && r.watched < r.share * 0.5).length}</div><div class="k">days well short</div></div>
-      <div class="stat"><div class="v num">${P.rows.filter(r => !r.today && r.share > 0 && r.watched >= r.share).length}</div><div class="k">days on or over</div></div>
-    </div>
-    <p class="hint">Your starting plan: all of WOR split equally over every study day from your start date (${fmtDay(S.settings.start)}) to your deadline (${fmtDay(S.settings.target)}), which is ${wh(P.rows.find(r => r.share > 0)?.share || 0, sp)} of watching each day. It never changes, so it shows how far behind you are overall. The "needed a day" figures above are different: they're worked out again every day from what's left. Each day's shortfall against it adds up to the number above${worst.length ? `; most came from ${worst.map(r => fmtDow(r.d)).join(', ')}` : ''}.</p>
-  </section>`)}
-  ${P.before ? `<p class="hint">${wh(P.before, sp)} watched before your start date (${fmtDay(S.settings.start)}) counts toward the total too.</p>` : ''}`,
+  ${P.rows.length > RECENT ? `<button class="btn block past-older" data-act="pd-all">${S.ui.pastAll ? `Show only the last ${RECENT} days` : `Show ${plural(P.rows.length - RECENT, 'older day')}`}</button>` : ''}
+  ${P.before ? `<p class="hint">${wh(P.before, sp)} watched before your start date (${fmtDay(S.settings.start)}) counts toward the total too.</p>` : ''}
+  ${progressPart(m)}`,
   };
 }
 
@@ -349,7 +329,9 @@ function watchSheet() {
 const val = id => document.getElementById(id)?.value;
 
 export const actions = {
-  past: () => { closeSheet(); if (S.ui.tab !== 'past') S.ui.pastBack = S.ui.tab; S.ui.tab = 'past'; return 'enter'; },
+  // Past days live in Hindsight now.
+  past: () => { closeSheet(); S.ui.tab = 'hindsight'; return 'enter'; },
+  'pd-all': () => { S.ui.pastAll = !S.ui.pastAll; },
   'pd-toggle': el => { const d = el.dataset.d, o = (S.ui.pastOpen ||= {}); o[d] = !(o[d] ?? d === today()); },
   'pd-edit-p': el => { ed = { id: el.dataset.id, k: el.dataset.k }; openSheet(passSheet); },
   'pd-save-p': () => {

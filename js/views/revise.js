@@ -1,7 +1,7 @@
 // A revision session: recall from memory, check against the topics, rate yourself, then revise against the clock.
 import {
-  S, BY, PASSES, REV, RATINGS, prog, save, today, revInfo, ankiQuery, vTags, REASONS,
-  h, mins, fmtDay, fmtDayYear, subjDot,
+  S, BY, PASSES, RATINGS, save, today, revInfo, ankiQuery, vTags, REASONS,
+  h, mins, fmtDay, subjDot,
 } from '../core.js';
 import { openSheet, closeSheet, toast } from '../ui.js';
 import { pinBox } from './pins.js';

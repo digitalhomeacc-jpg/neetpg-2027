@@ -1,88 +1,160 @@
-// Plan a whole week: see every day against what it needs, and fill the empty ones in one go.
-import { S, VIDS, BY, SUBJECTS, prog, save, metrics, today, addDays, weekStart, isRest, newNeedOn, h, mins, fmtDow, subjDot } from '../core.js';
-import { openSheet, closeSheet, toast } from '../ui.js';
-import { openPlanner } from './planner.js';
+// The week planner, at the top of the Plan tab. A week is 24 hours × its days, less the duty you
+// enter, your probable sleep (your own average) and meals/travel/rest: what's left is your time to
+// study, day by day, against what each day needs. Enter duty and pick or fill each day's lectures
+// right here; a day's timeline is on its Day page.
+import { S, VIDS, BY, SUBJECTS, prog, save, metrics, today, addDays, weekStart, dow, isRest, weekHours, sleepGuess, shiftsOf, shiftMins, h, mins, plural, fmtDow, fmtDay, subjDot } from '../core.js';
+import { openSheet, closeSheet, toast, seg } from '../ui.js';
+import { covered } from './planner.js';
+import { dutyShort } from './duty.js';
 
-let ctx = null; // { start, mode }
 // "Heavy" subjects have the most runtime; the rest are "light".
 const runtime = s => VIDS.filter(v => v.subject === s).reduce((a, v) => a + v.mins, 0);
 const HEAVY = SUBJECTS.filter(s => runtime(s) >= 12 * 60);
+const dname = d => fmtDow(d).split(' ').slice(0, 2).join(' ');
+const andList = xs => xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
 
-function body() {
-  const m = metrics(), t = m.t;
-  const days = Array.from({ length: 7 }, (_, i) => addDays(ctx.start, i));
-  const rows = days.map(d => {
-    const ids = (S.plan[d] || []).filter(id => BY[id]);
-    // Covered: planned lectures not yet watched, plus (today) what's already been watched today,
-    // against the day's share of new lectures in the plan (newNeedOn, as on Today and the planner).
-    const real = ids.reduce((a, id) => a + (prog(id).fr ? 0 : BY[id].mins / m.planSpeed), 0) + (d === t ? m.frDoneToday : 0);
-    const past = d < t, need = past ? 0 : newNeedOn(d);
-    const subj = [...new Set(ids.map(id => BY[id].subject))];
-    return `<li><button class="wk-day${past ? ' past' : ''}" data-act="wk-open" data-v="${d}" ${past ? 'disabled' : ''}>
-      <span class="wk-l"><b>${d === t ? 'Today' : fmtDow(d)}</b>${isRest(d) ? '<span class="pill">rest</span>' : ''}</span>
-      <span class="wk-m"><span class="bar-line"><i style="width:${need ? Math.min(100, (real / need) * 100) : real ? 100 : 0}%"></i></span>
-        <span class="small muted num">${ids.length ? `${mins(real)}${need ? ` of ${mins(need)}` : ''} · ${subj.map(s => `${subjDot(s)}${h(s)}`).join(' ')}` : past ? '' : need ? `${real >= 0.5 ? `${mins(real)} watched · ` : 'Empty · '}needs ${mins(need)}` : isRest(d) ? 'Rest' : 'No new lectures needed'}</span></span>
-    </button></li>`;
+// This week (from today) or next week. Sunday opens on next week; a choice you make lasts the day.
+export function weekRange() {
+  const t = today(), p = S.ui.wkPick, off = p?.d === t ? p.v : dow(t) === 0 ? 1 : 0, mon = addDays(weekStart(t), 7 * off);
+  return { off, from: off ? mon : t, to: addDays(mon, 6) };
+}
+const sleepFrom = g => g.health === g.nights ? 'Apple Health' : g.health ? 'Apple Health and check-ins' : 'your check-ins';
+
+export function weekPlanner() {
+  const m = metrics(), t = m.t, R = weekRange(), W = weekHours(R.from, R.to), n = W.days.length, g = W.g;
+  const essSet = Math.round((S.settings.essentials ?? 3) * 60);
+  const nights = g.nights === 7 ? 'last 7 nights' : `${g.nights} of the last 7 nights recorded`;
+  const eq = [
+    [mins(W.total), `${plural(n, 'day')} × 24h`],
+    [`− ${W.duty ? mins(W.duty) : '0h'}`, `duty${W.missing.length ? ` <em class="warn-t">${W.missing.length === n ? 'none entered yet: tap + Duty on each day' : `none entered for ${andList(W.missing.map(dname))}: counted as off`}</em>` : ''}`],
+    [`− ${mins(W.sleep)}`, `sleep · ${mins(g.mins)} a night <em>${g.nights ? `your average, ${nights} · ${sleepFrom(g)}` : `no sleep recorded in the last 7 nights: 24h − your ${S.settings.awake ?? 16}h awake`}</em>`],
+    [`− ${mins(W.ess)}`, `meals, travel, rest · ${mins(essSet)} a day <button class="linkish" data-act="pw-hours">Change</button>`],
+  ];
+  const lost = W.days.filter(x => x.lost > 0);
+  const spare = W.free - W.need, short = W.days.filter(x => x.need > x.free + 5);
+  const need = !W.need ? `<p class="pw-need muted">${m.remaining > 0 ? 'Nothing new or due on these days.' : 'WOR is watched, and no revision is due on these days.'}</p>`
+    : `<p class="pw-need">These days need <b class="num">${mins(W.need)}</b>${W.rev && W.fresh ? `: ${mins(W.fresh)} of new lectures + ${mins(W.rev)} of revisions` : W.rev ? ' of revisions' : ' of new lectures'}. ${spare >= -5
+      ? `<b class="good-t">It fits, with ${mins(Math.max(0, spare))} to spare.</b>${short.length ? ` ${andList(short.map(x => dname(x.d)))} ${short.length > 1 ? "don't" : "doesn't"} have the time for ${short.length > 1 ? 'their' : 'its'} share: Fill puts it on lighter days.` : ''}`
+      : `<b class="bad-t">That's ${mins(-spare)} more than your free time.</b> Find it (faster speed, less phone) or it becomes backlog.`}</p>`;
+
+  const rows = W.days.map(x => {
+    const d = x.d, ids = (S.plan[d] || []).filter(id => BY[id]), cov = covered(m, d, ids), rest = isRest(d), over = x.need > x.free + 5;
+    // A shift that runs past midnight counts on both days, so say where the morning's duty came from.
+    const own = S.duty[d], night = shiftsOf(S.duty[addDays(d, -1)]).some(z => +z.from.slice(0, 2) * 60 + +z.from.slice(3, 5) + shiftMins(z) > 1440);
+    const mine = typeof own === 'number' ? own > 0 : shiftsOf(own).length > 0;
+    const work = x.duty ? `${mins(x.duty)} duty${night ? ` (${mine ? 'incl. ' : ''}${dname(addDays(d, -1))} night)` : ''}` : x.entered ? 'off duty' : '';
+    const sub = [x.fresh ? `needs ${mins(x.fresh)}` : '', ids.length ? `${mins(cov)} planned` : x.fresh || rest ? 'nothing planned' : 'no new lectures needed', x.rev ? `${mins(x.rev)} revisions` : ''].filter(Boolean).join(' · ');
+    return `<li class="pw-day${over ? ' over' : ''}">
+      <button class="pw-open" data-act="plan-day" data-v="${d}">
+        <span class="pw-l"><b>${dname(d)}</b><em>${d === t ? 'Today' : d === addDays(t, 1) ? 'Tomorrow' : rest ? 'Rest day' : ''}</em></span>
+        <span class="pw-m"><span class="pw-top"><b class="num">${x.free ? mins(x.free) : '0h'}</b> free${work ? ` <span class="muted">· ${work}</span>` : ''}${over ? ` <b class="bad-t num">· ${mins(x.need - x.free)} short</b>` : ''}</span>
+          <span class="pw-sub num">${sub.charAt(0).toUpperCase() + sub.slice(1)}${ids.length ? ` <span class="pw-subj" title="${h([...new Set(ids.map(id => BY[id].subject))].join(', '))}">${[...new Set(ids.map(id => BY[id].subject))].map(x => subjDot(x)).join('')}</span>` : ''}</span>
+          ${x.fresh || ids.length ? `<span class="bar-line"><i style="width:${x.fresh ? Math.min(100, (cov / x.fresh) * 100) : 100}%"></i></span>` : ''}</span>
+      </button>
+      <button class="pw-duty${own == null ? ' none' : own === 0 ? ' off' : ''}" data-act="du-edit" data-d="${d}">${own == null ? '+ Duty' : h(dutyShort(own))}</button>
+    </li>`;
   }).join('');
-  const label = ctx.start === weekStart(t) ? 'This week' : 'Next week';
-  return `<h3>Plan the week</h3><div class="sub">Tap a day to pick its lectures, or fill every empty day at once.</div>
-    <div class="seg" style="margin-bottom:12px">${[[weekStart(t), 'This week'], [addDays(weekStart(t), 7), 'Next week']].map(([v, l]) => `<button data-act="wk-week" data-v="${v}" aria-pressed="${v === ctx.start}">${l}</button>`).join('')}</div>
-    <ul class="list wk-list">${rows}</ul>
-    <div class="field"><span class="lbl">Fill empty days with</span><div class="seg">${[['order', 'Sheet order'], ['mix', 'Heavy + light']].map(([v, l]) => `<button data-act="wk-mode" data-v="${v}" aria-pressed="${ctx.mode === v}">${l}</button>`).join('')}</div>
-      <p class="hint">${ctx.mode === 'mix' ? `Each day pairs a big subject (${HEAVY.slice(0, 3).join(', ')}…) with a lighter one, so no day is all one heavy subject.` : 'Continues from where you are in your sheet.'}</p></div>
-    <div class="btns"><button class="btn primary" data-act="wk-fill">Fill ${label.toLowerCase()}</button><button class="btn danger" data-act="wk-clear">Clear</button></div>`;
+  const copyable = W.days.filter(x => S.duty[x.d] == null && S.duty[addDays(x.d, -7)] != null).length;
+  const anyPlanned = W.days.some(x => x.d >= t && (S.plan[x.d] || []).length);
+  return `<div class="pw-week">${seg('wk-week', [['0', 'This week'], ['1', 'Next week']], String(R.off))}</div>
+  <section class="card pw">
+    <div class="pw-range num">${fmtDay(R.from)} – ${fmtDay(R.to)}${R.off ? '' : R.from === weekStart(t) ? '' : ' · the days left'}</div>
+    <div class="eq">${eq.map(([v, l]) => `<b class="num">${v}</b><span>${l}</span>`).join('')}
+      <b class="num eq-sum">= ${mins(W.free)}</b><span class="eq-sum">free to study<em>${n > 1 ? `${mins(W.free / n)} a day on average` : 'that day'}</em></span></div>
+    ${lost.length ? `<p class="hint">${lost.map(x => `${dname(x.d)}: ${mins(x.duty)} of duty leaves ${x.sleep + x.ess ? `only ${mins(x.sleep + x.ess)}` : 'no time'} for sleep and meals`).join('; ')}, so they count only what fits.</p>` : ''}
+    ${need}
+  </section>
+  ${copyable ? `<button class="btn block pw-copy" data-act="wk-dutycopy">Same duty as last week (${plural(copyable, 'day')})</button>` : ''}
+  <ul class="card flush list pw-days">${rows}</ul>
+  <div class="pw-fill">
+    ${seg('wk-mode', [['mix', 'Heavy + light'], ['order', 'Sheet order']], S.ui.weekMode || 'mix')}
+    <div class="btns"><button class="btn primary" data-act="wk-fill">Fill empty days</button>${anyPlanned ? '<button class="btn" data-act="wk-clear">Clear</button>' : ''}</div>
+    <p class="hint">Fill gives each empty study day its share of new lectures, as much as its free time holds after revisions, ${S.ui.weekMode === 'order' ? 'in your sheet\'s order' : `pairing a big subject (${HEAVY.slice(0, 3).join(', ')}…) with a lighter one`}. What a long duty day can't hold goes to days with room. Tap a day to pick lectures yourself.</p>
+  </div>`;
 }
 
-export function openWeek(start) { ctx = { start: start || weekStart(today()), mode: S.ui.weekMode || 'mix' }; openSheet(body); }
-
-function fill() {
-  const m = metrics(), t = m.t;
+// Fill the empty study days in the range. Each gets its share of new lectures (newNeedOn), as much as
+// its free time after that day's revisions holds (a day with no duty entered counts as off duty);
+// what a busy day can't hold is spread over the days with room. Returns the days filled and the
+// minutes that didn't fit anywhere.
+function fill(R) {
+  const m = metrics(), t = m.t, W = weekHours(R.from, R.to), mode = S.ui.weekMode || 'mix';
+  const open = W.days.filter(x => x.d >= t && !isRest(x.d) && !(S.plan[x.d] || []).length);
+  const done = d => d === t ? m.frDoneToday : 0;
+  const room = new Map(open.map(x => [x.d, Math.max(0, x.free - x.rev - done(x.d))]));
+  const tgt = new Map(); let spill = 0;
+  for (const x of open) { const w = Math.max(0, x.fresh - done(x.d)), r = room.get(x.d); tgt.set(x.d, Math.min(w, r)); spill += Math.max(0, w - r); }
+  // Spread what didn't fit over the days with room, in proportion to the room each has left.
+  const roomLeft = open.reduce((a, x) => a + room.get(x.d) - tgt.get(x.d), 0);
+  if (spill >= 1 && roomLeft > 0) {
+    const f = Math.min(1, spill / roomLeft);
+    for (const x of open) tgt.set(x.d, tgt.get(x.d) + (room.get(x.d) - tgt.get(x.d)) * f);
+    spill = Math.max(0, spill - roomLeft);
+  }
   const taken = new Set(Object.values(S.plan).flat());
   const pool = VIDS.filter(v => !prog(v.id).fr && !taken.has(v.id));
   const take = pred => { const i = pool.findIndex(pred); return i < 0 ? null : pool.splice(i, 1)[0]; };
-  // Heavy + light: keep going with the current heavy and light subject until each runs out.
   let heavyS = null, lightS = null, n = 0;
-  for (let i = 0; i < 7; i++) {
-    const d = addDays(ctx.start, i);
-    if (d < t || isRest(d) || (S.plan[d] || []).length) continue;
-    // Each day up to its own share of new lectures (today: what's left of it after today's watching).
-    const target = d === t ? Math.max(0, newNeedOn(d) - m.frDoneToday) : newNeedOn(d);
-    if (target < 1) continue;
+  for (const x of open) {
+    const d = x.d, target = tgt.get(d), cap = room.get(d);
+    if (target < 10) continue;
     const ids = []; let real = 0;
-    const add = v => { ids.push(v.id); real += v.mins / m.planSpeed; };
-    if (ctx.mode === 'mix') {
+    // A lecture goes in while the day stays within its share (a little over is fine) and its free time.
+    const fits = (r, limit) => real + r <= (ids.length ? Math.min(limit, cap) : cap);
+    if (mode === 'mix') {
       // About 60% of the day from the current heavy subject, the rest from the current light one.
       for (const [isHeavy, share] of [[true, 0.6], [false, 1]]) {
-        let addedHere = 0;
+        let here = 0;
         while (real < target * share) {
           const cur = isHeavy ? heavyS : lightS;
-          let v = cur && take(x => x.subject === cur);
-          if (!v) { v = take(x => HEAVY.includes(x.subject) === isHeavy); if (v) { if (isHeavy) heavyS = v.subject; else lightS = v.subject; } }
+          let v = cur && take(y => y.subject === cur);
+          if (!v) { v = take(y => HEAVY.includes(y.subject) === isHeavy); if (v) { if (isHeavy) heavyS = v.subject; else lightS = v.subject; } }
           if (!v) break;
           const r = v.mins / m.planSpeed;
-          // Don't let one part crowd out the other; always allow at least one light video.
-          const limit = isHeavy ? target * share : addedHere ? target * 1.15 : target * 1.4;
-          if (ids.length && real + r > limit) { pool.unshift(v); break; }
-          add(v); addedHere++;
+          if (!fits(r, isHeavy ? target * share : here ? target * 1.15 : target * 1.4)) { pool.unshift(v); break; }
+          ids.push(v.id); real += r; here++;
         }
       }
     } else {
-      while (pool.length) { const v = pool[0], r = v.mins / m.planSpeed; if (ids.length && real + r > target * 1.15) break; pool.shift(); add(v); if (real >= target) break; }
+      while (pool.length) { const r = pool[0].mins / m.planSpeed; if (!fits(r, target * 1.15)) break; ids.push(pool.shift().id); real += r; if (real >= target) break; }
     }
     if (ids.length) { S.plan[d] = ids; n++; }
   }
-  return n;
+  return { n, spill };
+}
+
+function hoursSheet() {
+  const st = S.settings, g = sleepGuess(), ess = st.essentials ?? 3, awake = st.awake ?? 16;
+  const chip = (act, v, cur) => `<button class="chip" data-act="${act}" data-v="${v}" aria-pressed="${v === cur}">${v}h</button>`;
+  return `<h3>Hours that aren't free</h3><div class="sub">Every day loses these before what's left to study.</div>
+    <div class="field"><span class="lbl">Meals, travel, rest · a day</span><div class="chips">${[1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6].map(v => chip('pw-ess', v, ess)).join('')}</div></div>
+    <div class="field"><span class="lbl">Sleep</span>
+      <p class="small" style="margin:0 0 10px">${g.nights ? `<b>${mins(g.mins)}</b> a night: your average over ${g.nights === 7 ? 'the last 7 nights' : `the ${g.nights} nights recorded of the last 7`}, from ${sleepFrom(g)}. It updates every morning.` : `No sleep recorded in the last 7 nights, so the planner counts 24h − ${awake}h awake = <b>${mins(g.mins)}</b> a night.`}</p>
+      <span class="lbl">Hours awake, used while no sleep is recorded</span><div class="chips">${[14, 15, 16, 17, 18, 19].map(v => chip('pw-awake', v, awake)).join('')}</div>
+      <p class="hint">Sleep comes from Apple Health (Settings → Apple Health) or from the morning check-in on Today.</p></div>
+    <button class="btn primary block" data-act="close">Done</button>`;
 }
 
 export const actions = {
-  'plan-week': el => openWeek(el.dataset.v),
-  'wk-week': el => { ctx.start = el.dataset.v; },
-  'wk-mode': el => { ctx.mode = el.dataset.v; S.ui.weekMode = ctx.mode; },
-  'wk-open': el => openPlanner(el.dataset.v),
-  'wk-fill': () => { const was = JSON.parse(JSON.stringify(S.plan)); const n = fill(); save(); toast(n ? `Planned ${n} day${n > 1 ? 's' : ''}` : 'No empty study days left this week', n ? () => { S.plan = was; save(); } : null); },
-  'wk-clear': () => {
-    const was = JSON.parse(JSON.stringify(S.plan)), t = today();
-    for (let i = 0; i < 7; i++) { const d = addDays(ctx.start, i); if (d >= t) delete S.plan[d]; }
-    save(); toast('Week cleared', () => { S.plan = was; save(); });
+  'plan-week': el => { closeSheet(); if (el?.dataset?.v) S.ui.wkPick = { v: +el.dataset.v, d: today() }; S.ui.tab = 'plan'; return 'enter'; },
+  'wk-week': el => { S.ui.wkPick = { v: +el.dataset.v, d: today() }; },
+  'wk-mode': el => { S.ui.weekMode = el.dataset.v; },
+  'wk-fill': () => {
+    const was = JSON.parse(JSON.stringify(S.plan)), r = fill(weekRange()); save();
+    const left = r.spill >= 1 ? `${mins(r.spill)} of new lectures didn't fit the free time` : '';
+    toast(r.n ? `Planned ${plural(r.n, 'day')}${left ? ` · ${left}` : ''}` : left ? `Nothing planned: ${left}` : 'No empty study day left to fill', r.n ? () => { S.plan = was; save(); } : null);
   },
+  'wk-clear': () => {
+    const was = JSON.parse(JSON.stringify(S.plan)), t = today(), R = weekRange();
+    for (let d = R.from; d <= R.to; d = addDays(d, 1)) if (d >= t) delete S.plan[d];
+    save(); toast('Lectures cleared from these days', () => { S.plan = was; save(); });
+  },
+  'wk-dutycopy': () => {
+    const R = weekRange(), was = JSON.parse(JSON.stringify(S.duty)); let n = 0;
+    for (let d = R.from; d <= R.to; d = addDays(d, 1)) { const src = S.duty[addDays(d, -7)]; if (S.duty[d] == null && src != null) { S.duty[d] = JSON.parse(JSON.stringify(src)); n++; } }
+    save(); toast(`Last week's duty copied to ${plural(n, 'day')}`, () => { S.duty = was; save(); });
+  },
+  'pw-hours': () => openSheet(hoursSheet),
+  'pw-ess': el => { S.settings.essentials = +el.dataset.v; save(); },
+  'pw-awake': el => { S.settings.awake = +el.dataset.v; save(); },
 };

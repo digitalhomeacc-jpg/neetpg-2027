@@ -1,10 +1,8 @@
 import {
-  S, VIDS, SUBJECTS, PASSES, prog, metrics, isRest, addDays, dayDiff, parse, studyDays,
-  h, mins, hrs, sp, pct, pctWor, fmtDay, MON, subjDot, subjHue, level, achievements,
+  S, VIDS, SUBJECTS, PASSES, prog, metrics, isRest, addDays, dayDiff, parse,
+  h, mins, hrs, sp, pctWor, fmtDay, MON, subjDot, subjHue, passMins,
 } from '../core.js';
 import { ring, sectionH, more, tools } from '../ui.js';
-import { sleepCard } from './health.js';
-import { bestHours } from './report.js';
 
 function paceChart(m) {
   const st = S.settings;
@@ -56,8 +54,9 @@ function heatmap(m) {
     <div class="legend"><span>Last ${weeks} weeks · darker = closer to that day's target · dashed = rest day</span></div>`;
 }
 
-export function view() {
-  const m = metrics();
+// Hindsight's last part: how far you've come. WOR watched, pace against the plan, each subject;
+// the syllabus map, activity and passes below the fold.
+export function progressPart(m = metrics()) {
   const subj = SUBJECTS.map(s => {
     const vs = VIDS.filter(v => v.subject === s);
     const tot = vs.reduce((a, v) => a + v.mins, 0);
@@ -69,24 +68,11 @@ export function view() {
   }).join('');
   const passCounts = PASSES.map(k => VIDS.filter(v => prog(v.id)[k]).length);
   const weekReal = Array.from({ length: 7 }, (_, i) => (m.byDay[addDays(m.t, -i)] || 0) + (m.sessDay[addDays(m.t, -i)] || 0)).reduce((a, b) => a + b, 0);
-  const lv = level(m.realAll + m.otherAll);
-  const badges = achievements(m);
   const mosaic = SUBJECTS.map(s => `<div class="mz-row" style="--h:${subjHue(s)}"><div class="mz-name">${h(s)}</div><div class="mz-tiles">${
     VIDS.filter(v => v.subject === s).map(v => { const p = prog(v.id); const l = PASSES.filter(k => p[k]).length;
       return `<button data-act="open-video" data-id="${v.id}" data-l="${l}" aria-label="${h(v.title)}"></button>`; }).join('')}</div></div>`).join('');
-  return {
-    title: 'Progress',
-    meta: `${pctWor(m.done / m.total)} of WOR`,
-    html: `
-  <section class="card level">
-    <div class="lvl-badge"><div style="text-align:center"><small>LEVEL</small>${lv.lv}</div></div>
-    <div class="grow">
-      <div class="status num">${hrs(m.realAll + m.otherAll)} studied</div>
-      <div class="small muted num" style="margin:2px 0 8px">${hrs(lv.to - (m.realAll + m.otherAll))} to level ${lv.lv + 1}</div>
-      <div class="bar-line"><i style="width:${Math.max(2, lv.frac * 100)}%"></i></div>
-    </div>
-  </section>
-
+  return `
+  ${sectionH('Progress', `${pctWor(m.done / m.total)} of WOR`)}
   <section class="card">
     <div class="hero">
       ${ring(m.done / m.total, pctWor(m.done / m.total), 'watched')}
@@ -103,25 +89,16 @@ export function view() {
     </div>
   </section>
 
-  ${tools([['revisions', '🔁', 'Revisions', 'data-v="r1"'], ['backlog', '⚠️', 'Backlogs'], ['past', '📈', 'Past days'], ['day', '🗓', 'Day planner'], ['report', '📊', 'Weekly report'], ['share-card', '📤', 'Share card'], ['anki', '🗂️', 'Anki'], ['times', '⏱️', 'Revision times']])}
+  ${tools([['times', '⏱️', 'Revision times'], ['revisions', '🔁', 'Revisions', 'data-v="r1"'], ['anki', '🗂️', 'Anki']])}
 
   ${sectionH('Pace', `${fmtDay(S.settings.start)} – ${fmtDay(S.settings.target)}`)}
   <section class="card">${paceChart(m)}</section>
 
   ${sectionH('Subjects')}
   <ul class="card flush list">${subj}</ul>
-  ${more('progress', 'More: syllabus map, achievements, best hours, sleep, activity, passes', `  ${sectionH('Syllabus map', 'every video, by pass')}
+  ${more('progress', 'More: syllabus map, activity, passes', `  ${sectionH('Syllabus map', 'every video, by pass')}
   <section class="card"><div class="mosaic">${mosaic}</div>
     <div class="mz-key"><span>Not watched</span><i style="opacity:.15"></i><i style="opacity:.42"></i><i style="opacity:.56"></i><i style="opacity:.68"></i><i style="opacity:.75"></i><i></i><span>All 4 revisions</span></div></section>
-
-  ${sectionH('Achievements', `${badges.filter(b => b.got).length} of ${badges.length}`)}
-  <section class="card"><div class="badges">${badges.map(b => `<div class="badge${b.got ? ' got' : ''}"><div class="bi">${b.icon}</div><div class="bn">${h(b.name)}</div><div class="bd">${h(b.desc)}</div></div>`).join('')}</div></section>
-
-  ${sectionH('Your best hours', 'when you study and recall best')}
-  ${bestHours()}
-
-  ${sectionH('Sleep and study', 'last 14 days')}
-  ${sleepCard(m)}
 
   ${sectionH('Activity')}
   <section class="card">${heatmap(m)}</section>
@@ -130,9 +107,7 @@ export function view() {
   <section class="card"><div class="stats five" style="margin:0">
     ${PASSES.map((k, i) => `<div class="stat"><div class="v num">${passCounts[i]}</div><div class="k">${k === 'fr' ? 'First' : k.toUpperCase()}</div></div>`).join('')}
   </div></section>
-
-`)}`,
-  };
+`)}`;
 }
 
 export const actions = {
@@ -141,3 +116,19 @@ export const actions = {
     return () => document.getElementById('subject-list')?.scrollIntoView({ block: 'start' });
   },
 };
+
+// When you study and when you recall best, in 2-hour bands (lectures, revisions, focus sessions).
+export function bestHours() {
+  const bands = Array.from({ length: 12 }, () => ({ m: 0, q: 0, qn: 0 }));
+  const add = (iso, mm, q) => { if (!iso || !mm) return; const start = new Date(new Date(iso).getTime() - mm * 60000); const b = Math.floor(start.getHours() / 2); bands[b].m += mm; if (q) { bands[b].q += q; bands[b].qn++; } };
+  for (const v of VIDS) { const p = prog(v.id); for (const k of PASSES) { const x = p[k]; if (x?.t) add(x.t, passMins(v, x), k === 'fr' ? 0 : x.q); } }
+  for (const x of S.sessions) if (x.t) add(x.t, x.m, 0);
+  const total = bands.reduce((a, b) => a + b.m, 0);
+  if (total < 120) return `<section class="card empty small"><div class="ei">🕰️</div><div class="e1">Your best hours</div>After a few days of using the timers, this shows when you study most and when you recall best.</section>`;
+  const max = Math.max(...bands.map(b => b.m));
+  const top = bands.map((b, i) => ({ i, m: b.m })).sort((a, b) => b.m - a.m)[0];
+  const recall = bands.map((b, i) => ({ i, q: b.qn >= 2 ? b.q / b.qn : 0 })).filter(x => x.q).sort((a, b) => b.q - a.q)[0];
+  const lab = i => { const s = i * 2; return `${s % 12 || 12}${s < 12 ? 'am' : 'pm'}`; };
+  return `<section class="card"><div class="hours">${bands.map((b, i) => `<div class="hr"><span class="hb2" style="height:${max ? Math.max(2, (b.m / max) * 100) : 2}%"></span><span class="hl2">${i % 2 ? '' : lab(i)}</span></div>`).join('')}</div>
+    <p class="small" style="margin:10px 0 0">You study most between <b>${lab(top.i)}–${lab(top.i + 1)}</b>${recall ? `, and recall best when revising around <b>${lab(recall.i)}</b>` : ''}. Put the hardest subjects there.</p></section>`;
+}

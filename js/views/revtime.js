@@ -1,7 +1,7 @@
 // Revision time for a day (by-subject mode): chips to set it, what's coming up next if you
 // have extra time, and which subjects are still waiting to open their next round.
 import { S, VIDS, SUBJECTS, PASSES, prog, revInfo, revTimeOn, blockMode, save, today, h, mins, fmtDay, subjDot, subjHue } from '../core.js';
-import { ICON } from '../ui.js';
+import {  } from '../ui.js';
 
 const OPTS = [0, 30, 60, 90, 120, 180];
 

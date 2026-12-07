@@ -95,7 +95,7 @@ export function view() {
     <div class="field"><span class="lbl">How times are counted</span>
       <ul class="small" style="margin:6px 0 0;padding-left:18px;line-height:1.45">
         <li><b>Lecture runtime</b>: a video's length at 1×, as in the Library ("1h 8m runtime").</li>
-        <li><b>Watching time</b>: runtime ÷ ${(() => { const m = metrics(); return speedLabel(m); })()}. Daily targets, "behind schedule", the roadmap's first read and Past days are all in watching time.</li>
+        <li><b>Watching time</b>: runtime ÷ ${(() => { const m = metrics(); return speedLabel(m); })()}. Daily targets, "behind schedule", the roadmap's first read and Hindsight are all in watching time.</li>
         <li><b>Progress toward today's target</b>: runtime watched today ÷ that same speed, plus revision minutes. So finishing the ring keeps tomorrow's need where it is.</li>
         <li><b>Revisions</b>: real minutes, each with a limit (50% of runtime for R1, 35% R2, 25% R3, 15% R4; 30% less in the last 6 weeks).</li>
         <li><b>Clock time</b>: the minutes you actually spent (timer or your entry). Shown as "studied" and "clock time".</li>
@@ -110,7 +110,7 @@ export function view() {
       <p class="hint">${(st.revMode || 'block') === 'block' ? 'Whole subjects, round by round: a subject\'s R1 starts once all its videos are watched, then R2, R3, R4. Each day takes as many as fit in that day\'s revision time.' : 'Each video is revised on its own schedule: R1 3 days after watching, then 10, 30 and 60 days.'} First read + 4 revisions either way.</p></div>
     ${(st.revMode || 'block') === 'block' ? `<div class="field"><span class="lbl">Revision time on study days</span>${seg('revdaily', [[30, '30m'], [60, '1h'], [90, '1.5h'], [120, '2h'], [180, '3h']], st.revDaily ?? 90)}</div>
     <div class="field"><span class="lbl">Revision time on rest days</span>${seg('revrest', [[0, 'None'], [60, '1h'], [120, '2h'], [180, '3h'], [240, '4h']], st.revRest ?? 0)}
-      <p class="hint">Change any single day from Today or the day planner.</p></div>`
+      <p class="hint">Change any single day from Today or the lecture picker.</p></div>`
     : `<div class="field"><span class="lbl">Most revision per day</span>${seg('revcap', [[60, '1h'], [90, '1.5h'], [120, '2h'], [180, '3h'], [0, 'No cap']], st.revCap ?? 120)}
       <p class="hint">When more revisions than this fall on one day, some R2–R4 move a few days earlier so they don't pile up.</p></div>`}
     <div class="field"><span class="lbl">Get-ready time before Study now</span>${seg('breath', [[0, 'None'], [60, '1 min'], [120, '2 min'], [180, '3 min']], st.breath ?? 120)}</div>
