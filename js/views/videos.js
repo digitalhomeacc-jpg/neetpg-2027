@@ -30,7 +30,11 @@ export function results() {
       <ul class="card flush list">${vs.map(v => videoItem(v)).join('')}</ul>`;
   }
 
-  return q ? list : `${S.pins.length ? `<button class="card tomorrow" data-act="pins"><span class="rbadge" style="--h:45">📌</span><span class="grow"><span class="t">High-yield sheet</span><span class="s">${S.pins.length} pinned fact${S.pins.length > 1 ? 's' : ''}, by subject</span></span><span class="faint">›</span></button>` : ''}${sectionH('Marrow WOR', 'tap a subject')}<div class="subjects">${grid}</div>${list}`;
+  const pinsCard = S.pins.length ? `<button class="card tomorrow" data-act="pins"><span class="rbadge" style="--h:45">📌</span><span class="grow"><span class="t">High-yield sheet</span><span class="s">${S.pins.length} pinned fact${S.pins.length > 1 ? 's' : ''}, by subject</span></span><span class="faint">›</span></button>` : '';
+  const hubCards = `${libraryCard()}${ankiCard()}${pinsCard}`;
+  const hub = hubCards ? `<div class="lib-hub">${hubCards}</div>` : '';
+
+  return q ? list : `${hub}${sectionH('Marrow WOR', 'tap a subject')}<div class="subjects">${grid}</div>${list}`;
 }
 
 export function view() {
@@ -40,7 +44,6 @@ export function view() {
     html: `
   <div class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
     <input id="q" type="search" placeholder="Search videos, topics, tags" value="${h(S.ui.q)}" autocomplete="off" enterkeyhint="search"></div>
-  ${S.ui.q ? '' : libraryCard() + ankiCard()}
   <div id="lib-results">${results()}</div>`,
   };
 }

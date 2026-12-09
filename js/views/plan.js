@@ -24,11 +24,11 @@ function frWhatIf(m, s) {
   const real = paceInfo().perDay;
   const E = moved ? frEstimate(v, m) : null;
   return `<div class="fr-wi small">
-    <div>${m.overdue ? `Your deadline <b>${fmtDay(st.target)}</b> has passed, so each study day asks for what's left, at most ${mins(overCap(m.planSpeed))} of video (what 6h of watching covers at ${speedLabel(m)}): <b>${mins(m.perDay)}</b>` : `Your deadline <b>${fmtDay(st.target)}</b> needs <b>${mins(m.perDay)}</b> of video a study day`} (${mins(s.mins)} of video left). Today's target uses this.</div>
-    ${real > 0 ? `<div>Your pace since ${fmtDay(st.start)}: <b class="${Math.round(real) < Math.round(m.perDay) ? 'bad-t' : 'good-t'}">${mins(real)}</b> of video a study day → ${frEstimate(real, m).line}. ${Math.round(real) !== v ? `<button class="linkish" data-act="fr-try" data-v="${Math.round(Math.max(5, real))}">Try it</button>` : ''}</div>` : ''}
-    ${moved ? `<div class="fr-est">What if <b>${mins(v)}</b> a study day: ${E.line}.</div>
-      <div class="btns">${E.d && E.d < st.exam && E.d !== st.target ? `<button class="btn small-btn primary" data-act="fr-deadline" data-v="${E.d}">Make ${yr(E.d, st.target)} my deadline</button>` : ''}<button class="btn small-btn" data-act="fr-try" data-v="">Back to ${mins(m.perDay)}</button></div>`
-      : `<div class="muted">Drag the slider to see when you'd finish at another pace. Nothing changes unless you tap the button that appears.</div>`}
+    <div>${m.overdue ? `Deadline <b>${fmtDay(st.target)}</b> passed → cap <b>${mins(m.perDay)}</b>/day (max ${mins(overCap(m.planSpeed))} at ${speedLabel(m)})` : `Target <b>${fmtDay(st.target)}</b> needs <b>${mins(m.perDay)}/day</b>`} · ${mins(s.mins)} left.</div>
+    ${real > 0 ? `<div>Your pace since ${fmtDay(st.start)}: <b class="${Math.round(real) < Math.round(m.perDay) ? 'bad-t' : 'good-t'}">${mins(real)}/day</b> → ${frEstimate(real, m).line}. ${Math.round(real) !== v ? `<button class="linkish" data-act="fr-try" data-v="${Math.round(Math.max(5, real))}">Try it</button>` : ''}</div>` : ''}
+    ${moved ? `<div class="fr-est">What if <b>${mins(v)}</b>/day: ${E.line}.</div>
+      <div class="btns">${E.d && E.d < st.exam && E.d !== st.target ? `<button class="btn small-btn primary" data-act="fr-deadline" data-v="${E.d}">Make ${yr(E.d, st.target)} my deadline</button>` : ''}<button class="btn small-btn" data-act="fr-try" data-v="">Reset to ${mins(m.perDay)}</button></div>`
+      : `<div class="muted">Slide to preview finish dates; changes apply only if confirmed.</div>`}
   </div>`;
 }
 const RCOL = { fr: 'p1', r1: 'p2', btr: 'p3', r2: 'p4', r3: 'p4b', r4: 'p5' };
@@ -53,7 +53,7 @@ function roadmapCard(m, t) {
     </div>`).join('')}
     ${R.exams.length ? `<div class="road-exams">${R.exams.map(e => `<div class="road-exam"><b>${h(e.name)}</b> <span class="small muted num">${fmtDay(e.date)} · ${dayDiff(t, e.date)} days</span>
       <div class="small">${e.all ? '<span class="good-t">Everything done before it.</span>' : `${e.done.length ? `Done by then: ${e.done.join(', ')}.` : 'Nothing finished by then.'}${e.part.length ? ` In progress: ${e.part.map(p => `${p.label} (${Math.min(99, p.pct)}%)`).join(', ')}.` : ''}`}</div></div>`).join('')}</div>` : ''}
-    <p class="road-note">The first read counts <b>video runtime</b>, as Today does; revisions count their time limits. Questions (Q-bank, PYQs, grand tests) need their own time on top, and as the exam nears, more time than the videos.</p>
+    <p class="road-note">First read tracks <b>video runtime</b>; revisions track time limits — budget Q-bank and PYQ hours separately.</p>
   </section>`;
 }
 
@@ -133,7 +133,7 @@ export function view() {
 
   ${tools([['revisions', '🔁', 'Revisions', 'data-v="r1"'], ['ics', '📅', 'Calendar'], ['rehearsals', '🎯', 'GT rehearsal'], ['final-preview', '🏁', 'Final 7 days']])}
 
-  ${more('plan-detail', 'Phases with goals, and the “what if”', `
+  ${more('plan-detail', 'Phases, goals & What-if simulator', `
   ${sectionH('Phases', 'tap to see goals')}
   <ul class="card flush list phases">${phaseList}</ul>
 
@@ -153,7 +153,7 @@ export function view() {
   ` : ''}
   `)}
 
-  ${more('plan', 'Revision load, next 8 weeks', `
+  ${more('plan', '8-week revision load', `
   <section class="card">
     <div class="wbars">${revWeeks.map(w => `<div class="wbar"><span class="wb" style="height:${Math.max(3, (w.tot / maxW) * 100)}%" title="${w.n} revisions"></span><span class="wv num">${w.tot ? hrs(w.tot) : ''}</span><span class="wl num">${fmtDay(w.w)}</span></div>`).join('')}</div>
     <p class="small faint" style="margin:10px 0 0">Every video you watch adds 4 revisions, each shorter than the last. This load grows as you watch more, so keep clearing what's due.</p>

@@ -51,7 +51,7 @@ function insights(tests) {
     out += `<section class="card"><div class="stats" style="margin:0">
       ${g.length ? `<div class="stat ${net >= 0 ? 'good' : 'bad'}"><div class="v num">${net >= 0 ? '+' : ''}${net}</div><div class="k">marks from guessing (${pct(R / G)} right)</div></div>` : ''}
       ${timed.length ? `<div class="stat ${spq > 63 ? 'warn' : ''}"><div class="v num">${Math.round(spq)}s</div><div class="k">per question (paper allows ~63s)</div></div>` : ''}
-    </div>${g.length ? `<p class="hint">With +4/−1, a guess gains marks on average when it's right more than 1 time in 5 (20%). A blind guess among four options is right 1 in 4: ${fx(0.25)} a guess; rule out one option and it's 1 in 3: ${fx(5 / 3 - 1)}; rule out two, 1 in 2: ${fx(1.5)}. Yours were right ${pct(R / G)} of the time: ${fx(perGuess)} marks a guess${perGuess < 0 ? ', worse than blind guessing. Guess only after ruling out at least one option' : perGuess < 0.25 ? ', below a blind guess. Rule out an option before you guess' : ''}.</p>` : ''}</section>`;
+    </div>${g.length ? `<p class="hint">Yours were right ${pct(R / G)} of the time (${fx(perGuess)} marks/guess)${perGuess < 0 ? ' — rule out at least one option before guessing.' : perGuess < 0.25 ? ' — below a blind guess (1 in 4); eliminate an option first.' : ' — net positive guessing.'}</p>` : ''}</section>`;
   }
   return out;
 }
@@ -94,9 +94,8 @@ export function view() {
     </div>
     ${tests.length >= 2 ? `<div class="spacer"></div>${trend(tests)}` : ''}
     <div class="spacer"></div>
-    <button class="btn primary block" data-act="new-test">${ICON.plus}Log a test</button>
-    <div class="btns" style="margin-top:8px"><button class="btn" data-act="rehearsals">🎯 Schedule a GT rehearsal</button></div>
-    <p class="small faint" style="margin:10px 0 0">Zone = about 620/800, which was roughly rank 1,500 in 2025 (third-party estimates, not official). It's an unofficial yardstick, not a rank prediction.</p>
+    <div class="btns"><button class="btn primary" data-act="new-test">${ICON.plus}Log a test</button><button class="btn" data-act="rehearsals">🎯 GT rehearsal</button></div>
+    <p class="hint" style="margin:10px 0 0">Zone (~620/800) is an unofficial 2025 rank &lt;1,500 yardstick, not a prediction.</p>
   </section>
 
   ${insights(tests)}

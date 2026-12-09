@@ -92,14 +92,14 @@ export function view() {
       <p class="hint">Pre-selected when you mark a video.</p>
       ${(() => { const m = metrics(); return m.avgSpeed && m.wMins >= 120 ? `<span class="lbl" style="margin-top:12px">Plan your hours with</span>${seg('planby', [['real', `Real pace ${sp(Math.round(m.avgSpeed * 100) / 100)}`], ['set', `Set speed ${sp(st.speed)}`]], st.planBy === 'set' ? 'set' : 'real')}
       <p class="hint">Real pace is runtime ÷ the time you actually took (pauses included), from ${hrs(m.wMins)} of timed lectures. It's usually the more honest number. Daily targets don't depend on it (they count video runtime); it turns that video into hours of your day: the week planner's fit, the what-if and the time estimates.</p>` : '<p class="hint">After 2 hours of timed lectures, you can plan with your real pace (pauses included) instead.</p>'; })()}</div>
-    <div class="field"><span class="lbl">How times are counted</span>
-      <ul class="small" style="margin:6px 0 0;padding-left:18px;line-height:1.45">
+    <div class="field"><details class="setup"><summary>How times are counted (video runtime vs clock time)</summary>
+      <ul class="small" style="margin:8px 0 0;padding-left:18px;line-height:1.45">
         <li><b>Video runtime</b>: a video's length at 1×, as in the Library. Daily targets, "behind schedule", your pace, the roadmap's first read and Hindsight all count new videos this way, so watching faster doesn't change them.</li>
         <li><b>Progress toward today's target</b>: the runtime of the new videos watched today, plus revision minutes. So finishing the ring keeps tomorrow's need where it is.</li>
         <li><b>Watching time</b>: runtime ÷ ${(() => { const m = metrics(); return speedLabel(m); })()}. Used only where video has to fit your hours: the week planner, the what-if and "about X" estimates.</li>
         <li><b>Revisions</b>: real minutes, each with a limit (50% of runtime for R1, 35% R2, 25% R3, 15% R4; 30% less in the last 6 weeks).</li>
         <li><b>Clock time</b>: the minutes you actually spent (timer or your entry). Shown as "studied" and "spent".</li>
-      </ul></div>
+      </ul></details></div>
     <div class="field" style="margin-bottom:0"><span class="lbl">Questions in a full test</span>${seg('questions', [[200, '200'], [180, '180']], st.questions)}
       <p class="hint">Reports conflict on whether 2026 had 180 or 200 questions. This only sets the default when you log a test.</p></div>
   </section>

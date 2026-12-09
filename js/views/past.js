@@ -3,7 +3,7 @@
 // "behind schedule" number. Every entry can be corrected, moved to another day or removed right
 // here, and anything forgotten can be added to the day it happened; all numbers follow at once.
 import { S, VIDS, BY, PASSES, PLABEL, FOCUS_KINDS, metrics, paceInfo, pctWor, exams, studyDays, prog, passMins, isRest, addDays, today, save, uid, h, mins, hrs, fmtDow, fmtDay, fmtDayFar, speedLabel, overCap } from '../core.js';
-import { sectionH, openSheet, closeSheet, toast, more } from '../ui.js';
+import { sectionH, openSheet, closeSheet, toast, more, seg } from '../ui.js';
 import { ledger, bar } from './duty.js';
 import { actual, onPlan, timedMins, blocksOn } from './dayview.js';
 import { DOW_SHORT, weekStart, dow, plural } from '../core.js';
@@ -140,18 +140,18 @@ function realityCard(P, A) {
     return `<li class="rck-ex"><span>${h(e.name || 'Exam')} <em>${fmtDay(e.date)}</em></span><span class="rck-exbar"><i style="width:${(proj / (m.total || 1) * 100).toFixed(1)}%"></i></span><b class="num ${proj < m.total ? 'bad-t' : 'good-t'}">${proj >= m.total ? 'done' : pc(proj / m.total)}</b></li>`;
   }).join('');
   const lines = [];
-  if (PI.days) lines.push(`<li><b class="${missed ? 'bad-t' : 'good-t'}">${missed} of ${plural(PI.days, 'finished study day')}</b>: no new lecture watched.${wkStudy ? ` Last 7 finished days: <b class="${wkW ? '' : 'bad-t'}">${wkW ? mins(wkW) : 'nothing'}</b> of video watched${wkW ? ` (${mins(wkW / wkStudy)} a study day)` : ''}.` : ''}</li>`);
-  if (asc.length > 1) lines.push(`<li>Day 1 needed <b>${mins(startNeed)}</b> of video a study day. Today needs <b class="${ch > 0 ? 'bad-t' : ''}">${mins(nowNeed)}</b>${ch ? ` (${dm(ch)}${startNeed ? `, ${ch > 0 ? '+' : '−'}${Math.round(Math.abs(ch) / startNeed * 100)}%` : ''})` : ''}.${ch > 0 ? ' It keeps rising every day you fall short.' : ''}</li>`);
-  if (last) lines.push(`<li>Your pace since ${fmtDay(st.start)}: <b>${mins(pace)}</b> of new videos a finished study day. ${never ? `<b class="bad-t">At this pace the first read never finishes.</b>` : beyond ? `At this pace the first read ends <b class="bad-t">more than 10 years from now</b>, after every exam you've set.` : !fin ? '' : late ? `At this pace the first read ends <b class="bad-t">${fmtDayFar(fin, st.target)}</b>, ${plural(PI.late, 'study day')} after your deadline${(() => { const ex = exams().filter(e => e.date > t && e.date < fin); return ex.length ? ` and after ${ex.length > 1 ? `all ${ex.length} of your exams` : h(ex[0].name || 'your exam')}` : ''; })()}.` : `At this pace the first read ends <b class="good-t">${fmtDay(fin)}</b>, in time.`}</li>`);
-  if (free > 0 && !isRest(t) && m.target > 0) lines.push(`<li>On an average finished day you had <b>${hrs(free)}</b> awake, off duty and not studying. Today's ${mins(m.target)} of video takes ${mins(m.target / sp)} at ${speedLabel(m)}: <b>${Math.round(m.target / sp / free * 100)}%</b> of that.</li>`);
-  if (N > 1) lines.push(`<li>Skip another study day and every one left needs <b class="bad-t">+${skipCost < 1 ? '<1 min' : mins(skipCost)}</b>.</li>`);
+  if (PI.days) lines.push([`No new lecture${wkStudy ? ` · last 7d: ${wkW ? mins(wkW) : '0m'}${wkW ? ` (${mins(wkW / wkStudy)}/day)` : ''}` : ''}`, `<b class="num ${missed ? 'bad-t' : 'good-t'}">${missed} / ${plural(PI.days, 'day')}</b>`]);
+  if (asc.length > 1) lines.push([`Daily video need (Day 1 ${mins(startNeed)} → today)`, `<span class="num"><b class="${ch > 0 ? 'bad-t' : ''}">${mins(nowNeed)}</b>${ch ? ` <small class="muted">(${dm(ch)}${startNeed ? `, ${ch > 0 ? '+' : '−'}${Math.round(Math.abs(ch) / startNeed * 100)}%` : ''})</small>` : ''}</span>`]);
+  if (last) lines.push([`Finish at ${mins(pace)}/day pace (since ${fmtDay(st.start)})`, `<span class="num">${never ? '<b class="bad-t">Never</b>' : beyond ? '<b class="bad-t">10+ years</b>' : !fin ? '' : late ? `<b class="bad-t">${fmtDayFar(fin, st.target)}</b> <small class="bad-t">(${plural(PI.late, 'day')} late)</small>` : `<b class="good-t">${fmtDay(fin)}</b>`}</span>`]);
+  if (free > 0 && !isRest(t) && m.target > 0) lines.push([`Today's ${mins(m.target / sp)} at ${speedLabel(m)} vs ${hrs(free)} avg free`, `<b class="num">${Math.round(m.target / sp / free * 100)}%</b>`]);
+  if (N > 1) lines.push([`Skip another study day`, `<b class="bad-t num">+${skipCost < 1 ? '<1 min' : mins(skipCost)}/day</b>`]);
   return `
   <section class="card rck ${bad ? 'rck-bad' : 'rck-good'}">
     <div class="rck-k">${bad ? 'Reality check' : 'On track'} · day ${A.days}</div>
     <div class="rck-big"><b class="num">${pc(pct)}</b> of WOR watched once</div>
     <div class="rck-sub">${usedDays ? `and <b class="num">${pc(timePct)}</b> of your study days to ${fmtDay(st.target)} are already gone (${usedDays} of ${m.totalDays})` : `your first study day is today`}</div>
     <div class="rck-meter"><div><span>Time used</span><span class="rck-track"><i class="rck-time" style="width:${(timePct * 100).toFixed(1)}%"></i></span></div><div><span>WOR done</span><span class="rck-track"><i class="rck-done" style="width:${(pct * 100).toFixed(1)}%"></i></span></div></div>
-    <ul class="rck-list small">${lines.join('')}</ul>
+    <ul class="ins-list">${lines.map(([k, v]) => `<li class="ins-row"><span>${k}</span><span>${v}</span></li>`).join('')}</ul>
     ${ahead ? `<div class="rck-exh small muted">WOR watched once by each exam if you keep this pace</div><ul class="rck-exl small">${ahead}</ul>` : ''}
   </section>`;
 }
@@ -243,21 +243,8 @@ function workloadCard(P) {
 // every day with its fixes, and at the end how far you've come.
 export function view() {
   const m = metrics(), P = pastDays(), A = analysis(), sp = P.speed, open = S.ui.pastOpen || {}, B = backlogParts();
-  return {
-    title: 'Hindsight',
-    meta: 'Where it went, and what it cost',
-    html: `${A.days ? realityCard(P, A) : ''}
-  ${B.now}
-  ${hoursCard(m)}
-  ${plansCard(m)}
-  ${B.patterns}
-  ${more('hs-more', 'Best hours, sleep and study, streaks, weekdays, weeks', `${sectionH('Your best hours', 'when you study and recall best')}${bestHours()}
-  ${sectionH('Sleep and study', 'last 14 days')}${sleepCard(m)}${A.days ? record(A) : ''}`)}
-  ${more('hs-skip', 'What skipping costs: today, and as a habit', `${B.skip}${B.habit}`)}
-  ${sectionH('Your workload', 'how each day changed it')}
-  ${workloadCard(P)}
-  ${sectionH('Day by day', 'newest first')}
-  <ul class="card flush list past-list">${(S.ui.pastAll ? P.rows : P.rows.slice(0, RECENT)).map(r => {
+  const lens = S.ui.hsLens || 'overview';
+  const dayRowsHtml = (S.ui.pastAll ? P.rows : P.rows.slice(0, RECENT)).map(r => {
     // Video runtime, whole minutes: watched, needed at the start and after, and the change between.
     const o = open[r.d] ?? r.today, n0 = r0(r.need0), n1 = r0(r.need1), ch = n1 - n0, w = r.watched;
     const tone = r.today ? '' : ch > 0 ? 'bad-t' : ch < 0 ? 'good-t' : 'muted';
@@ -268,8 +255,8 @@ export function view() {
       : r.rest && !ch ? `<span class="muted">±0</span><small>need ${mins(n1)}/day</small>`
       : `${!ch ? '±0' : `${ch > 0 ? '▲' : '▼'} ${mins(Math.abs(ch))}`}<small>need ${mins(n1)}/day</small>`;
     let story = '';
-    if (r.today && !r.rest) story = `<p class="small">Today started needing <b>${mins(n0)}</b> of video (${spread(r.left0, r.days0)}). ${w ? `Watched so far: <b>${mins(w)}</b>.` : 'Nothing watched yet.'} ${r.days0 > 1 ? `If today ends here, every remaining day needs <b>${mins(n1)}</b> (${dm(ch)}).` : ''}</p>`;
-    else if (r.rest) story = `<p class="small">A rest day isn't counted, so it didn't change the need (${mins(n1)} a study day).${w ? ` You watched ${mins(w)} anyway, which lowered it ${dm(ch).replace('−', '')}.` : ''}</p>`;
+    if (r.today && !r.rest) story = `<p class="small">Started needing <b>${mins(n0)}</b> (${spread(r.left0, r.days0)}) · ${w ? `Watched <b>${mins(w)}</b> so far.` : '0m watched yet.'} ${r.days0 > 1 ? `Ending here leaves <b>${mins(n1)}/day</b> (${dm(ch)}).` : ''}</p>`;
+    else if (r.rest) story = `<p class="small">Rest day (not counted) · need stays <b>${mins(n1)}/day</b>.${w ? ` Watched ${mins(w)} → −${dm(ch).replace('−', '')}/day.` : ''}</p>`;
     else {
       const gap = n0 - w;
       story = `<div class="wl-steps small">
@@ -277,11 +264,9 @@ export function view() {
         <div><span>Watched</span><b class="num ${w < n0 ? 'bad-t' : 'good-t'}">${mins(w)}</b><em>${plural(n, 'lecture')}${r.real ? ` · ${mins(r.real)} studied in all` : ''}</em></div>
         <div><span>Needed after</span><b class="num ${tone}">${mins(n1)}</b><em>a day · ${spread(r.left1, r.days1)}</em></div>
       </div>
-      <p class="small">${!gap ? 'You watched exactly what the day needed, so the need stayed the same.'
-        : !r.days1 ? `<b>${mins(Math.abs(gap))}</b> ${gap > 0 ? 'short' : 'more than needed'}. With the deadline gone, each study day asks for what's left, at most ${mins(overCap(sp))}: now <b class="${gap > 0 ? 'bad-t' : 'good-t'}">${mins(n1)}</b>.`
-        : gap > 0 ? `<b>${mins(gap)}</b> short. Spread over the ${plural(r.days1, 'study day')} left, that's <b class="bad-t">${dm(ch)}</b> on every one of them.`
-        : `<b>${mins(-gap)}</b> more than needed. Spread over the ${plural(r.days1, 'study day')} left, that's <b class="good-t">${dm(ch)}</b> off every one of them.`}
-        Behind your starting plan (${mins(P.rows.find(x => x.share > 0)?.share || 0)} every study day) after this day: <b>${r.after > 0 ? mins(r.after) : 'nothing'}</b>. Pace so far ${mins(r.pace)} a study day, first read ${finishLine(r.finish, P.target, r.pace)}.</p>`;
+      <p class="small">${!gap ? 'Exact target met (need unchanged).'
+        : !r.days1 ? `<b>${mins(Math.abs(gap))}</b> ${gap > 0 ? 'short' : 'extra'} · past deadline cap ${mins(overCap(sp))} → <b class="${gap > 0 ? 'bad-t' : 'good-t'}">${mins(n1)}/day</b>.`
+        : `<b>${mins(Math.abs(gap))}</b> ${gap > 0 ? 'short' : 'extra'} (<b class="${gap > 0 ? 'bad-t' : 'good-t'}">${dm(ch)}/day</b> over ${plural(r.days1, 'day')}).`} Backlog: <b>${r.after > 0 ? mins(r.after) : '0m'}</b> · Pace ${mins(r.pace)}/day (${finishLine(r.finish, P.target, r.pace)}).</p>`;
     }
     return `<li class="past-day${o ? ' open' : ''}">
       <button class="past-h" data-act="pd-toggle" data-d="${r.d}">
@@ -296,10 +281,18 @@ export function view() {
         <div class="btns"><button class="btn small-btn" data-act="pd-add-w" data-d="${r.d}">+ Lecture</button><button class="btn small-btn" data-act="pd-add-s" data-d="${r.d}">+ Study</button><button class="btn small-btn" data-act="day" data-d="${r.d}">Day page</button></div>
       </div>` : ''}
     </li>`;
-  }).join('')}</ul>
-  ${P.rows.length > RECENT ? `<button class="btn block past-older" data-act="pd-all">${S.ui.pastAll ? `Show only the last ${RECENT} days` : `Show ${plural(P.rows.length - RECENT, 'older day')}`}</button>` : ''}
-  ${P.before ? `<p class="hint">${mins(P.before)} of video watched before your start date (${fmtDay(S.settings.start)}) counts toward the total too.</p>` : ''}
-  ${progressPart(m)}`,
+  }).join('');
+
+  const body = lens === 'progress'
+    ? `${progressPart(m)}${sectionH('Your best hours', 'when you study and recall best')}${bestHours()}${sectionH('Sleep and study', 'last 14 days')}${sleepCard(m)}${A.days ? record(A) : ''}`
+    : lens === 'days'
+    ? `${sectionH('Your workload', 'how each day changed it')}${workloadCard(P)}${sectionH('Day by day', 'newest first')}<ul class="card flush list past-list">${dayRowsHtml}</ul>${P.rows.length > RECENT ? `<button class="btn block past-older" data-act="pd-all">${S.ui.pastAll ? `Show only the last ${RECENT} days` : `Show ${plural(P.rows.length - RECENT, 'older day')}`}</button>` : ''}${P.before ? `<p class="hint">${mins(P.before)} of video watched before your start date (${fmtDay(S.settings.start)}) counts toward the total too.</p>` : ''}`
+    : `${A.days ? realityCard(P, A) : ''}${B.now}${hoursCard(m)}${plansCard(m)}${B.patterns}${more('hs-skip', 'What skipping costs: today & as a habit', `${B.skip}${B.habit}`)}`;
+
+  return {
+    title: 'Hindsight',
+    meta: 'Where it went, and what it cost',
+    html: `<div class="lens-bar">${seg('hs-lens', [['overview', 'Overview'], ['progress', 'Progress'], ['days', 'Day by Day']], lens)}</div>${body}`,
   };
 }
 
@@ -337,6 +330,7 @@ const val = id => document.getElementById(id)?.value;
 export const actions = {
   // Past days live in Hindsight now.
   past: () => { closeSheet(); S.ui.tab = 'hindsight'; return 'enter'; },
+  'hs-lens': el => { S.ui.hsLens = el.dataset.v; save(); },
   'pd-all': () => { S.ui.pastAll = !S.ui.pastAll; },
   'pd-toggle': el => { const d = el.dataset.d, o = (S.ui.pastOpen ||= {}); o[d] = !(o[d] ?? d === today()); },
   'pd-edit-p': el => { ed = { id: el.dataset.id, k: el.dataset.k }; openSheet(passSheet); },

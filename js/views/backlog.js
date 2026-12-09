@@ -72,7 +72,7 @@ export function hoursCard(m) {
       ${A.unknown > 0 ? row('unknown', 'Sleep not recorded', unknownM, pc[4], `${A.noSleep.length} day${A.noSleep.length > 1 ? 's' : ''}`) : ''}
     </div>
     <ul class="rck-list small">${lines.map(x => `<li>${x}</li>`).join('')}</ul>
-    <p class="hint">Wasted = awake, off duty and not studying: meals, travel and chores are in it too. Hours come from your sleep (Apple Health), your duty shifts and the study you logged, from ${fmtDay(st.start)} to now. Log study you forgot under Day by day and it moves out of wasted.</p>
+    <p class="hint">Wasted = awake, off duty and unlogged (meals/travel included). Log missed sessions under Day by day to move hours out.</p>
   </section>`;
 }
 
@@ -186,7 +186,7 @@ export function backlogParts() {
       ${tile(`${overdue.length}`, `overdue revisions · ${mins(overdueMins)}`, overdue.length > 5 ? 'bad' : overdue.length ? 'warn' : 'good')}
       ${tile(`${missed14}`, `study days under half their target, last 2 wks`, missed14 > 3 ? 'bad' : missed14 ? 'warn' : 'good')}
     </div>
-    <p class="hint">Schedule = the same share of WOR every study day from ${fmtDay(st.start)} (your start date) to ${fmtDay(st.target)}. Behind = the video runtime you'd need to watch to catch up to it, the same figure as on Today.</p>
+    <p class="hint">Behind = video runtime needed to catch up to an even pace from ${fmtDay(st.start)} to ${fmtDay(st.target)}.</p>
     <ul class="conseq" style="margin-top:14px">
       ${overdue.length ? `<li>Oldest overdue revision: <b>${oldest} days</b>. Clear the oldest first: they've lost the most.</li>` : '<li>No overdue revisions. Keep it that way: do revisions before new videos.</li>'}
       ${carried.length ? `<li><b>${carried.length} planned lecture${carried.length > 1 ? 's' : ''}</b> (${mins(carriedMins)} of video) carried over from past days.</li>` : ''}
@@ -221,7 +221,7 @@ export function backlogParts() {
       ${scen.map(x => `<div class="sc-row${x.s ? (x.late > 14 ? ' bad' : x.late ? ' warn' : '') : ' good'}"><span>${x.s ? `${x.s} day${x.s === 1 ? '' : 's'}/week` : 'None'}</span><span class="num">${fmtDayFar(x.finish)}</span><span class="num">${x.late ? plural(x.late, 'study day') : 'on time'}</span><span class="num">${x.r2 ? fmtDayFar(x.r2) : '—'}</span></div>`).join('')}
       ${real ? `<div class="sc-row mine ${real.late || !real.finish ? 'bad' : 'good'}"><span>What you do<em>${mins(PI.perDay)} a study day</em></span><span class="num">${real.finish ? fmtDayFar(real.finish) : '10+ years'}</span><span class="num">${!real.finish ? '—' : real.late ? plural(real.late, 'study day') : 'on time'}</span><span class="num">${real.r2 ? fmtDayFar(real.r2) : '—'}</span></div>` : ''}
     </div>
-    <p class="hint">Skip rows: every other study day at its full share (${mins(m.perDay)}), skipped days not made up. Last row: your real average since ${fmtDay(st.start)}, the same pace as Plan and the reality check. Late is counted in study days. R1 (${r1S.days} study days) and BTR (${btrS.days}) follow at your roadmap lengths, so every late day pushes R2 back too.</p>
+    <p class="hint">Assumes full ${mins(m.perDay)}/day shares on active days without making up skipped days; R1 (${r1S.days}d) and BTR (${btrS.days}d) follow.</p>
     <ul class="conseq">
       ${real ? `<li><b>At what you actually do</b>, WOR ends ${real.finish ? `${fmtDayFar(real.finish)}${real.late ? `, <b class="bad-t">${plural(real.late, 'study day')} late</b>` : ', on time'}${real.r2 ? `, and R2 starts ${fmtDayFar(real.r2)}` : ''}` : '<b class="bad-t">more than 10 years from now</b>'}. Your deadline needs <b>${mins(m.perDay)}</b> every study day${PI.perDay > 0 ? `, ${(Math.round(m.perDay / PI.perDay * 10) / 10)}× what you do` : ''}.</li>` : ''}
       ${(() => { const x = scen.find(y => y.s === 1); return x ? `<li><b>Skipping even 1 day a week</b> ends WOR ${fmtDayFar(x.finish)}${x.late ? `, ${plural(x.late, 'study day')} late` : ''}. To skip that often and still finish on time, the days you study need <b>${mins(x.catchUp)}</b> of video each${x.catchUp / m.planSpeed > 14 * 60 ? ' <b class="bad-t">(more than anyone can watch in a day)</b>' : ''}.</li>` : ''; })()}

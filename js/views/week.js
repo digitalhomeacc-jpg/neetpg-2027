@@ -39,9 +39,9 @@ export function weekPlanner() {
   // Fits = the time the days take (videos at your pace + revisions) against their free time, to the minute.
   const spare = W.free - W.time, short = W.days.filter(x => x.time > x.free);
   const need = !W.need ? `<p class="pw-need muted">${m.remaining > 0 ? 'Nothing new or due on these days.' : 'WOR is watched, and no revision is due on these days.'}</p>`
-    : `<p class="pw-need">These days need <b class="num">${mins(W.need)}</b>${W.rev && W.fresh ? `: ${mins(W.fresh)} of new videos + ${mins(W.rev)} of revisions` : W.rev ? ' of revisions' : ' of new videos'}.${W.fresh ? ` At ${speedLabel(m)} that takes <b class="num">${mins(W.time)}</b> of your time.` : ''} ${spare >= 0
-      ? `<b class="good-t">It fits${spare ? `, with ${mins(spare)} to spare` : ' exactly'}.</b>${short.length ? ` ${andList(short.map(x => dname(x.d)))} ${short.length > 1 ? "don't" : "doesn't"} have the time for ${short.length > 1 ? 'their' : 'its'} share: Fill puts it on lighter days.` : ''}`
-      : `<b class="bad-t">That's ${mins(-spare)} more than your free time.</b> Find it (faster speed, less phone) or it becomes backlog.`}</p>`;
+    : `<p class="pw-need">Needs <b class="num">${mins(W.need)}</b>${W.rev && W.fresh ? ` (${mins(W.fresh)} new + ${mins(W.rev)} rev)` : W.rev ? ' rev' : ' new'}${W.fresh ? ` · <b class="num">${mins(W.time)}</b> at ${speedLabel(m)}` : ''}: ${spare >= 0
+      ? `<b class="good-t">Fits${spare ? `, +${mins(spare)} spare` : ' exactly'}.</b>${short.length ? ` ${andList(short.map(x => dname(x.d)))} tight — Fill balances.` : ''}`
+      : `<b class="bad-t">${mins(-spare)} short of free time.</b>`}</p>`;
 
   const rows = W.days.map(x => {
     const d = x.d, ids = (S.plan[d] || []).filter(id => BY[id]), cov = covered(m, d, ids), rest = isRest(d), over = x.time > x.free;
@@ -65,9 +65,17 @@ export function weekPlanner() {
   return `<div class="pw-week">${seg('wk-week', [['0', 'This week'], ['1', 'Next week']], String(R.off))}</div>
   <section class="card pw">
     <div class="pw-range num">${fmtDay(R.from)} – ${fmtDay(R.to)}${R.off ? '' : R.from === weekStart(t) ? '' : ' · the days left'}</div>
-    <div class="eq">${eq.map(([v, l]) => `<b class="num">${v}</b><span>${l}</span>`).join('')}
-      <b class="num eq-sum">= ${mins(W.free)}</b><span class="eq-sum">free to study<em>${n > 1 ? `${mins(W.free / n)} a day on average` : live0 ? 'left today' : 'that day'}</em></span></div>
-    ${lost.length ? `<p class="hint">${lost.map(x => `${dname(x.d)}: ${mins(x.duty)} of duty leaves ${x.sleep + x.ess ? `only ${mins(x.sleep + x.ess)}` : 'no time'} for sleep and meals`).join('; ')}, so they count only what fits.</p>` : ''}
+    <div class="cap-grid">
+      <div class="cap-cell"><span>Total</span><b class="num">${mins(W.total)}</b><em>${totalLbl}</em></div>
+      <div class="cap-cell"><span>− Duty${live0 ? ' left' : ''}</span><b class="num">${W.duty ? mins(W.duty) : '0h'}</b><em${W.missing.length ? ' class="warn-t"' : ''}>${W.missing.length ? `${W.missing.length}d unmarked` : 'logged'}</em></div>
+      <div class="cap-cell"><span>− Sleep</span><b class="num">${mins(W.sleep)}</b><em>${mins(g.mins)}/nt${sleepSub}</em></div>
+      <div class="cap-cell"><span>− Rest <button class="linkish" data-act="pw-hours" aria-label="Edit essentials hours">✎</button></span><b class="num">${mins(W.ess)}</b><em>${mins(essSet)}/day</em></div>
+    </div>
+    <div class="pw-verdict">
+      <span class="pw-free num">= ${mins(W.free)} free</span>
+      <span class="small muted num">${n > 1 ? `${mins(W.free / n)}/day avg` : live0 ? 'left today' : 'that day'}</span>
+    </div>
+    ${lost.length ? `<p class="hint">${lost.map(x => `${dname(x.d)}: ${mins(x.duty)} duty leaves ${x.sleep + x.ess ? `${mins(x.sleep + x.ess)}` : '0m'} rest/sleep`).join('; ')}.</p>` : ''}
     ${need}
   </section>
   ${copyable ? `<button class="btn block pw-copy" data-act="wk-dutycopy">Same duty as last week (${plural(copyable, 'day')})</button>` : ''}
@@ -75,7 +83,7 @@ export function weekPlanner() {
   <div class="pw-fill">
     ${seg('wk-mode', [['mix', 'Heavy + light'], ['order', 'Sheet order']], S.ui.weekMode || 'mix')}
     <div class="btns"><button class="btn primary" data-act="wk-fill">Fill empty days</button>${anyPlanned ? '<button class="btn" data-act="wk-clear">Clear</button>' : ''}</div>
-    <p class="hint">Fill gives each empty study day its share of new lectures, as much as its free time holds after revisions, ${S.ui.weekMode === 'order' ? 'in your sheet\'s order' : `pairing a big subject (${HEAVY.slice(0, 3).join(', ')}…) with a lighter one`}. What a long duty day can't hold goes to days with room. Tap a day to pick lectures yourself.</p>
+    <p class="hint">Fills empty study days after revisions (${S.ui.weekMode === 'order' ? 'sheet order' : `heavy + light mix: ${HEAVY.slice(0, 3).join(', ')}…`}); busy-day overflow shifts to lighter days.</p>
   </div>`;
 }
 
