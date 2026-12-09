@@ -33,7 +33,7 @@ export function ring(frac, big, of, size = 116, mark = 0) {
 export function miniRing(frac, cls = '') {
   const r = 9, c = 2 * Math.PI * r, f = Math.max(0, Math.min(1, frac));
   return `<svg class="mini ${cls}" viewBox="0 0 24 24"><circle class="track" cx="12" cy="12" r="${r}"/>
-    ${f > 0 ? `<circle class="bar" cx="12" cy="12" r="${r}" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - f)}"/>` : ''}
+    <circle class="bar" cx="12" cy="12" r="${r}" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - f)}"${f === 0 ? ' style="opacity:0"' : ''}/>
     ${f >= 1 ? `<path class="tick" d="M8 12.3l2.6 2.6L16 9.5"/>` : ''}</svg>`;
 }
 
@@ -62,52 +62,296 @@ export function videoItem(v, { showSubject = false, showBlock = true, note = '' 
   </li>`;
 }
 
+/* ---------- in-place DOM morphing (preserves CSS transitions & scroll) ---------- */
+function nodeKey(n) {
+  if (n.nodeType === 3) return '#t';
+  if (n.nodeType === 8) return '#c';
+  if (n.nodeType !== 1) return '';
+  if (n.id) return `#${n.id}`;
+  const ds = n.dataset;
+  if (ds?.act) {
+    const act = ds.act === 'mark' || ds.act === 'unmark' ? 'mark*' : ds.act;
+    return `a:${act}:${ds.id || ''}:${ds.v || ''}:${ds.k || ''}:${ds.d || ''}:${ds.s || ''}`;
+  }
+  if (ds?.sec) return `sec:${ds.sec}`;
+  if (n.tagName === 'LI') {
+    const idEl = n.querySelector('[data-id]');
+    if (idEl) return `li:${idEl.dataset.id}:${idEl.dataset.k || ''}`;
+  }
+  const c = n.classList;
+  return c?.length ? `${n.tagName}.${c[0]}${c[1] ? '.' + c[1] : ''}` : n.tagName;
+}
+
+const canMorph = (cur, next, cKey, nKey) =>
+  cur.nodeType === next.nodeType && cKey === nKey &&
+  (cur.nodeType !== 1 || (cur.tagName === next.tagName && cur.namespaceURI === next.namespaceURI));
+
+function morphAttrs(cur, next) {
+  const isSeg = cur.classList?.contains('seg');
+  const segReady = isSeg && cur.classList.contains('seg-ready');
+  const segVars = isSeg ? ['--seg-x', '--seg-y', '--seg-w', '--seg-h'].map(k => [k, cur.style.getPropertyValue(k)]) : null;
+  const isDetails = cur.tagName === 'DETAILS';
+
+  for (let i = cur.attributes.length - 1; i >= 0; i--) {
+    const name = cur.attributes[i].name;
+    if (name === 'open' && isDetails && !cur.classList.contains('lib-sec')) continue;
+    if (name === 'style' && isSeg && !next.hasAttribute('style')) continue;
+    if (!next.hasAttribute(name)) cur.removeAttribute(name);
+  }
+  for (let i = 0; i < next.attributes.length; i++) {
+    const { name, value } = next.attributes[i];
+    if (name === 'class' && segReady) {
+      const target = `${value} seg-ready`;
+      if (cur.getAttribute('class') !== target) cur.setAttribute('class', target);
+      continue;
+    }
+    if (cur.getAttribute(name) !== value) cur.setAttribute(name, value);
+  }
+  if (segVars) {
+    for (const [k, val] of segVars) if (val) cur.style.setProperty(k, val);
+  }
+
+  if (isDetails && next.hasAttribute('open')) cur.open = true;
+  else if (isDetails && cur.classList.contains('lib-sec') && !next.hasAttribute('open')) cur.open = false;
+
+  const active = document.activeElement === cur;
+  if (cur.tagName === 'INPUT') {
+    if (cur.type === 'checkbox' || cur.type === 'radio') {
+      cur.checked = next.hasAttribute('checked');
+    } else if (cur.type !== 'file' && !active) {
+      const v = next.hasAttribute('value') ? next.getAttribute('value') : '';
+      if (cur.value !== v) cur.value = v;
+    }
+  } else if (cur.tagName === 'TEXTAREA' && !active) {
+    const v = next.textContent;
+    if (cur.value !== v) cur.value = v;
+  }
+}
+
+function morphNode(cur, next) {
+  if (cur.nodeType === 3 || cur.nodeType === 8) {
+    if (cur.nodeValue !== next.nodeValue) cur.nodeValue = next.nodeValue;
+    return;
+  }
+  if (cur.nodeType !== 1) return;
+  morphAttrs(cur, next);
+  if (cur.tagName === 'TEXTAREA') return;
+  morphChildren(cur, next);
+  if (cur.tagName === 'SELECT' && document.activeElement !== cur) {
+    const sel = next.querySelector('option[selected]');
+    const v = sel ? sel.value : next.value;
+    if (cur.value !== v) cur.value = v;
+  }
+}
+
+function morphChildren(curParent, nextParent) {
+  const nextNodes = [...nextParent.childNodes];
+  const nextKeys = nextNodes.map(nodeKey);
+  const curNodes = [...curParent.childNodes];
+  const neededFrom = from => {
+    const s = new Set();
+    for (let k = from; k < nextKeys.length; k++) s.add(nextKeys[k]);
+    return s;
+  };
+  let ci = 0;
+  for (let ni = 0; ni < nextNodes.length; ni++) {
+    const next = nextNodes[ni], nKey = nextKeys[ni];
+    let matchIdx = -1;
+    if (ci < curNodes.length) {
+      if (canMorph(curNodes[ci], next, nodeKey(curNodes[ci]), nKey)) {
+        matchIdx = ci;
+      } else {
+        for (let j = ci + 1; j < curNodes.length; j++) {
+          if (canMorph(curNodes[j], next, nodeKey(curNodes[j]), nKey)) { matchIdx = j; break; }
+        }
+      }
+    }
+    if (matchIdx === ci) {
+      morphNode(curNodes[ci], next);
+      ci++;
+    } else if (matchIdx > ci) {
+      const later = neededFrom(ni + 1);
+      while (ci < matchIdx) {
+        if (later.has(nodeKey(curNodes[ci]))) break;
+        curNodes[ci].remove();
+        curNodes.splice(ci, 1);
+        matchIdx--;
+      }
+      if (ci === matchIdx) {
+        morphNode(curNodes[ci], next);
+        ci++;
+      } else {
+        const matched = curNodes[matchIdx];
+        curParent.insertBefore(matched, curNodes[ci]);
+        curNodes.splice(matchIdx, 1);
+        curNodes.splice(ci, 0, matched);
+        morphNode(matched, next);
+        ci++;
+      }
+    } else {
+      const later = neededFrom(ni + 1);
+      while (ci < curNodes.length && !later.has(nodeKey(curNodes[ci]))) {
+        curNodes[ci].remove();
+        curNodes.splice(ci, 1);
+      }
+      const clone = document.importNode(next, true);
+      curParent.insertBefore(clone, curNodes[ci] || null);
+      curNodes.splice(ci, 0, clone);
+      ci++;
+    }
+  }
+  while (ci < curNodes.length) {
+    curNodes[ci].remove();
+    curNodes.splice(ci, 1);
+  }
+}
+
+export function patchDOM(container, nextHtml) {
+  if (!container) return;
+  if (!container.firstChild) { container.innerHTML = nextHtml; return; }
+  const tpl = document.createElement('template');
+  tpl.innerHTML = nextHtml;
+  morphChildren(container, tpl.content);
+}
+
+/* ---------- sliding segmented controls ---------- */
+export function syncSegs(root = document) {
+  if (!root?.querySelectorAll) return;
+  for (const s of root.querySelectorAll('.seg')) {
+    const on = s.querySelector('button[aria-pressed="true"]');
+    if (!on) { s.style.setProperty('--seg-w', '0px'); continue; }
+    const w = on.offsetWidth, ht = on.offsetHeight;
+    if (!w || !ht) continue;
+    s.style.setProperty('--seg-x', `${on.offsetLeft}px`);
+    s.style.setProperty('--seg-y', `${on.offsetTop}px`);
+    s.style.setProperty('--seg-w', `${w}px`);
+    s.style.setProperty('--seg-h', `${ht}px`);
+    if (!s.classList.contains('seg-ready')) {
+      requestAnimationFrame(() => s.classList.add('seg-ready'));
+    }
+  }
+}
+
 /* ---------- bottom sheet ---------- */
 let sheetFn = null;
-export function openSheet(fn) { sheetFn = fn; renderSheet(true); }
+export function openSheet(fn) {
+  const existing = document.querySelector('#sheet-root .sheet:not(.leave)');
+  const swap = !!existing && sheetFn && sheetFn !== fn;
+  sheetFn = fn;
+  if (swap) {
+    const content = existing.querySelector('.sheet-content');
+    if (content) {
+      existing.scrollTop = 0;
+      content.innerHTML = sheetFn();
+      content.classList.remove('swap');
+      void content.offsetWidth;
+      content.classList.add('swap');
+      syncSegs(content);
+      return;
+    }
+  }
+  renderSheet(true);
+}
 export function closeSheet() {
   sheetFn = null; document.body.classList.remove('locked');
   const root = document.getElementById('sheet-root'), sh = root.querySelector('.sheet');
   if (!sh || matchMedia('(prefers-reduced-motion: reduce)').matches) { root.innerHTML = ''; return; }
   // Keep the old sheet on screen just long enough to slide away; a new sheet replaces it at once.
-  root.querySelector('.scrim')?.classList.add('leave'); sh.classList.add('leave');
+  const scrim = root.querySelector('.scrim');
+  if (scrim) { scrim.classList.remove('enter'); scrim.classList.add('leave'); }
+  sh.classList.remove('enter'); sh.classList.add('leave');
   root.querySelectorAll('[data-act]').forEach(el => el.removeAttribute('data-act'));
-  setTimeout(() => { if (!sheetFn && root.querySelector('.sheet.leave')) root.innerHTML = ''; }, 260);
+  setTimeout(() => { if (!sheetFn && root.querySelector('.sheet.leave')) root.innerHTML = ''; }, 280);
 }
 export const sheetOpen = () => !!sheetFn;
 export function renderSheet(first = false) {
   const root = document.getElementById('sheet-root');
   if (!sheetFn) { if (!root.querySelector('.sheet.leave')) root.innerHTML = ''; return; }
-  const old = root.querySelector('.sheet');
-  const scroll = old ? old.scrollTop : 0;
-  if (root.querySelector('.sheet.leave')) first = true; // replacing one that's sliding away
-  root.innerHTML = `<div class="scrim${first ? ' enter' : ''}" data-act="close"></div>
-    <div class="sheet${first ? ' enter' : ''}" role="dialog" aria-modal="true"><div class="grab"></div>${sheetFn()}</div>`;
-  const sh = root.querySelector('.sheet');
-  sh.scrollTop = scroll;
+  const existing = root.querySelector('.sheet:not(.leave)');
+  const content = existing?.querySelector('.sheet-content');
+  if (!first && existing && content) {
+    patchDOM(content, sheetFn());
+    syncSegs(content);
+    document.body.classList.add('locked');
+    return;
+  }
+  root.innerHTML = `<div class="scrim enter" data-act="close"></div>
+    <div class="sheet enter" role="dialog" aria-modal="true"><div class="grab-area"><div class="grab"></div></div><div class="sheet-content">${sheetFn()}</div></div>`;
+  const sh = root.querySelector('.sheet'), scrim = root.querySelector('.scrim');
   document.body.classList.add('locked');
-  dragToClose(sh);
+  dragToClose(sh, scrim);
+  syncSegs(sh);
 }
 
-// Swipe a sheet down to dismiss it, like a native iOS sheet.
-function dragToClose(sh) {
-  let y0 = null, dy = 0;
+// Swipe a sheet down (with flick velocity & subtle upward rubber-band) like a native iOS sheet.
+function dragToClose(sh, scrim) {
+  let y0 = null, dy = 0, lastY = 0, lastT = 0, vy = 0, engaged = false, canRubberUp = false, snapTimer = 0;
   sh.addEventListener('touchstart', e => {
+    if (sh.classList.contains('leave')) return;
     if (sh.scrollTop > 0 || e.target.closest('input, textarea, select, input[type=range]')) return;
-    y0 = e.touches[0].clientY; dy = 0;
+    clearTimeout(snapTimer);
+    sh.style.transition = '';
+    if (scrim) scrim.style.transition = '';
+    y0 = lastY = e.touches[0].clientY;
+    lastT = performance.now();
+    dy = 0; vy = 0; engaged = false;
+    canRubberUp = !!e.target.closest('.grab-area') || sh.scrollHeight <= sh.clientHeight + 1;
   }, { passive: true });
+
   sh.addEventListener('touchmove', e => {
     if (y0 == null) return;
-    dy = e.touches[0].clientY - y0;
-    if (dy > 0) { sh.classList.add('dragging'); sh.style.transform = `translateY(${dy}px)`; e.preventDefault(); }
+    const nowY = e.touches[0].clientY, nowT = performance.now(), dt = nowT - lastT;
+    if (dt > 0) vy = 0.6 * ((nowY - lastY) / dt) + 0.4 * vy;
+    lastY = nowY; lastT = nowT;
+    dy = nowY - y0;
+    if (!engaged) {
+      if (dy > 4) engaged = true;
+      else if (dy < -4 && canRubberUp) engaged = true;
+      else if (dy < -4) { y0 = null; return; }
+      else return;
+    }
+    sh.classList.add('dragging');
+    if (dy >= 0) {
+      sh.style.transform = `translate3d(0, ${dy}px, 0)`;
+      if (scrim) scrim.style.opacity = String(Math.max(0, 1 - dy / (Math.max(260, sh.offsetHeight) * 0.85)));
+    } else {
+      const rubber = -Math.pow(-dy, 0.68);
+      sh.style.transform = `translate3d(0, ${rubber}px, 0)`;
+      if (scrim) scrim.style.opacity = '';
+    }
+    e.preventDefault();
   }, { passive: false });
-  sh.addEventListener('touchend', () => {
+
+  const finish = () => {
     if (y0 == null) return;
+    const wasEngaged = engaged, d = dy, v = vy;
+    y0 = null; engaged = false;
     sh.classList.remove('dragging');
-    if (dy > 110) { sh.style.transform = 'translateY(100%)'; setTimeout(() => { closeSheet(); document.dispatchEvent(new Event('pg27:render')); }, 220); }
-    else sh.style.transform = '';
-    y0 = null;
-  });
+    if (!wasEngaged) return;
+    if (d > 95 || (d > 28 && v > 0.55)) {
+      const root = document.getElementById('sheet-root');
+      sheetFn = null;
+      document.body.classList.remove('locked');
+      root.querySelectorAll('[data-act]').forEach(el => el.removeAttribute('data-act'));
+      sh.style.transition = 'transform .24s cubic-bezier(.32, .72, 0, 1)';
+      sh.style.transform = 'translate3d(0, 105%, 0)';
+      if (scrim) { scrim.style.transition = 'opacity .22s ease'; scrim.style.opacity = '0'; }
+      setTimeout(() => {
+        if (!sheetFn && sh.parentNode === root) root.innerHTML = '';
+        document.dispatchEvent(new Event('pg27:render'));
+      }, 230);
+    } else {
+      sh.style.transition = 'transform .36s cubic-bezier(.22, 1, .36, 1)';
+      sh.style.transform = '';
+      if (scrim) { scrim.style.transition = 'opacity .25s ease'; scrim.style.opacity = ''; }
+      snapTimer = setTimeout(() => {
+        sh.style.transition = '';
+        if (scrim) scrim.style.transition = '';
+      }, 360);
+    }
+  };
+  sh.addEventListener('touchend', finish);
+  sh.addEventListener('touchcancel', finish);
 }
 
 export function confetti() {
@@ -159,8 +403,10 @@ export async function copy(text, msg = 'Copied. Paste it into Anki search.') {
   toast(msg);
 }
 
-export const seg = (act, opts, cur, extra = '') =>
-  `<div class="seg">${opts.map(([v, l]) => `<button type="button" data-act="${act}" data-v="${h(v)}" ${extra} aria-pressed="${String(v) === String(cur)}">${l}</button>`).join('')}</div>`;
+export const seg = (act, opts, cur, extra = '') => {
+  const idx = Math.max(0, opts.findIndex(([v]) => String(v) === String(cur)));
+  return `<div class="seg" style="--seg-count:${opts.length};--seg-idx:${idx}">${opts.map(([v, l]) => `<button type="button" data-act="${act}" data-v="${h(v)}" ${extra} aria-pressed="${String(v) === String(cur)}">${l}</button>`).join('')}</div>`;
+};
 
 // Secondary content, folded away until you want it. Remembers open/closed per screen.
 export const more = (id, label, html) => !String(html).trim() ? '' : `<div class="more"><button class="more-h" data-act="more" data-v="${id}" aria-expanded="${!!S.ui.more?.[id]}"><span class="grow">${label}</span><svg viewBox="0 0 24 24" class="ic"><path d="M7 10l5 5 5-5"/></svg></button>${S.ui.more?.[id] ? `<div class="more-b">${html}</div>` : ''}</div>`;

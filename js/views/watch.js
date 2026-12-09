@@ -3,7 +3,7 @@
 import { S, BY, save, today, metrics, h, mins, sp, subjDot } from '../core.js';
 // The time a video should take: its runtime at the pace the rest of the app uses for estimates.
 const pace = () => metrics().planSpeed || S.settings.speed || 1;
-import { toast, confetti, closeSheet, ICON } from '../ui.js';
+import { toast, confetti, closeSheet, patchDOM, ICON } from '../ui.js';
 
 let ticker = null;
 const el = () => document.getElementById('watch-root');
@@ -58,8 +58,27 @@ function tick() {
 }
 // The lecture is filed under the day its timer started (not the day the countdown began).
 function start() { Object.assign(S.watch, { phase: 'run', startedAt: now(), first: now(), breaks: 0, elapsed: 0, running: true, d: today() }); save(); }
-function render() { if (S.ui.watchOpen && S.watch) { el().innerHTML = html(); document.body.classList.add('locked'); } }
-function close() { S.ui.watchOpen = false; el().innerHTML = ''; document.body.classList.remove('locked'); }
+function render() {
+  if (!S.ui.watchOpen || !S.watch) return;
+  const box = el(), cur = box.firstElementChild;
+  if (!cur || cur.classList.contains('leave')) {
+    box.innerHTML = html().replace('focus watch', 'focus watch enter');
+    document.body.classList.add('locked');
+    return;
+  }
+  patchDOM(box, html());
+  document.body.classList.add('locked');
+}
+function close() {
+  S.ui.watchOpen = false;
+  document.body.classList.remove('locked');
+  const box = el(), cur = box.firstElementChild;
+  if (!cur || matchMedia('(prefers-reduced-motion: reduce)').matches) { box.innerHTML = ''; return; }
+  cur.classList.remove('enter');
+  cur.classList.add('leave');
+  cur.querySelectorAll('[data-act]').forEach(x => x.removeAttribute('data-act'));
+  setTimeout(() => { if (!S.ui.watchOpen && box.firstElementChild === cur) box.innerHTML = ''; }, 240);
+}
 export const renderWatch = render;
 clearInterval(ticker); ticker = setInterval(tick, 500);
 

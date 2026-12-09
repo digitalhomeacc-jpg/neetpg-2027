@@ -1,5 +1,5 @@
 import { S, save, today, metrics, h } from './core.js';
-import { closeSheet, openSheet, renderSheet, sheetOpen, copy, toast, runToastUndo, ICON } from './ui.js';
+import { closeSheet, openSheet, renderSheet, sheetOpen, copy, toast, runToastUndo, patchDOM, syncSegs, ICON } from './ui.js';
 import * as todayV from './views/today.js';
 import * as planV from './views/plan.js';
 import * as videosV from './views/videos.js';
@@ -36,6 +36,7 @@ import { phases } from './core.js';
 
 // The five tabs, and the screens you reach from them (with a back button).
 const VIEWS = { today: todayV, plan: planV, videos: videosV, tests: testsV, hindsight: pastV, settings: settingsV, history: historyV, times: timesV, pins: pinsV, revisions: revisionsV, anki: ankiV, ankilib: ankiLibV, pyts: pytV, day: dayV };
+const MAIN_TABS = ['today', 'plan', 'videos', 'tests', 'hindsight'];
 const SUB = ['settings', 'history', 'times', 'pins', 'revisions', 'anki', 'ankilib', 'pyts', 'day'];
 // Screens that were merged into others: an old saved tab (or back target) opens where they live now.
 const MOVED = { progress: 'hindsight', past: 'hindsight', backlog: 'hindsight', report: 'hindsight', duty: 'plan', pairs: 'tests', concepts: 'videos' };
@@ -61,20 +62,20 @@ const ACTIONS = Object.assign({
   close: () => closeSheet(),
   more: el => { const m = (S.ui.more ||= {}); m[el.dataset.v] = !m[el.dataset.v]; save(); },
   copy: el => copy(el.dataset.q),
-  settings: () => { S.ui.back = S.ui.tab; S.ui.tab = 'settings'; return 'enter'; },
+  settings: () => { S.ui.back = S.ui.tab; S.ui.tab = 'settings'; return 'push'; },
   back: () => {
-    if (S.ui.tab === 'times') { S.ui.tab = S.ui.timesBack || 'hindsight'; return 'enter'; }
-    if (S.ui.tab === 'pins') { S.ui.tab = S.ui.pinsBack || 'videos'; return 'enter'; }
-    if (S.ui.tab === 'revisions') { S.ui.tab = S.ui.revBack || 'today'; return 'enter'; }
-    if (S.ui.tab === 'pyts') { S.ui.tab = S.ui.pytBack || 'videos'; return 'enter'; }
-    if (S.ui.tab === 'ankilib') { S.ui.tab = S.ui.libBack || 'anki'; return 'enter'; }
-    if (S.ui.tab === 'anki') { S.ui.tab = S.ui.ankiBack || 'hindsight'; return 'enter'; }
-    if (S.ui.tab === 'day') { S.ui.tab = S.ui.dayBack || 'today'; return 'enter'; }
+    if (S.ui.tab === 'times') { S.ui.tab = S.ui.timesBack || 'hindsight'; return 'pop'; }
+    if (S.ui.tab === 'pins') { S.ui.tab = S.ui.pinsBack || 'videos'; return 'pop'; }
+    if (S.ui.tab === 'revisions') { S.ui.tab = S.ui.revBack || 'today'; return 'pop'; }
+    if (S.ui.tab === 'pyts') { S.ui.tab = S.ui.pytBack || 'videos'; return 'pop'; }
+    if (S.ui.tab === 'ankilib') { S.ui.tab = S.ui.libBack || 'anki'; return 'pop'; }
+    if (S.ui.tab === 'anki') { S.ui.tab = S.ui.ankiBack || 'hindsight'; return 'pop'; }
+    if (S.ui.tab === 'day') { S.ui.tab = S.ui.dayBack || 'today'; return 'pop'; }
     if (S.ui.tab === 'history') {
-      if (S.ui.histKey && S.ui.histFromList) { S.ui.histKey = null; return 'enter'; }
-      S.ui.histKey = null; S.ui.tab = S.ui.histBack || 'settings'; return 'enter';
+      if (S.ui.histKey && S.ui.histFromList) { S.ui.histKey = null; return 'pop'; }
+      S.ui.histKey = null; S.ui.tab = S.ui.histBack || 'settings'; return 'pop';
     }
-    S.ui.tab = S.ui.back && S.ui.back !== 'settings' ? S.ui.back : 'today'; return 'enter';
+    S.ui.tab = S.ui.back && S.ui.back !== 'settings' ? S.ui.back : 'today'; return 'pop';
   },
   'toast-undo': () => runToastUndo(),
   quick: () => openSheet(quickActions),
@@ -93,30 +94,76 @@ function applyTheme() {
   else document.documentElement.setAttribute('data-theme', t);
 }
 
+let lastTab = null;
 
-function render({ top = false, enter = false } = {}) {
+function render({ top = false, enter = false, navDir = '' } = {}) {
   applyTheme();
   const y = window.scrollY;
   if (MOVED[S.ui.tab]) S.ui.tab = MOVED[S.ui.tab];
   const tab = VIEWS[S.ui.tab] ? S.ui.tab : 'today';
+  const prevTab = lastTab;
+  const tabChanged = prevTab !== null && prevTab !== tab;
+  if (!navDir && tabChanged) {
+    if (MAIN_TABS.includes(prevTab) && MAIN_TABS.includes(tab)) {
+      navDir = MAIN_TABS.indexOf(tab) > MAIN_TABS.indexOf(prevTab) ? 'tab-right' : 'tab-left';
+    } else if (SUB.includes(tab) && !SUB.includes(prevTab)) {
+      navDir = 'push';
+    } else if (SUB.includes(prevTab) && !SUB.includes(tab)) {
+      navDir = 'pop';
+    } else {
+      navDir = 'push';
+    }
+  } else if (!navDir && enter && tab === 'history' && S.ui.histKey) {
+    navDir = 'push';
+  }
+  const shouldEnter = enter || tabChanged;
+  lastTab = tab;
+
   const { title, meta, html } = VIEWS[tab].view();
   document.getElementById('nav-title').textContent = title;
-  document.getElementById('nav-btns').innerHTML = SUB.includes(tab)
+  const navBtnsHtml = SUB.includes(tab)
     ? `<button class="icon-btn" data-act="back" aria-label="Back">${ICON.back}</button>`
     : `<button class="icon-btn" data-act="settings" aria-label="Settings">${ICON.gear}</button>
        <button class="icon-btn accent" data-act="quick" aria-label="Quick add">${ICON.plus}</button>`;
+  patchDOM(document.getElementById('nav-btns'), navBtnsHtml);
+
   const view = document.getElementById('view');
   const fq = quoteFor(tab);
-  view.innerHTML = `<div class="large-title">${meta ? `<div class="eyebrow">${meta}</div>` : ''}<h1>${h(title)}</h1></div>${html}${fq ? `<p class="page-q">${/^[“"]/.test(fq.q) ? h(fq.q) : `“${h(fq.q)}”`}<span>${h(fq.who)} · ${h(fq.src)}</span></p>` : ''}`;
-  if (enter) { view.classList.remove('enter'); void view.offsetWidth; view.classList.add('enter'); }
+  const nextHtml = `<div class="large-title">${meta ? `<div class="eyebrow">${meta}</div>` : ''}<h1>${h(title)}</h1></div>${html}${fq ? `<p class="page-q">${/^[“"]/.test(fq.q) ? h(fq.q) : `“${h(fq.q)}”`}<span>${h(fq.who)} · ${h(fq.src)}</span></p>` : ''}`;
+
+  if (shouldEnter) {
+    view.innerHTML = nextHtml;
+    if (navDir) view.dataset.nav = navDir;
+    else view.removeAttribute('data-nav');
+    view.classList.remove('enter');
+    void view.offsetWidth;
+    view.classList.add('enter');
+  } else {
+    patchDOM(view, nextHtml);
+  }
+
   const m = metrics();
   document.querySelectorAll('#tabs button').forEach(b => {
     b.setAttribute('aria-current', b.dataset.v === tab ? 'page' : 'false');
-    b.querySelector('.badge-n')?.remove();
-    if (b.dataset.v === 'today' && m.due.length) b.insertAdjacentHTML('beforeend', `<span class="badge-n">${m.due.length > 99 ? '99+' : m.due.length}</span>`);
+    const existingBadge = b.querySelector('.badge-n');
+    if (b.dataset.v === 'today' && m.due.length) {
+      const txt = m.due.length > 99 ? '99+' : String(m.due.length);
+      if (existingBadge) { if (existingBadge.textContent !== txt) existingBadge.textContent = txt; }
+      else b.insertAdjacentHTML('beforeend', `<span class="badge-n">${txt}</span>`);
+    } else if (existingBadge) {
+      existingBadge.remove();
+    }
   });
-  window.scrollTo(0, top || enter ? 0 : y);
-  onScroll();
+
+  if (shouldEnter) {
+    window.scrollTo(0, 0);
+  } else if (top) {
+    window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  } else if (window.scrollY !== y) {
+    window.scrollTo(0, y);
+  }
+  updateScroll();
+  syncSegs(view);
   if (sheetOpen()) renderSheet();
   focusS.renderFocus();
   watchS.renderWatch();
@@ -125,8 +172,9 @@ function render({ top = false, enter = false } = {}) {
   writeSummary(); // keeps the next reminder current
 }
 
-const keyOf = el => `${el.dataset.act}|${el.dataset.id || ''}|${el.dataset.v || ''}|${el.dataset.k || ''}`;
-const sigOf = el => `${el.className}|${el.getAttribute('aria-pressed') || ''}|${el.getAttribute('aria-current') || ''}`;
+const keyOf = el => `${el.dataset.act === 'mark' || el.dataset.act === 'unmark' ? 'mark*' : el.dataset.act}|${el.dataset.id || ''}|${el.dataset.v || ''}|${el.dataset.k || ''}`;
+const cleanCls = c => String(c || '').replace(/\b(changed|row-changed)\b/g, '').replace(/\s+/g, ' ').trim();
+const sigOf = el => `${cleanCls(el.className)}|${el.getAttribute('aria-pressed') || ''}|${el.getAttribute('aria-current') || ''}`;
 function stateOf() {
   const m = new Map();
   for (const el of document.querySelectorAll('#view [data-act], #sheet-root [data-act], #tabs [data-act]')) m.set(keyOf(el), sigOf(el));
@@ -136,11 +184,19 @@ function animateChanges(before) {
   for (const el of document.querySelectorAll('#view [data-act], #sheet-root [data-act], #tabs [data-act]')) {
     const was = before.get(keyOf(el));
     if (was !== undefined && was !== sigOf(el)) {
+      el.classList.remove('changed');
+      void el.offsetWidth;
       el.classList.add('changed');
-      const row = el.closest('.item'); if (row) row.classList.add('row-changed');
+      const row = el.closest('.item');
+      if (row) { row.classList.remove('row-changed'); void row.offsetWidth; row.classList.add('row-changed'); }
     }
   }
 }
+
+document.addEventListener('animationend', e => {
+  if (e.animationName === 'settle' || e.animationName === 'pop') e.target.classList.remove('changed');
+  if (e.animationName === 'rowGlow') e.target.classList.remove('row-changed');
+});
 
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
@@ -149,10 +205,9 @@ document.addEventListener('click', e => {
   if (!fn) return;
   const r = fn(el, e);
   save();
-  // Redraws replace the markup, so CSS transitions can't run on their own. Note each control's
-  // state first, then animate the ones that changed (a tick, a chip, a tab), so taps feel smooth.
-  const before = r === 'enter' ? null : stateOf();
-  render({ top: r === 'top', enter: r === 'enter' });
+  const isNav = r === 'enter' || r === 'push' || r === 'pop';
+  const before = isNav ? null : stateOf();
+  render({ top: r === 'top', enter: isNav, navDir: r === 'push' || r === 'pop' ? r : '' });
   if (before) animateChanges(before);
   if (typeof r === 'function') r();
 });
@@ -172,7 +227,7 @@ document.addEventListener('input', e => {
   if (e.target.id === 'q') {
     S.ui.q = e.target.value;
     clearTimeout(qTimer);
-    qTimer = setTimeout(() => { save(); const r = document.getElementById('lib-results'); if (r) r.innerHTML = videosV.results(); }, 140);
+    qTimer = setTimeout(() => { save(); const r = document.getElementById('lib-results'); if (r) patchDOM(r, videosV.results()); }, 140);
     return;
   }
   if (e.target.id === 'hist-q') {
@@ -181,7 +236,7 @@ document.addEventListener('input', e => {
     qTimer = setTimeout(() => {
       save();
       const html = historyV.view().html, box = document.getElementById('hist-list');
-      if (box) box.innerHTML = new DOMParser().parseFromString(html, 'text/html').getElementById('hist-list').innerHTML;
+      if (box) patchDOM(box, new DOMParser().parseFromString(html, 'text/html').getElementById('hist-list').innerHTML);
     }, 160);
     return;
   }
@@ -194,9 +249,19 @@ document.addEventListener('input', e => {
   for (const m of MODULES) if (m.onInput?.(e)) return;
 });
 
-// Large title collapses into the bar as you scroll.
-function onScroll() { document.body.classList.toggle('scrolled', window.scrollY > 38); }
+// Large title collapses into the bar smoothly as you scroll.
+let scrollRaf = 0;
+function updateScroll() {
+  scrollRaf = 0;
+  const sy = window.scrollY;
+  const p = Math.min(1, Math.max(0, sy / 44));
+  document.documentElement.style.setProperty('--scroll-p', p.toFixed(3));
+  document.body.classList.toggle('scrolled', sy > 34);
+}
+function onScroll() { if (!scrollRaf) scrollRaf = requestAnimationFrame(updateScroll); }
 window.addEventListener('scroll', onScroll, { passive: true });
+window.addEventListener('resize', () => syncSegs(), { passive: true });
+document.addEventListener('toggle', e => syncSegs(e.target), true);
 
 // App-like touch: no pinch zoom. (Double-tap zoom is off via touch-action in the CSS,
 // which doesn't swallow quick taps the way a touchend hack would.)

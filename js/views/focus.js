@@ -1,7 +1,7 @@
 // Full-screen focus timer for study that isn't a video: Anki, Q-bank, PYQs, notes.
 // The running session lives in state (timestamps), so it survives closing the app.
 import { S, save, today, uid, FOCUS_KINDS, h, mins } from '../core.js';
-import { toast, ICON } from '../ui.js';
+import { toast, patchDOM, ICON } from '../ui.js';
 
 const KIND = Object.fromEntries(FOCUS_KINDS);
 const LENGTHS = [[25, '25 min'], [50, '50 min'], [0, 'Open']];
@@ -63,9 +63,32 @@ function tick() {
   }
 }
 
-export function openFocus() { el().innerHTML = html(); S.ui.focusOpen = true; document.body.classList.add('locked'); }
-export function renderFocus() { if (S.ui.focusOpen) el().innerHTML = html().replace('focus enter', 'focus'); }
-function closeFocus() { S.ui.focusOpen = false; el().innerHTML = ''; document.body.classList.remove('locked'); }
+export function openFocus() {
+  S.ui.focusOpen = true;
+  el().innerHTML = html().replace('class="focus"', 'class="focus enter"');
+  document.body.classList.add('locked');
+}
+export function renderFocus() {
+  if (!S.ui.focusOpen) return;
+  const box = el(), cur = box.firstElementChild;
+  if (!cur || cur.classList.contains('leave')) {
+    box.innerHTML = html().replace('class="focus"', 'class="focus enter"');
+    document.body.classList.add('locked');
+    return;
+  }
+  patchDOM(box, html().replace('focus enter', 'focus'));
+  document.body.classList.add('locked');
+}
+function closeFocus() {
+  S.ui.focusOpen = false;
+  document.body.classList.remove('locked');
+  const box = el(), cur = box.firstElementChild;
+  if (!cur || matchMedia('(prefers-reduced-motion: reduce)').matches) { box.innerHTML = ''; return; }
+  cur.classList.remove('enter');
+  cur.classList.add('leave');
+  cur.querySelectorAll('[data-act]').forEach(x => x.removeAttribute('data-act'));
+  setTimeout(() => { if (!S.ui.focusOpen && box.firstElementChild === cur) box.innerHTML = ''; }, 240);
+}
 clearInterval(ticker); ticker = setInterval(tick, 500);
 
 export function focusPill() {
