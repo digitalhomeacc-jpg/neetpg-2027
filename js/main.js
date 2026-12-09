@@ -276,16 +276,21 @@ const busyField = () => { const a = document.activeElement; return !!(a && /^(IN
 document.addEventListener('pg27:render', () => { if (busyField()) { deferred = true; return; } render(); });
 document.addEventListener('focusout', () => { if (deferred) setTimeout(() => { if (deferred && !busyField()) { deferred = false; render(); } }, 0); });
 
-// Redraw when the app comes back, so "today" rolls over after midnight; and if it stays open
-// across midnight, redraw once the day changes (when nothing is being typed or edited).
-let lastDay = today();
+// Redraw when the app comes back, when midnight rolls over, and once a minute on live-time
+// screens (Plan, Day) so today's remaining free time ticks down live without interrupting typing.
+const nowMin = () => { const n = new Date(); return `${today()}|${n.getHours()}:${n.getMinutes()}`; };
+let lastDay = today(), lastMin = nowMin();
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') { lastDay = today(); render(); }
+  if (document.visibilityState === 'visible') { lastDay = today(); lastMin = nowMin(); render(); }
 });
 setInterval(() => {
-  if (today() === lastDay || document.visibilityState !== 'visible' || sheetOpen() || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) return;
-  lastDay = today(); render();
-}, 60 * 1000);
+  if (document.visibilityState !== 'visible' || busyField()) return;
+  const d = today(), m = nowMin(), dayChanged = d !== lastDay, minChanged = m !== lastMin;
+  if (!dayChanged && !minChanged) return;
+  if (dayChanged && sheetOpen()) return;
+  lastDay = d; lastMin = m;
+  if (dayChanged || S.ui.tab === 'plan' || S.ui.tab === 'day') render();
+}, 15 * 1000);
 
 if (S.ui.focusOpen) S.ui.focusOpen = false;
 if (S.ui.watchOpen && !S.watch) S.ui.watchOpen = false;

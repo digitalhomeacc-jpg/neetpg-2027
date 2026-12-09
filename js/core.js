@@ -599,7 +599,7 @@ export function simulate(capMin, { until = S.settings.exam } = {}) {
   if (blockMode()) {
     // Each day: up to that day's revision time for revisions (by subject), the rest of the
     // day's hours for new videos.
-    const dayCap = d => { let c = isRest(d) || d < S.settings.start ? 0 : Math.min(capMin, freeMinutes(d) ?? capMin); if (d === t) c = Math.max(0, c - m.realToday); return c; };
+    const dayCap = d => { if (isRest(d) || d < S.settings.start) return 0; const cap = d === t ? Math.max(0, capMin - m.realToday) : capMin; return Math.min(cap, freeMinutes(d) ?? cap); };
     const revCap = d => isRest(d) ? Math.min(revTimeOn(d), freeMinutes(d) ?? revTimeOn(d)) : Math.min(revTimeOn(d), dayCap(d));
     const queue = forecast(m, Math.max(30, capMin) * m.planSpeed).flatMap(d => d.items.map(x => x.v)); // the order lectures come in (runtime a day at this pace)
     const r = runBlocks({ from: t, until, revCap, watch: { queue, speed: m.planSpeed, newCap: (d, used) => Math.max(0, dayCap(d) - used) } });
@@ -613,8 +613,7 @@ export function simulate(capMin, { until = S.settings.exam } = {}) {
   for (const k of PASSES.slice(1)) { passLeft[k] = VIDS.filter(v => !prog(v.id)[k]).length; if (!passLeft[k]) passDone[k] = t; }
   let finish = m.remaining <= 0 ? t : null, revPeak = 0, revTotal = 0, newTotal = 0, days = 0, lateMax = 0;
   for (let d = t, g = 0; d <= until && g < 1200; d = addDays(d, 1), g++) {
-    let avail = isRest(d) || d < S.settings.start ? 0 : Math.min(capMin, freeMinutes(d) ?? capMin);
-    if (d === t) avail = Math.max(0, avail - m.realToday);
+    let avail = isRest(d) || d < S.settings.start ? 0 : d === t ? Math.min(Math.max(0, capMin - m.realToday), freeMinutes(d) ?? Math.max(0, capMin - m.realToday)) : Math.min(capMin, freeMinutes(d) ?? capMin);
     const tight = dayDiff(d, exam) <= 42 ? 0.7 : 1;
     const due = revs.filter(r => r.due <= d).sort((a, b) => a.due.localeCompare(b.due));
     let revToday = 0;
@@ -704,14 +703,25 @@ export function sleepGuess(t = today()) {
   if (!n.length) return { mins: Math.round((24 - (S.settings.awake ?? 16)) * 60), nights: 0, health: 0 };
   return { mins: Math.round(n.reduce((a, x) => a + Math.round(x.sleep * 60), 0) / n.length), nights: n.length, health: n.filter(x => x.src === 'health').length };
 }
-// A day's 24 hours: the duty you entered, probable sleep, meals/travel/rest (your setting) and what's
-// left to study. Sleep and meals only take what duty leaves of the day, so the parts always add up
-// to 24h; `lost` is the sleep and meals a long duty leaves no room for. A day with no duty entered
-// counts as off duty (entered: false says so).
-export function dayHours(d, g = sleepGuess()) {
-  const du = dutyOn(d), duty = Math.min(1440, Math.round(du.mins)), essSet = Math.round((S.settings.essentials ?? 3) * 60);
-  const sleep = Math.min(g.mins, 1440 - duty), ess = Math.min(essSet, 1440 - duty - sleep);
-  return { d, entered: du.entered, duty, sleep, ess, free: 1440 - duty - sleep - ess, lost: g.mins - sleep + essSet - ess };
+// A day's hours: 24h for future/past days, or the live minutes left until midnight for today.
+// Less duty (only upcoming shift time today, untimed prorated), probable sleep (tonight's sleep
+// counts on tomorrow once you're awake), and meals/travel/rest (prorated to what's left today).
+// Sleep and meals only take what duty leaves, so the parts always add up to `total`; `lost` is the
+// sleep and meals a long duty leaves no room for. A day with no duty entered counts as off duty.
+export function dayHours(d, g = sleepGuess(), now = new Date()) {
+  const du = dutyOn(d), dutyFull = Math.min(1440, Math.round(du.mins)), essSet = Math.round((S.settings.essentials ?? 3) * 60);
+  if (d !== iso(now)) {
+    const sleep = Math.min(g.mins, 1440 - dutyFull), ess = Math.min(essSet, 1440 - dutyFull - sleep);
+    return { d, total: 1440, live: false, entered: du.entered, duty: dutyFull, dutyFull, sleep, ess, free: 1440 - dutyFull - sleep - ess, lost: g.mins - sleep + essSet - ess };
+  }
+  const nowM = now.getHours() * 60 + now.getMinutes(), total = Math.max(0, 1440 - nowM);
+  const segLeft = du.segs.reduce((a, [p, q]) => a + Math.max(0, Math.min(1440, q) - Math.max(nowM, p)), 0);
+  const duty = Math.min(total, Math.round(segLeft + du.untimed * (total / 1440)));
+  const sleepWant = S.health?.[d]?.sleep != null ? 0 : Math.max(0, g.mins - nowM);
+  const sleep = Math.min(sleepWant, total - duty);
+  const essWant = Math.round(essSet * (total / 1440));
+  const ess = Math.min(essWant, total - duty - sleep);
+  return { d, total, live: true, entered: du.entered, duty, dutyFull, sleep, ess, free: total - duty - sleep - ess, lost: sleepWant - sleep + essWant - ess };
 }
 // Free study time on a day with duty entered (null if none): what the what-ifs plan around.
 export const freeMinutes = d => { const x = dayHours(d); return x.entered ? x.free : null; };
@@ -724,11 +734,11 @@ export const dayNeed = d => {
   return { fresh, rev, need: fresh + rev, watch, time: watch + rev };
 };
 // Days from..to: each day's hours (dayHours) and what it needs (dayNeed), and the totals.
-export function weekHours(from, to) {
-  const g = sleepGuess(), days = [];
-  for (let d = from; d <= to; d = addDays(d, 1)) days.push({ ...dayHours(d, g), ...dayNeed(d) });
+export function weekHours(from, to, now = new Date()) {
+  const g = sleepGuess(iso(now)), days = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) days.push({ ...dayHours(d, g, now), ...dayNeed(d) });
   const sum = k => days.reduce((a, x) => a + x[k], 0);
-  return { days, g, total: 1440 * days.length, duty: sum('duty'), sleep: sum('sleep'), ess: sum('ess'), free: sum('free'), lost: sum('lost'), fresh: sum('fresh'), rev: sum('rev'), need: sum('need'), watch: sum('watch'), time: sum('time'), missing: days.filter(x => !x.entered).map(x => x.d) };
+  return { days, g, total: sum('total'), duty: sum('duty'), sleep: sum('sleep'), ess: sum('ess'), free: sum('free'), lost: sum('lost'), fresh: sum('fresh'), rev: sum('rev'), need: sum('need'), watch: sum('watch'), time: sum('time'), missing: days.filter(x => !x.entered).map(x => x.d) };
 }
 
 export const plannedOn = id => Object.keys(S.plan).filter(d => d >= today() && S.plan[d].includes(id)).sort()[0] || null;
