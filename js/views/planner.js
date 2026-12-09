@@ -57,8 +57,12 @@ function body() {
       <div class="bar-line"><i style="width:${frac * 100}%"></i></div>
       ${(() => {
         // Out of the day's free hours: these videos at your pace, plus every revision of the day.
-        const H = dayHours(d), take = Math.round(real / m.planSpeed) + need.revMins + need.revDone;
-        return `<p class="pm-free num">${H.free ? mins(H.free) : 'No time'} free that day: 24h less ${H.entered ? (H.duty ? `${mins(H.duty)} duty` : 'no duty (off)') : 'no duty entered'}, ${mins(H.sleep)} sleep and ${mins(H.ess)} meals, travel, rest.${take ? ` Its lectures and revisions take about <b>${mins(take)}</b> at ${speedLabel(m)}${take > H.free ? `: <b class="bad-t">${mins(take - H.free)} more than that</b>` : ''}.` : ''}</p>`; })()}
+        const H = dayHours(d), remVid = H.live ? Math.max(0, real - watchedToday) : real;
+        const take = Math.round(remVid / m.planSpeed) + need.revMins + (H.live ? 0 : need.revDone);
+        const dutyTxt = H.entered ? (H.duty ? `${mins(H.duty)} duty${H.live ? ' left' : ''}` : H.live && H.dutyFull ? 'duty done' : 'no duty (off)') : 'no duty entered';
+        const parts = [dutyTxt, ...(H.sleep || !H.live ? [`${mins(H.sleep)} sleep`] : []), `${mins(H.ess)} meals, travel, rest`];
+        const less = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0];
+        return `<p class="pm-free num">${H.free ? mins(H.free) : 'No time'} ${H.live ? 'free left today' : 'free that day'}: ${H.live ? `${mins(H.total)} left until midnight` : '24h'} less ${less}.${take ? ` ${H.live ? "What's left takes" : 'Its lectures and revisions take'} about <b>${mins(take)}</b> at ${speedLabel(m)}${take > H.free ? `: <b class="bad-t">${mins(take - H.free)} more than that</b>` : ''}.` : ''}</p>`; })()}
     </div>
 
     ${ids.length ? `<ul class="list plan-list">${ids.map((id, i) => {

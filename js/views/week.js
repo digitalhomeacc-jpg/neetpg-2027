@@ -25,10 +25,14 @@ export function weekPlanner() {
   const m = metrics(), t = m.t, R = weekRange(), W = weekHours(R.from, R.to), n = W.days.length, g = W.g;
   const essSet = Math.round((S.settings.essentials ?? 3) * 60);
   const nights = g.nights === 7 ? 'last 7 nights' : `${g.nights} of the last 7 nights recorded`;
+  const live0 = W.days[0]?.live;
+  const totalLbl = live0 ? (n > 1 ? `${mins(W.days[0].total)} left today + ${plural(n - 1, 'day')} × 24h` : 'left today') : `${plural(n, 'day')} × 24h`;
+  const sleepNights = W.days.filter(x => x.sleep > 0).length;
+  const sleepSub = live0 && !W.days[0].sleep ? (sleepNights ? ` · ${plural(sleepNights, 'night')} ahead` : ' · tonight counts on tomorrow') : '';
   const eq = [
-    [mins(W.total), `${plural(n, 'day')} × 24h`],
-    [`− ${W.duty ? mins(W.duty) : '0h'}`, `duty${W.missing.length ? ` <em class="warn-t">${W.missing.length === n ? 'none entered yet: tap + Duty on each day' : `none entered for ${andList(W.missing.map(dname))}: counted as off`}</em>` : ''}`],
-    [`− ${mins(W.sleep)}`, `sleep · ${mins(g.mins)} a night <em>${g.nights ? `your average, ${nights} · ${sleepFrom(g)}` : `no sleep recorded in the last 7 nights: 24h − your ${S.settings.awake ?? 16}h awake`}</em>`],
+    [mins(W.total), totalLbl],
+    [`− ${W.duty ? mins(W.duty) : '0h'}`, `duty${live0 ? ' left' : ''}${W.missing.length ? ` <em class="warn-t">${W.missing.length === n ? 'none entered yet: tap + Duty on each day' : `none entered for ${andList(W.missing.map(dname))}: counted as off`}</em>` : ''}`],
+    [`− ${mins(W.sleep)}`, `sleep · ${mins(g.mins)} a night${sleepSub} <em>${g.nights ? `your average, ${nights} · ${sleepFrom(g)}` : `no sleep recorded in the last 7 nights: 24h − your ${S.settings.awake ?? 16}h awake`}</em>`],
     [`− ${mins(W.ess)}`, `meals, travel, rest · ${mins(essSet)} a day <button class="linkish" data-act="pw-hours">Change</button>`],
   ];
   const lost = W.days.filter(x => x.lost > 0);
@@ -44,12 +48,12 @@ export function weekPlanner() {
     // A shift that runs past midnight counts on both days, so say where the morning's duty came from.
     const own = S.duty[d], night = shiftsOf(S.duty[addDays(d, -1)]).some(z => +z.from.slice(0, 2) * 60 + +z.from.slice(3, 5) + shiftMins(z) > 1440);
     const mine = typeof own === 'number' ? own > 0 : shiftsOf(own).length > 0;
-    const work = x.duty ? `${mins(x.duty)} duty${night ? ` (${mine ? 'incl. ' : ''}${dname(addDays(d, -1))} night)` : ''}` : x.entered ? 'off duty' : '';
+    const work = x.duty ? `${mins(x.duty)} duty${x.live ? ' left' : ''}${night ? ` (${mine ? 'incl. ' : ''}${dname(addDays(d, -1))} night)` : ''}` : x.live && x.dutyFull ? 'duty done' : x.entered ? 'off duty' : '';
     const sub = [x.fresh ? `needs ${mins(x.fresh)} of video` : '', ids.length ? `${mins(cov)} planned` : x.fresh || rest ? 'nothing planned' : 'no new videos needed', x.rev ? `${mins(x.rev)} revisions` : ''].filter(Boolean).join(' · ');
     return `<li class="pw-day${over ? ' over' : ''}">
       <button class="pw-open" data-act="plan-day" data-v="${d}">
         <span class="pw-l"><b>${dname(d)}</b><em>${d === t ? 'Today' : d === addDays(t, 1) ? 'Tomorrow' : rest ? 'Rest day' : ''}</em></span>
-        <span class="pw-m"><span class="pw-top"><b class="num">${x.free ? mins(x.free) : '0h'}</b> free${work ? ` <span class="muted">· ${work}</span>` : ''}${over ? ` <b class="bad-t num">· ${mins(x.time - x.free)} short</b>` : ''}</span>
+        <span class="pw-m"><span class="pw-top"><b class="num">${x.free ? mins(x.free) : '0h'}</b> ${x.live ? 'free left' : 'free'}${work ? ` <span class="muted">· ${work}</span>` : ''}${over ? ` <b class="bad-t num">· ${mins(x.time - x.free)} short</b>` : ''}</span>
           <span class="pw-sub num">${sub.charAt(0).toUpperCase() + sub.slice(1)}${ids.length ? ` <span class="pw-subj" title="${h([...new Set(ids.map(id => BY[id].subject))].join(', '))}">${[...new Set(ids.map(id => BY[id].subject))].map(x => subjDot(x)).join('')}</span>` : ''}</span>
           ${x.fresh || ids.length ? `<span class="bar-line"><i style="width:${x.fresh ? Math.min(100, (cov / x.fresh) * 100) : 100}%"></i></span>` : ''}</span>
       </button>
@@ -62,7 +66,7 @@ export function weekPlanner() {
   <section class="card pw">
     <div class="pw-range num">${fmtDay(R.from)} – ${fmtDay(R.to)}${R.off ? '' : R.from === weekStart(t) ? '' : ' · the days left'}</div>
     <div class="eq">${eq.map(([v, l]) => `<b class="num">${v}</b><span>${l}</span>`).join('')}
-      <b class="num eq-sum">= ${mins(W.free)}</b><span class="eq-sum">free to study<em>${n > 1 ? `${mins(W.free / n)} a day on average` : 'that day'}</em></span></div>
+      <b class="num eq-sum">= ${mins(W.free)}</b><span class="eq-sum">free to study<em>${n > 1 ? `${mins(W.free / n)} a day on average` : live0 ? 'left today' : 'that day'}</em></span></div>
     ${lost.length ? `<p class="hint">${lost.map(x => `${dname(x.d)}: ${mins(x.duty)} of duty leaves ${x.sleep + x.ess ? `only ${mins(x.sleep + x.ess)}` : 'no time'} for sleep and meals`).join('; ')}, so they count only what fits.</p>` : ''}
     ${need}
   </section>
@@ -84,7 +88,7 @@ function fill(R) {
   const m = metrics(), t = m.t, sp = m.planSpeed, W = weekHours(R.from, R.to), mode = S.ui.weekMode || 'mix';
   const open = W.days.filter(x => x.d >= t && !isRest(x.d) && !(S.plan[x.d] || []).length);
   const done = d => d === t ? m.frToday / sp : 0;
-  const room = new Map(open.map(x => [x.d, Math.max(0, x.free - x.rev - done(x.d))]));
+  const room = new Map(open.map(x => [x.d, Math.max(0, x.free - (x.live ? m.dueMins : x.rev))]));
   const tgt = new Map(); let spill = 0;
   for (const x of open) { const w = Math.max(0, x.fresh / sp - done(x.d)), r = room.get(x.d); tgt.set(x.d, Math.min(w, r)); spill += Math.max(0, w - r); }
   // Spread what didn't fit over the days with room, in proportion to the room each has left.
