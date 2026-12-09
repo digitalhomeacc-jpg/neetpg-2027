@@ -73,6 +73,8 @@ export function view() {
     title: 'Settings',
     meta: '',
     html: `
+  <div class="ipad-split">
+  <div class="ipad-col">
   ${sectionH('Plan')}
   <section class="card">
     <div class="field" style="margin-top:0"><label for="s-name">Your name</label><input id="s-name" class="inp" data-set="name" value="${h(st.name || '')}" placeholder="For the welcome screen, e.g. Dr. Sanket" autocomplete="off">
@@ -120,7 +122,9 @@ export function view() {
 
   <section class="card flush"><ul class="list"><li class="item"><span class="rbadge" style="--h:30">🕘</span>
     <button class="open" data-act="history"><div class="t">Change history</div><div class="s">Every change, with the exact time and what it was before</div></button><span class="faint">${ICON.chev}</span></li></ul></section>
+  </div>
 
+  <div class="ipad-col">
   ${sectionH('Sync between devices')}
   <section class="card">${syncCard()}</section>
 
@@ -156,6 +160,8 @@ export function view() {
     <div class="spacer"></div>
     <button class="btn ghost danger" data-act="reset">Reset all progress</button>
   </section>
+  </div>
+  </div>
 
   <p class="small faint center">${VIDS.length} ${h(D.source)} videos · ${hrs(VIDS.reduce((a, v) => a + v.mins, 0))} runtime · from your EXAM_PREP sheet</p>
   <p class="small faint center version-stamp">PG 2027 · version ${APP_VERSION.v} · updated ${new Date(APP_VERSION.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}</p>

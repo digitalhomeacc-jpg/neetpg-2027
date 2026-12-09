@@ -120,8 +120,12 @@ export function view() {
     title: 'Plan',
     meta: (() => { const fr = roadmap().stages[0]; return fr.to ? `WOR done by ${fmtDay(fr.to)}` : 'WOR watched'; })(),
     html: `
+  <div class="ipad-split">
+  <div class="ipad-col">
   ${weekPlanner()}
+  </div>
 
+  <div class="ipad-col">
   ${sectionH('The road ahead')}
   <section class="card">
     <div class="row" style="margin-bottom:12px"><div class="grow"><div class="small muted">Now</div><div class="status">${cur ? h(cur.name) : 'Exam done'}</div></div>
@@ -157,7 +161,9 @@ export function view() {
   <section class="card">
     <div class="wbars">${revWeeks.map(w => `<div class="wbar"><span class="wb" style="height:${Math.max(3, (w.tot / maxW) * 100)}%" title="${w.n} revisions"></span><span class="wv num">${w.tot ? hrs(w.tot) : ''}</span><span class="wl num">${fmtDay(w.w)}</span></div>`).join('')}</div>
     <p class="small faint" style="margin:10px 0 0">Every video you watch adds 4 revisions, each shorter than the last. This load grows as you watch more, so keep clearing what's due.</p>
-  </section>`)}`,
+  </section>`)}
+  </div>
+  </div>`,
   };
 }
 

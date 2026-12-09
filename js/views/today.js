@@ -152,6 +152,8 @@ export function view() {
   ${rehearsalCard()}
   ${watchPill()}
   ${focusPill()}
+  <div class="ipad-split">
+  <div class="ipad-col sticky-col">
   <section class="card hero-card">
     <div class="hero-top">
       <span class="hello">${greeting()}</span>
@@ -179,10 +181,6 @@ export function view() {
 
   ${weekStrip(m, fc)}
 
-  ${catchUp(m, st)}
-  ${checkinCard()}
-  ${backupNudge()}
-
   ${(() => {
     const dcSub = (dayCard().match(/<span class="s">([\s\S]*?)<\/span>/) || [])[1] || 'Plan today’s hours';
     const tmrSub = tmrIds.length ? `${tmrIds.length} lecture${tmrIds.length > 1 ? 's' : ''} picked` : tmrNeed > 0 ? `Needs ${mins(tmrNeed)} video` : isRest(tmr) ? 'Rest day' : 'Nothing needed';
@@ -192,6 +190,12 @@ export function view() {
     </div>`;
   })()}
 
+  ${checkinCard()}
+  ${backupNudge()}
+  ${catchUp(m, st)}
+  </div>
+
+  <div class="ipad-col">
   ${sectionH('Revise today', `${nDue ? `<span class="num">${nDue} due · ${mins(m.dueMins)}</span> · ` : ''}<button class="link" data-act="revisions" data-v="r1">All revisions</button>`)}
   ${nDue ? `<ul class="card flush list">${m.due.slice(0, 5).map(({ v, r }) => {
     return `<li class="item rev"><span class="rbadge" style="--h:${subjHue(v.subject)}">${r.k.toUpperCase()}</span>
@@ -239,6 +243,8 @@ export function view() {
     ${exams().filter(x => x.date >= m.t).map(x => `<div class="tile"><div class="k">${h(x.name || 'Exam')}</div><div class="v num">${dayDiff(m.t, x.date) ? plural(dayDiff(m.t, x.date), 'day') : 'Today'}</div><div class="s">${fmtDayYear(x.date)}</div></div>`).join('')}
   </section>
 `)}
+  </div>
+  </div>
   `,
   };
 }

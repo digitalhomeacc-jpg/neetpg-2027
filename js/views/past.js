@@ -284,10 +284,10 @@ export function view() {
   }).join('');
 
   const body = lens === 'progress'
-    ? `${progressPart(m)}${sectionH('Your best hours', 'when you study and recall best')}${bestHours()}${sectionH('Sleep and study', 'last 14 days')}${sleepCard(m)}${A.days ? record(A) : ''}`
+    ? `<div class="ipad-split"><div class="ipad-col">${progressPart(m)}</div><div class="ipad-col">${sectionH('Your best hours', 'when you study and recall best')}${bestHours()}${sectionH('Sleep and study', 'last 14 days')}${sleepCard(m)}${A.days ? record(A) : ''}</div></div>`
     : lens === 'days'
-    ? `${sectionH('Your workload', 'how each day changed it')}${workloadCard(P)}${sectionH('Day by day', 'newest first')}<ul class="card flush list past-list">${dayRowsHtml}</ul>${P.rows.length > RECENT ? `<button class="btn block past-older" data-act="pd-all">${S.ui.pastAll ? `Show only the last ${RECENT} days` : `Show ${plural(P.rows.length - RECENT, 'older day')}`}</button>` : ''}${P.before ? `<p class="hint">${mins(P.before)} of video watched before your start date (${fmtDay(S.settings.start)}) counts toward the total too.</p>` : ''}`
-    : `${A.days ? realityCard(P, A) : ''}${B.now}${hoursCard(m)}${plansCard(m)}${B.patterns}${more('hs-skip', 'What skipping costs: today & as a habit', `${B.skip}${B.habit}`)}`;
+    ? `<div class="ipad-split"><div class="ipad-col sticky-col">${sectionH('Your workload', 'how each day changed it')}${workloadCard(P)}</div><div class="ipad-col">${sectionH('Day by day', 'newest first')}<ul class="card flush list past-list">${dayRowsHtml}</ul>${P.rows.length > RECENT ? `<button class="btn block past-older" data-act="pd-all">${S.ui.pastAll ? `Show only the last ${RECENT} days` : `Show ${plural(P.rows.length - RECENT, 'older day')}`}</button>` : ''}${P.before ? `<p class="hint">${mins(P.before)} of video watched before your start date (${fmtDay(S.settings.start)}) counts toward the total too.</p>` : ''}</div></div>`
+    : `<div class="ipad-split"><div class="ipad-col">${A.days ? realityCard(P, A) : ''}${B.now}</div><div class="ipad-col">${hoursCard(m)}${plansCard(m)}${B.patterns}${more('hs-skip', 'What skipping costs: today & as a habit', `${B.skip}${B.habit}`)}</div></div>`;
 
   return {
     title: 'Hindsight',

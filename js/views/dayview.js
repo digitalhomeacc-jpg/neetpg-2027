@@ -136,6 +136,8 @@ export function view() {
     title: d === t ? 'Your day' : fmtDow(d),
     meta: d === t ? fmtDayLong(d) : past ? 'Looking back' : 'Planning ahead',
     html: `${dayStrip(d)}
+  <div class="ipad-split">
+  <div class="ipad-col sticky-col">
   ${summary(d, L, act, { plannedMin, studied, on, need, future, past, lecturesPlanned })}
   <div class="dv-acts">
     <button class="dv-pill primary" data-act="dv-new" data-at="${d === t ? Math.ceil((new Date().getHours() * 60 + new Date().getMinutes()) / 30) * 30 : 19 * 60}">＋ Study block</button>
@@ -143,9 +145,13 @@ export function view() {
     <button class="dv-pill" data-act="dv-copy" data-d="${d}">Copy ${fmtDow(addDays(d, -1)).split(' ')[0]}</button>
     ${d !== t ? `<button class="dv-pill" data-act="dv-go" data-d="${t}">Today</button>` : ''}
   </div>
-  <section class="card flush dv-card">${tl.html}</section>
   ${act.untimed.length ? `${sectionH('Logged without a time', 'counted, not drawn')}<ul class="card flush list">${act.untimed.map(x => `<li class="item"><span class="rbadge" style="--h:${x.kind === 'lectures' ? 160 : 260}">${x.k ? (x.k === 'fr' ? 'FW' : x.k.toUpperCase()) : 'F'}</span><div class="grow"><div class="t">${h(x.label)}</div><div class="s">${x.sub} · ${mins(x.m)}</div></div><button class="btn small-btn" ${x.sid ? `data-act="pd-edit-s" data-id="${x.sid}"` : `data-act="pd-edit-p" data-id="${x.id}" data-k="${x.k}"`}>Edit</button></li>`).join('')}</ul>` : ''}
-  <p class="hint center" style="margin-top:12px">Tap an empty hour to plan it. Lectures and revisions you time with <b>Study now</b>, and Focus sessions, appear in “Done” at the real times.</p>`,
+  <p class="hint center" style="margin-top:12px">Tap an empty hour to plan it. Lectures and revisions you time with <b>Study now</b>, and Focus sessions, appear in “Done” at the real times.</p>
+  </div>
+  <div class="ipad-col">
+  <section class="card flush dv-card">${tl.html}</section>
+  </div>
+  </div>`,
   };
 }
 

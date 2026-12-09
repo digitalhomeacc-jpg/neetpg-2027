@@ -86,6 +86,8 @@ export function view() {
     title: 'Tests',
     meta: tests.length ? `${plural(tests.length, 'test')} · ${plural(gts, 'GT')}` : '',
     html: `
+  <div class="ipad-split">
+  <div class="ipad-col">
   <section class="card">
     <div class="stats" style="margin:0">
       <div class="stat ${avg3 != null && avg3 >= TARGET_PCT ? 'good' : ''}"><div class="v num">${avg3 != null ? pct(avg3) : '—'}</div><div class="k">last 3 average</div></div>
@@ -101,7 +103,9 @@ export function view() {
   ${insights(tests)}
   ${tests.length ? `${sectionH('All tests')}<ul class="card flush list">${testRows}</ul>` : `
   <section class="card empty"><div class="e1">No tests yet</div>Log grand tests, subject tests or previous-year question sets after you take them. Score, accuracy and trend appear here.</section>`}
+  </div>
 
+  <div class="ipad-col">
   ${sectionH('Mistakes diary', `<button class="link" data-act="new-mistake">+ Add</button>`)}
   ${S.mistakes.length ? `
   <section class="card">
@@ -111,6 +115,8 @@ export function view() {
   </section>
   ${open.length ? `<ul class="card flush list">${mistakeRows}</ul>` : `<section class="card empty"><div class="e1">All revisited</div>New mistakes show up here and on Today until you tick them off.</section>`}
   ` : `<section class="card empty"><div class="e1">Your mistakes diary</div>After each test, log the questions you got wrong and why. They stay on Today until you've revisited them. AIR 19 in 2025 credited this habit.</section>`}
+  </div>
+  </div>
   `,
   };
 }
