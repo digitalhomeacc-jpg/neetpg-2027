@@ -7,7 +7,7 @@ const MAX = 5000;
 const reasonName = Object.fromEntries(REASONS);
 const typeName = Object.fromEntries(TEST_TYPES);
 const kindName = Object.fromEntries(FOCUS_KINDS);
-const SETTING = { start: 'Started on', target: 'WOR deadline', exam: 'Exam date', rest: 'Rest days', speed: 'Usual speed', theme: 'Theme', questions: 'Questions per test' };
+const SETTING = { start: 'Started on', target: 'First-read deadline', exam: 'Exam date', rest: 'Rest days', speed: 'Usual speed', theme: 'Theme', questions: 'Questions per test', frSource: 'First read', revs: 'Revisions intended', revMode: 'Revision timing' };
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const passText = (v, x, k) => !x ? null
@@ -19,7 +19,7 @@ function snapshot() {
   for (const [id, p] of Object.entries(S.progress)) {
     const v = BY[id]; if (!v) continue;
     const f = {};
-    for (const k of PASSES) if (p[k]) f[PLABEL[k]] = passText(v, p[k], k);
+    for (const k of Object.keys(PLABEL)) if (p[k]) f[PLABEL[k]] = passText(v, p[k], k);
     recs[`video:${id}`] = { kind: 'video', title: v.title, sub: v.subject, f };
   }
   for (const [id, m] of Object.entries(S.runtimes || {})) {

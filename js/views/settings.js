@@ -1,5 +1,9 @@
-import { S, VIDS, D, metrics, speedLabel, DOW, DOW_LONG, SPEEDS, save, today, h, hrs, sp, mergeState, replaceState, resetProgress } from '../core.js';
+import {
+  S, VIDS, D, DB, SOURCES, MAX_REVS, REV, btrVideos, btrReady, frSource, srcName, revCount, parseBtrText,
+  metrics, roadmap, speedLabel, DOW, DOW_LONG, SPEEDS, save, today, h, hrs, sp, plural, mergeState, replaceState, resetProgress,
+} from '../core.js';
 import { seg, sectionH, toast, copy, ICON } from '../ui.js';
+import { fitVerdict } from './plan.js';
 import { pushSupported, isInstalled, isIOS, enablePush, testNotification, summaryLine } from '../notify.js';
 import * as sync from '../sync.js';
 import { APP_VERSION } from '../version.js';
@@ -67,8 +71,34 @@ function reminders() {
     </details>`;
 }
 
+function btrManager() {
+  const btr = btrVideos(), worMins = D.videos.reduce((a, v) => a + v.mins, 0), btrMins = btr.reduce((a, v) => a + v.mins, 0);
+  const chosen = S.settings.frSource || 'wor';
+  const summary = chosen === 'wor'
+    ? `Marrow WOR only · ${D.videos.length} videos (${hrs(worMins)} runtime).`
+    : !btr.length
+    ? `<span class="warn-t">CoreBTR video list is empty right now — using WOR until CoreBTR videos are added below (or built into <code>js/data-btr.js</code>).</span>`
+    : chosen === 'btr'
+    ? `CoreBTR only · ${btr.length} videos (${hrs(btrMins)} runtime).`
+    : `Marrow WOR first (${D.videos.length} videos, ${hrs(worMins)}), then CoreBTR (${btr.length} videos, ${hrs(btrMins)}) · ${hrs(worMins + btrMins)} total.`;
+  return `<p class="hint">${summary}</p>
+    <details class="setup"${chosen !== 'wor' && !btr.length ? ' open' : ''}><summary>${btr.length ? `CoreBTR database · ${btr.length} videos (${hrs(btrMins)})${S.btrVideos?.length ? ' · device override' : ''}` : 'Add CoreBTR video list (CSV or JSON)'}</summary>
+      <p class="small muted" style="margin:6px 0 8px">One video per line: <code>subject, title, runtime</code> (minutes like <code>95</code>, <code>1h 35m</code>, <code>45:30</code> mm:ss, or <code>1:35:00</code> h:mm:ss). Common abbreviations like <code>PSM</code>, <code>OBGY</code>, <code>FMT</code>, <code>Pharma</code> work.</p>
+      <textarea id="btr-csv" class="inp" rows="4" placeholder="Anatomy, Upper Limb & Lower Limb BTR, 1:45:00&#10;Pharmacology, General Pharma & ANS BTR, 110">${h(btrDraft)}</textarea>
+      <div class="btns" style="margin-top:8px">
+        <button class="btn primary small-btn" data-act="btr-save">Save CoreBTR list</button>
+        <label class="btn small-btn" for="btr-file">Import CSV / JSON</label>
+        <input id="btr-file" type="file" accept=".csv,.tsv,.txt,.json,text/csv,application/json" hidden>
+        ${btr.length ? `<button class="btn small-btn" data-act="btr-export">Export CSV</button>` : ''}
+        ${S.btrVideos?.length ? `<button class="btn ghost danger small-btn" data-act="btr-reset">${DB.videos.length ? 'Use built-in list' : 'Clear custom list'}</button>` : ''}
+      </div>
+    </details>`;
+}
+
 export function view() {
-  const st = S.settings;
+  const st = S.settings, sn = h(srcName()), revs = revCount(), rm = st.revMode || 'after';
+  const revNums = Array.from({ length: MAX_REVS }, (_, i) => [i + 1, String(i + 1)]);
+  const bnds = Array.from({ length: revs }, (_, i) => `R${i + 1} ${Math.round(REV[`r${i + 1}`].budget * 100)}%`).join(', ');
   return {
     title: 'Settings',
     meta: '',
@@ -79,12 +109,17 @@ export function view() {
   <section class="card">
     <div class="field" style="margin-top:0"><label for="s-name">Your name</label><input id="s-name" class="inp" data-set="name" value="${h(st.name || '')}" placeholder="For the welcome screen, e.g. Dr. Sanket" autocomplete="off">
       <p class="hint">Shown when the app opens. Leave it empty for a plain greeting.</p></div>
+    <div class="field"><span class="lbl">First read</span>${seg('frsource', SOURCES, st.frSource || 'wor')}
+      ${btrManager()}</div>
+    <div class="field"><span class="lbl">Revisions intended (from notes, after first read)</span>${seg('revs', revNums, revs)}
+      <p class="hint">Default is 4 (up to 8). Once ${sn} videos are done, revisions are of those topics from your notes — not by rewatching videos.</p>
+      ${fitVerdict()}</div>
     <div class="field"><label for="s-start">Started on</label><input id="s-start" type="date" data-set="start" value="${st.start}">
       <p class="hint">"Behind/ahead" is measured from this date. Set it to today for a fresh start.</p></div>
-    <div class="field"><label for="s-target">Finish WOR first watch by</label><input id="s-target" type="date" data-set="target" value="${st.target}"></div>
+    <div class="field"><label for="s-target">Finish ${sn} first watch by</label><input id="s-target" type="date" data-set="target" value="${st.target}"></div>
     <div class="field"><label for="s-exam">First exam</label><input id="s-exam" type="date" data-set="exam" value="${st.exam}">
       <input class="inp" style="grid-column:1 / -1;margin-top:8px" data-set="examName" value="${h(st.examName || '')}" placeholder="Name, e.g. INICET May">
-      <p class="hint">Your plan aims here: phases, the final sprint and the final-weeks revision limits follow this date.</p></div>
+      <p class="hint">Your plan aims here: phases, the exam-fit check and the final-weeks revision limits follow this date.</p></div>
     <div class="field"><span class="lbl">Later exams</span>
       ${(st.exams || []).map((x, i) => `<div class="row" style="gap:8px;margin:0 0 8px"><input class="inp" style="flex:1" data-exam-i="${i}" data-exam-k="name" value="${h(x.name || '')}" placeholder="Name"><input type="date" class="inp" style="flex:0 0 150px" data-exam-i="${i}" data-exam-k="date" value="${x.date || ''}"><button class="btn small-btn danger" data-act="exam-rm" data-i="${i}">✕</button></div>${x.date && x.date < today() ? `<p class="small warn-t" style="margin:-4px 0 8px">This date has already passed, so it isn't shown anywhere. <button class="link" data-act="exam-year" data-i="${i}">Change it to ${+x.date.slice(0, 4) + 1}</button></p>` : x.date && x.date < st.exam ? '<p class="small muted" style="margin:-4px 0 8px">Before your first exam: it is counted down, but the plan aims at the first exam.</p>' : ''}`).join('')}
       <button class="btn small-btn" data-act="exam-add">＋ Add an exam</button>
@@ -99,7 +134,7 @@ export function view() {
         <li><b>Video runtime</b>: a video's length at 1×, as in the Library. Daily targets, "behind schedule", your pace, the roadmap's first read and Hindsight all count new videos this way, so watching faster doesn't change them.</li>
         <li><b>Progress toward today's target</b>: the runtime of the new videos watched today, plus revision minutes. So finishing the ring keeps tomorrow's need where it is.</li>
         <li><b>Watching time</b>: runtime ÷ ${(() => { const m = metrics(); return speedLabel(m); })()}. Used only where video has to fit your hours: the week planner, the what-if and "about X" estimates.</li>
-        <li><b>Revisions</b>: real minutes, each with a limit (50% of runtime for R1, 35% R2, 25% R3, 15% R4; 30% less in the last 6 weeks).</li>
+        <li><b>Note revisions</b>: real minutes from your notes, each round shorter (${bnds} of runtime; 30% less in the last 6 weeks).</li>
         <li><b>Clock time</b>: the minutes you actually spent (timer or your entry). Shown as "studied" and "spent".</li>
       </ul></details></div>
     <div class="field" style="margin-bottom:0"><span class="lbl">Questions in a full test</span>${seg('questions', [[200, '200'], [180, '180']], st.questions)}
@@ -108,16 +143,18 @@ export function view() {
 
   ${sectionH('Daily targets')}
   <section class="card">
-    <div class="field" style="margin-top:0"><span class="lbl">How you revise</span>${seg('revmode', [['block', 'By subject'], ['spaced', 'Per video, spaced']], st.revMode || 'block')}
-      <p class="hint">${(st.revMode || 'block') === 'block' ? 'Whole subjects, round by round: a subject\'s R1 starts once all its videos are watched, then R2, R3, R4. Each day takes as many as fit in that day\'s revision time.' : 'Each video is revised on its own schedule: R1 3 days after watching, then 10, 30 and 60 days.'} First read + 4 revisions either way.</p></div>
-    ${(st.revMode || 'block') === 'block' ? `<div class="field"><span class="lbl">Revision time on study days</span>${seg('revdaily', [[30, '30m'], [60, '1h'], [90, '1.5h'], [120, '2h'], [180, '3h']], st.revDaily ?? 90)}</div>
+    <div class="field" style="margin-top:0"><span class="lbl">When revisions run</span>${seg('revmode', [['after', 'After first read'], ['block', 'After each subject'], ['spaced', 'Spaced']], rm)}
+      <p class="hint">${rm === 'after' ? `No revisions scheduled during your ${sn} first read. Once ${sn} videos are done, R1–R${revs} run subject by subject from your notes. On any day you choose to revise early (e.g. right after finishing a subject), tap <b>Log revision</b>.` : rm === 'block' ? `Whole subjects, round by round: a subject's R1 from notes opens once all its videos are watched, then R2…R${revs}.` : `Each topic comes back on its own schedule after watching (3, 10, 30, 60… days).`}</p></div>
+    ${rm !== 'spaced' ? `<div class="field"><span class="lbl">${rm === 'after' ? 'Minimum daily revision floor (once first read is done)' : 'Revision time on study days'}</span>${seg('revdaily', [[30, '30m'], [60, '1h'], [90, '1.5h'], [120, '2h'], [180, '3h']], st.revDaily ?? 90)}</div>
     <div class="field"><span class="lbl">Revision time on rest days</span>${seg('revrest', [[0, 'None'], [60, '1h'], [120, '2h'], [180, '3h'], [240, '4h']], st.revRest ?? 0)}
-      <p class="hint">Change any single day from Today or the lecture picker.</p></div>`
+      <p class="hint">${rm === 'after' ? 'Once first read is finished, study days use your Roadmap hours/day for that round (or this floor). You can also set revision time on any single day from Today.' : 'Change any single day from Today or the lecture picker.'}</p></div>`
     : `<div class="field"><span class="lbl">Most revision per day</span>${seg('revcap', [[60, '1h'], [90, '1.5h'], [120, '2h'], [180, '3h'], [0, 'No cap']], st.revCap ?? 120)}
-      <p class="hint">When more revisions than this fall on one day, some R2–R4 move a few days earlier so they don't pile up.</p></div>`}
+      <p class="hint">When more revisions than this fall on one day, some R2–R${revs} move a few days earlier so they don't pile up.</p></div>`}
     <div class="field"><span class="lbl">Get-ready time before Study now</span>${seg('breath', [[0, 'None'], [60, '1 min'], [120, '2 min'], [180, '3 min']], st.breath ?? 120)}</div>
-    <div class="field" style="margin-bottom:0"><label for="s-marrow">“Open Marrow” link</label><input id="s-marrow" class="inp" data-set="marrowUrl" value="${h(st.marrowUrl || 'https://www.marrow.com/')}" autocomplete="off">
-      <p class="hint">Opens Marrow during the get-ready time. If it opens Safari instead of the app, try the link your Marrow app uses.</p></div>
+    <div class="field"><label for="s-marrow">“Open Marrow” link</label><input id="s-marrow" class="inp" data-set="marrowUrl" value="${h(st.marrowUrl || 'https://www.marrow.com/')}" autocomplete="off">
+      <p class="hint">Opens Marrow during the get-ready time for WOR videos.</p></div>
+    <div class="field" style="margin-bottom:0"><label for="s-btr">“Open CoreBTR” link</label><input id="s-btr" class="inp" data-set="btrUrl" value="${h(st.btrUrl || 'https://corebtr.com/')}" autocomplete="off">
+      <p class="hint">Opens CoreBTR during the get-ready time for BTR videos.</p></div>
   </section>
 
   <section class="card flush"><ul class="list"><li class="item"><span class="rbadge" style="--h:30">🕘</span>
@@ -163,7 +200,7 @@ export function view() {
   </div>
   </div>
 
-  <p class="small faint center">${VIDS.length} ${h(D.source)} videos · ${hrs(VIDS.reduce((a, v) => a + v.mins, 0))} runtime · from your EXAM_PREP sheet</p>
+  <p class="small faint center">${VIDS.length} ${sn} videos · ${hrs(VIDS.reduce((a, v) => a + v.mins, 0))} runtime · ${plural(revs, 'note revision')}</p>
   <p class="small faint center version-stamp">PG 2027 · version ${APP_VERSION.v} · updated ${new Date(APP_VERSION.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}</p>
   <div class="center" style="margin:-4px 0 18px"><button class="btn small-btn" data-act="check-update">Check for updates</button>
     <p class="hint center" style="margin-top:6px">Updates also install by themselves when you come back to the app. Your data stays as it is.</p></div>`,
@@ -171,7 +208,8 @@ export function view() {
 }
 
 
-// Sign-in form state lives here, so redraws (like switching tabs) keep what was typed.
+// Sign-in form state and CoreBTR CSV draft live here, so redraws keep what was typed.
+let btrDraft = '';
 const auth = { mode: 'in', email: '', pass: '', pass2: '', show: false, busy: false, error: '', note: '' };
 const friendly = m => /invalid login credentials/i.test(m) ? 'Wrong email or password.'
   : /already registered|already exists/i.test(m) ? 'This email already has an account. Sign in instead.'
@@ -181,6 +219,15 @@ const friendly = m => /invalid login credentials/i.test(m) ? 'Wrong email or pas
   : /failed to fetch|network/i.test(m) ? 'No connection. Check your internet and try again.'
   : m;
 const rerender = () => document.dispatchEvent(new Event('pg27:render'));
+
+function saveBtrFromText(txt) {
+  const vids = parseBtrText(txt);
+  S.btrVideos = vids;
+  btrDraft = '';
+  delete S.ui.frWhat;
+  save();
+  toast(`Saved ${vids.length} CoreBTR videos (${hrs(vids.reduce((a, v) => a + v.mins, 0))})`);
+}
 
 function authAct(kind) {
   const email = (auth.email || sync.lastEmail()).trim(), pass = auth.pass;
@@ -200,6 +247,31 @@ function authAct(kind) {
 }
 
 export const actions = {
+  'frsource': el => {
+    const v = el.dataset.v;
+    S.settings.frSource = v; delete S.ui.frWhat; save();
+    if (v !== 'wor' && !btrReady()) toast('Add the CoreBTR video list below to switch from WOR');
+  },
+  'revs': el => { S.settings.revs = +el.dataset.v; save(); },
+  'btr-save': () => {
+    try { saveBtrFromText(document.getElementById('btr-csv')?.value || btrDraft); }
+    catch (e) { toast(e.message || 'Check the CSV/JSON format'); }
+  },
+  'btr-export': () => {
+    const rows = ['subject,title,mins,chapters', ...btrVideos().map(v => {
+      const ch = (v.chapters || []).map(c => `${c[0]} ${c[1]}`).join(' | ');
+      const esc = s => /[",\n]/.test(String(s)) ? `"${String(s).replace(/"/g, '""')}"` : String(s);
+      return [esc(v.subject), esc(v.title), v.sheetMins ?? v.mins, esc(ch)].join(',');
+    })].join('\n');
+    const blob = new Blob([rows], { type: 'text/csv' }), url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = 'corebtr-videos.csv'; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  },
+  'btr-reset': () => {
+    if (!confirm(DB.videos.length ? 'Go back to the built-in CoreBTR video list?' : 'Remove the custom CoreBTR video list from this device?')) return;
+    delete S.btrVideos; delete S.ui.frWhat; save();
+    toast(DB.videos.length ? 'Using built-in CoreBTR list' : 'Custom CoreBTR list cleared');
+  },
   'speed': el => { S.settings.speed = +el.dataset.v; save(); },
   'check-update': async el => { el.textContent = 'Checking…'; const r = await checkForUpdate(true); if (r === 'latest') { el.textContent = 'Check for updates'; toast(`You're on the latest version (${APP_VERSION.v})`); } else if (r === 'offline') { el.textContent = 'Check for updates'; toast('No connection. Try again when you\'re online.'); } },
   'exam-year': el => { const x = S.settings.exams[+el.dataset.i]; x.date = `${+x.date.slice(0, 4) + 1}${x.date.slice(4)}`; save(); toast(`${x.name || 'Exam'} moved to ${x.date.slice(0, 4)}`); },
@@ -249,7 +321,7 @@ export const actions = {
   'push-copy': () => copy(S.push, 'Copied. Send it to the repo owner, or add it to PUSH_SUBSCRIPTION yourself.'),
   'share-app': () => {
     const url = location.origin + location.pathname;
-    const data = { title: 'PG 2027', text: 'My NEET PG 2027 planner: WOR videos, spaced revisions, tests and daily targets. Add it to your home screen.', url };
+    const data = { title: 'PG 2027', text: 'My NEET PG 2027 planner: WOR & CoreBTR videos, note revisions, tests and daily targets. Add it to your home screen.', url };
     if (navigator.share) navigator.share(data).catch(() => {});
     else copy(url, 'Link copied. Send it to your friends.');
   },
@@ -273,12 +345,13 @@ let typeTimer = null, pending = null;
 const flush = () => { clearTimeout(typeTimer); if (pending) { const f = pending; pending = null; f(); } };
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
 export function onInput(e) {
-  if (e.target.id === 's-name' || e.target.id === 's-marrow') {
+  if (e.target.id === 's-name' || e.target.id === 's-marrow' || e.target.id === 's-btr') {
     const el = e.target, key = el.dataset.set;
     pending = () => { S.settings[key] = el.value.trim(); save(); };
     clearTimeout(typeTimer); typeTimer = setTimeout(flush, 300);
     return true;
   }
+  if (e.target.id === 'btr-csv') { btrDraft = e.target.value; return true; }
   const k = { 'sy-email': 'email', 'sy-pass': 'pass', 'sy-pass2': 'pass2' }[e.target.id];
   if (!k) return false;
   auth[k] = e.target.value; return true;
@@ -291,9 +364,15 @@ export function onChange(e) {
   if (el.dataset.set && el.value) {
     if (!['start', 'target', 'exam'].includes(el.dataset.set)) { S.settings[el.dataset.set] = el.value.trim(); save(); return true; }
     const next = { ...S.settings, [el.dataset.set]: el.value };
-    if (next.target <= next.start) { toast('The WOR deadline has to be after the start date'); return true; }
-    if (next.exam <= next.target) { toast('The exam has to be after the WOR deadline'); return true; }
+    if (next.target <= next.start) { toast(`The ${srcName()} deadline has to be after the start date`); return true; }
+    if (next.exam <= next.target) { toast(`The exam has to be after the ${srcName()} deadline`); return true; }
     S.settings[el.dataset.set] = el.value; save(); return true;
+  }
+  if (el.id === 'btr-file' && el.files[0]) {
+    el.files[0].text().then(txt => { saveBtrFromText(txt); rerender(); })
+      .catch(err => toast(err.message || 'Check the CSV/JSON format'))
+      .finally(() => { el.value = ''; });
+    return false;
   }
   if (el.id === 'import-file' && el.files[0]) {
     el.files[0].text().then(txt => {

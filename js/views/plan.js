@@ -1,14 +1,12 @@
 import {
-  S, VIDS, PASSES, metrics, paceInfo, forecast, simulate, finishDate, roadmap, nextExam, exams, hoursNeeded, phases, currentPhase, save, dayDiff, addDays, weekStart, studyDays, revInfo, deadlineFor, speedLabel, overCap,
+  S, VIDS, PASSES, SOURCES, MAX_REVS, btrReady, frSource, srcName, revCount, afterMode, metrics, paceInfo, forecast, simulate, finishDate, roadmap, nextExam, exams, hoursNeeded, phases, currentPhase, save, dayDiff, addDays, weekStart, studyDays, revInfo, deadlineFor, speedLabel, overCap,
   h, mins, hrs, plural, fmtDay, fmtDayYear, MON, parse,
 } from '../core.js';
 import { sectionH, CHECK, seg, more, tools, toast } from '../ui.js';
 import { weekPlanner } from './week.js';
 
 // Roadmap: each stage's hours a day (a slider) → how many days → its dates; one bar of the stages
-// with your exams marked, what each exam catches you with, and the note about questions.
-// First read: the slider is a what-if in minutes of video a study day. It shows when you'd finish
-// at another pace and never changes anything by itself; only "Make … my deadline" moves the deadline.
+// with your exams marked, whether your intended revisions finish before the exam, and the what-if.
 const frTry = m => Math.round(S.ui.frWhat ?? m.perDay);
 const yr = (d, ref) => d.slice(0, 4) === ref.slice(0, 4) ? fmtDay(d) : `${fmtDay(d)} ${d.slice(0, 4)}`;
 function frEstimate(perDay, m) {
@@ -23,7 +21,10 @@ function frWhatIf(m, s) {
   const st = S.settings, v = frTry(m), moved = S.ui.frWhat != null && Math.round(S.ui.frWhat) !== Math.round(m.perDay);
   const real = paceInfo().perDay;
   const E = moved ? frEstimate(v, m) : null;
+  const bothNote = frSource() === 'both' && s.from
+    ? `<div>Order: <b>WOR first</b> (${s.worLeft > 0 ? `${hrs(s.worLeft)} left, done ${yr(s.worTo, st.target)}` : 'done'}) → <b>BTR</b> (${s.btrLeft > 0 ? `${hrs(s.btrLeft)} left, ${yr(s.btrFrom, st.target)} – ${yr(s.to, st.target)}` : 'done'}).</div>` : '';
   return `<div class="fr-wi small">
+    ${bothNote}
     <div>${m.overdue ? `Deadline <b>${fmtDay(st.target)}</b> passed → cap <b>${mins(m.perDay)}</b>/day (max ${mins(overCap(m.planSpeed))} at ${speedLabel(m)})` : `Target <b>${fmtDay(st.target)}</b> needs <b>${mins(m.perDay)}/day</b>`} · ${mins(s.mins)} left.</div>
     ${real > 0 ? `<div>Your pace since ${fmtDay(st.start)}: <b class="${Math.round(real) < Math.round(m.perDay) ? 'bad-t' : 'good-t'}">${mins(real)}/day</b> → ${frEstimate(real, m).line}. ${Math.round(real) !== v ? `<button class="linkish" data-act="fr-try" data-v="${Math.round(Math.max(5, real))}">Try it</button>` : ''}</div>` : ''}
     ${moved ? `<div class="fr-est">What if <b>${mins(v)}</b>/day: ${E.line}.</div>
@@ -31,29 +32,41 @@ function frWhatIf(m, s) {
       : `<div class="muted">Slide to preview finish dates; changes apply only if confirmed.</div>`}
   </div>`;
 }
-const RCOL = { fr: 'p1', r1: 'p2', btr: 'p3', r2: 'p4', r3: 'p4b', r4: 'p5' };
+const RCOL = { fr: 'p1', r1: 'p2', r2: 'p3', r3: 'p4', r4: 'p5', r5: 'p6', r6: 'p7', r7: 'p8', r8: 'p9' };
+export function fitVerdict(R = roadmap()) {
+  const st = S.settings, F = R.fit, exName = h(st.examName || 'NEET PG'), exDate = fmtDayYear(st.exam);
+  if (F.ok) {
+    return `<div class="fit-banner ok"><b class="good-t">✓ ${plural(F.n, 'revision')} finish by ${fmtDayYear(F.end)}</b> — ${F.spare ? `${plural(F.spare, 'study day')} before ${exName} (${exDate})` : `right before ${exName} (${exDate})`}${F.maxFit > F.n ? ` · up to <b>${F.maxFit}</b> fit at these hours` : ''}.</div>`;
+  }
+  return `<div class="fit-banner bad"><b class="bad-t">⚠ ${plural(F.n, 'revision')} end ${fmtDayYear(F.end)}</b> — ${plural(F.over, 'study day')} after ${exName} (${exDate}). ${F.maxFit > 0 ? `At these hours, <b>${plural(F.maxFit, 'revision')}</b> finish before the exam.` : `${F.late ? h(F.late.label) : 'First read'} runs past ${exName}; raise hours/day or move the deadline earlier.`}</div>`;
+}
 function roadmapCard(m, t) {
   const R = roadmap(), st = S.settings, S0 = R.stages.filter(s => s.from), start = t, end = [R.end, ...R.exams.map(x => x.date)].sort().pop();
   const span = Math.max(1, dayDiff(start, end)), x = d => Math.max(0, Math.min(100, (dayDiff(start, d) / span) * 100));
   const range = (a, b) => `${fmtDay(a)} – ${fmtDay(b)}`;
+  const revNums = Array.from({ length: MAX_REVS }, (_, i) => [i + 1, String(i + 1)]);
   return `${sectionH('Roadmap', 'hours a day → days')}
   <section class="card road">
-    <div class="road-bar">${S0.map(s => `<i class="${RCOL[s.k]}" style="left:${x(s.from)}%;width:${Math.max(0.6, x(addDays(s.to, 1)) - x(s.from))}%" title="${s.label}"></i>`).join('')}
+    <div class="road-picks">
+      <div><span class="lbl">First read</span>${seg('plan-src', SOURCES, st.frSource || 'wor')}
+        ${(st.frSource && st.frSource !== 'wor' && !btrReady()) ? `<p class="hint warn-t" style="margin:6px 0 0">CoreBTR video list isn't loaded yet — add it in <button class="link" data-act="settings">Settings</button> (using WOR until then).</p>` : ''}</div>
+      <div style="margin-top:10px"><span class="lbl">Revisions intended (from notes, after ${h(srcName())})</span>${seg('plan-revs', revNums, revCount())}</div>
+    </div>
+    ${fitVerdict(R)}
+    <div class="road-bar">${S0.map(s => `<i class="${RCOL[s.k] || 'p5'}" style="left:${x(s.from)}%;width:${Math.max(0.6, x(addDays(s.to, 1)) - x(s.from))}%" title="${h(s.label)}"></i>`).join('')}
       ${R.exams.map(e => `<b class="road-ex" style="left:${x(e.date)}%"><span>${h(e.name)}</span></b>`).join('')}</div>
     <div class="road-axis"><span>Today</span><span>${fmtDay(end)}</span></div>
     ${R.stages.map(s => `<div class="road-row">
-      <div class="road-h"><span class="road-dot ${RCOL[s.k]}"></span><b>${s.label}</b>
-        <span class="road-meta num">${s.k === 'btr' ? `${s.days} study days` : s.mins > 0 ? `${hrs(s.mins)}${s.k === 'fr' ? ' of video' : ''} left` : 'done'}</span></div>
-      ${s.k === 'btr'
-        ? `<div class="road-ctl"><input type="range" min="10" max="120" step="5" value="${s.days}" data-road="btr" aria-label="BTR days"><span class="road-v num">${s.days} d</span></div>`
-        : s.k === 'fr' && s.mins > 0 ? `<div class="road-ctl"><input type="range" min="5" max="${Math.max(900, Math.ceil(m.perDay))}" step="1" value="${frTry(m)}" data-road="fr" data-unit="min" aria-label="First read minutes of video a day (what if)"><span class="road-v num">${mins(frTry(m))}</span></div>`
-        : s.mins > 0 ? `<div class="road-ctl"><input type="range" min="0.5" max="12" step="0.5" value="${s.h}" data-road="${s.k}" aria-label="${s.label} hours a day"><span class="road-v num">${s.h}h/day</span></div>` : ''}
-      <div class="road-out small num">${s.from ? `${s.k === 'fr' ? 'Your plan: ' : ''}<b>${s.days} study day${s.days > 1 ? 's' : ''}</b> · ${range(s.from, s.to)}${s.k === 'fr' ? ` at ${mins(m.perDay)} of video a study day` : ''}` : s.k === 'btr' ? 'Set its days once BTR details are in' : '<span class="good-t">Done</span>'}
+      <div class="road-h"><span class="road-dot ${RCOL[s.k] || 'p5'}"></span><b>${h(s.label)}</b>
+        <span class="road-meta num">${s.mins > 0 ? `${hrs(s.mins)}${s.k === 'fr' ? ' of video' : ' of notes'} left` : 'done'}</span></div>
+      ${s.k === 'fr' && s.mins > 0 ? `<div class="road-ctl"><input type="range" min="5" max="${Math.max(900, Math.ceil(m.perDay))}" step="1" value="${frTry(m)}" data-road="fr" data-unit="min" aria-label="First read minutes of video a day (what if)"><span class="road-v num">${mins(frTry(m))}</span></div>`
+        : s.mins > 0 ? `<div class="road-ctl"><input type="range" min="0.5" max="12" step="0.5" value="${s.h}" data-road="${s.k}" aria-label="${h(s.label)} hours a day"><span class="road-v num">${s.h}h/day</span></div>` : ''}
+      <div class="road-out small num">${s.from ? `${s.k === 'fr' ? 'Your plan: ' : ''}<b>${plural(s.days, 'study day')}</b> · ${range(s.from, s.to)}${s.k === 'fr' ? ` at ${mins(m.perDay)} of video a study day` : ' from your notes'}${s.to >= st.exam ? ` · <span class="bad-t">past ${fmtDay(st.exam)}</span>` : ''}` : '<span class="good-t">Done</span>'}
         ${s.k === 'fr' && s.mins > 0 ? frWhatIf(m, s) : ''}</div>
     </div>`).join('')}
     ${R.exams.length ? `<div class="road-exams">${R.exams.map(e => `<div class="road-exam"><b>${h(e.name)}</b> <span class="small muted num">${fmtDay(e.date)} · ${dayDiff(t, e.date)} days</span>
       <div class="small">${e.all ? '<span class="good-t">Everything done before it.</span>' : `${e.done.length ? `Done by then: ${e.done.join(', ')}.` : 'Nothing finished by then.'}${e.part.length ? ` In progress: ${e.part.map(p => `${p.label} (${Math.min(99, p.pct)}%)`).join(', ')}.` : ''}`}</div></div>`).join('')}</div>` : ''}
-    <p class="road-note">First read tracks <b>video runtime</b>; revisions track time limits — budget Q-bank and PYQ hours separately.</p>
+    <p class="road-note">First read tracks <b>video runtime</b> (${h(srcName())}); once done, R1–R${revCount()} revise those topics <b>from your notes</b> (no rewatching) — budget Q-bank and PYQs separately.</p>
   </section>`;
 }
 
@@ -89,21 +102,19 @@ export function view() {
     </li>`;
   }).join('');
 
-  // What-if: real hours a day you can give, and when that gets WOR done. It starts at the time the
-  // deadline's daily share of video takes at your pace, to the nearest quarter hour.
+  // What-if: real hours a day you can give, and when that gets the first read and revisions done.
   const whatif = S.ui.whatif ?? (Math.round((m.perDay / m.planSpeed / 60) * 4) / 4 || 3);
-  // Revisions come out of the same hours, so simulate day by day rather than divide.
   const withRev = S.ui.whatifRev !== false;
-  // New videos only: every hour goes to first watches (hours × your pace = video a day), no revisions.
-  const sim = m.remaining > 0 ? (withRev ? simulate(whatif * 60) : { finish: finishDate(whatif * 60 * m.planSpeed), newOnly: true }) : null;
-  // Early/late in study days, the unit every other screen uses.
+  const anyLeft = m.remaining > 0 || PASSES.slice(1).some(k => VIDS.some(v => !S.progress[v.id]?.[k]));
+  const sim = anyLeft ? (withRev || m.remaining <= 0 ? simulate(whatif * 60) : { finish: finishDate(whatif * 60 * m.planSpeed), newOnly: true }) : null;
   const wEnd = sim?.finish || null;
   const wDiff = !wEnd ? null : wEnd > st.target ? studyDays(addDays(st.target, 1), wEnd) : -studyDays(addDays(wEnd, 1), st.target);
-  const wMsg = !m.remaining ? 'WOR is done.' : !wEnd
+  const sn = h(srcName());
+  const wMsg = !m.remaining ? `${sn} first read is done — simulating note revisions below.` : !wEnd
     ? `<b class="bad-t">Not done ${sim?.newOnly ? 'in the next 10 years' : `before ${fmtDayYear(st.exam)}`}</b> at ${whatif}h a study day${sim?.newOnly ? '' : ' with revisions taking their share'}.`
     : wDiff <= 0
-    ? `Done <b>${fmtDayYear(wEnd)}</b>, ${wDiff === 0 ? 'right on' : `${plural(-wDiff, 'study day')} before`} your ${fmtDay(st.target)} deadline.`
-    : `Done <b>${fmtDayYear(wEnd)}</b>, ${plural(wDiff, 'study day')} after your ${fmtDay(st.target)} deadline.`;
+    ? `${sn} done <b>${fmtDayYear(wEnd)}</b>, ${wDiff === 0 ? 'right on' : `${plural(-wDiff, 'study day')} before`} your ${fmtDay(st.target)} deadline.`
+    : `${sn} done <b>${fmtDayYear(wEnd)}</b>, ${plural(wDiff, 'study day')} after your ${fmtDay(st.target)} deadline.`;
 
   // Revisions by due date (overdue ones count as today).
   const revBy = {};
@@ -118,7 +129,7 @@ export function view() {
 
   return {
     title: 'Plan',
-    meta: (() => { const fr = roadmap().stages[0]; return fr.to ? `WOR done by ${fmtDay(fr.to)}` : 'WOR watched'; })(),
+    meta: (() => { const fr = roadmap().stages[0]; return fr.to ? `${srcName()} done by ${fmtDay(fr.to)}` : `${srcName()} watched`; })(),
     html: `
   <div class="ipad-split">
   <div class="ipad-col">
@@ -135,23 +146,23 @@ export function view() {
 
   ${roadmapCard(m, t)}
 
-  ${tools([['revisions', '🔁', 'Revisions', 'data-v="r1"'], ['ics', '📅', 'Calendar'], ['rehearsals', '🎯', 'GT rehearsal'], ['final-preview', '🏁', 'Final 7 days']])}
+  ${tools([['revisions', '🔁', 'Revisions', 'data-v="r1"'], ['log-rev', '✍️', 'Log revision'], ['ics', '📅', 'Calendar'], ['rehearsals', '🎯', 'GT rehearsal'], ['final-preview', '🏁', 'Final 7 days']])}
 
   ${more('plan-detail', 'Phases, goals & What-if simulator', `
   ${sectionH('Phases', 'tap to see goals')}
   <ul class="card flush list phases">${phaseList}</ul>
 
-  ${m.remaining > 0 ? `
+  ${anyLeft ? `
   ${sectionH('What if', 'real hours a day')}
   <section class="card">
-    <div class="row"><input type="range" id="whatif" min="1" max="8" step="0.25" value="${whatif}" aria-label="Hours a day"><span class="whatif-v num">${whatif}h</span></div>
+    <div class="row"><input type="range" id="whatif" min="1" max="10" step="0.25" value="${whatif}" aria-label="Hours a day"><span class="whatif-v num">${whatif}h</span></div>
     <p class="small" style="margin:10px 0 0">${wMsg}</p>
-    ${seg('whatif-rev', [['1', 'Revisions included'], ['0', 'New videos only']], withRev ? '1' : '0')}
-    ${sim?.newOnly ? '<p class="small muted" style="margin:6px 0 0">Every hour goes to new videos here. In reality revisions also need time, so switch back to see the honest date.</p>' : ''}
-    ${sim && !sim.newOnly ? `<p class="small muted" style="margin:6px 0 0">Counts revisions too: they come out of the same ${whatif}h, up to <b class="num">${mins(sim.revPeak)}</b> on the busiest day. Over the whole plan, revisions take <b class="num">${hrs(sim.revTotal)}</b> and new videos <b class="num">${hrs(sim.newTotal)}</b>.</p>` : ''}
-    ${(() => { const need = hoursNeeded(); return `<p class="small" style="margin:8px 0 0">${need ? `To finish by ${fmtDay(st.target)} you need about <b class="num">${mins(need * 60)}</b> every study day (to the nearest 15 min), revisions included` : `Your ${fmtDay(st.target)} deadline can't be met even at 14h a day`}. Each study day's share of new videos alone is ${mins(m.perDay)} of video, ${mins(m.perDay / m.planSpeed)} at ${speedLabel(m)}; revisions come on top.</p>`; })()}
-    ${sim && !sim.newOnly ? `<div class="rounds">${[['First watch', sim.finish, 0], ...PASSES.slice(1).map(k => [k.toUpperCase(), sim.passDone[k], sim.passLeft[k]])].map(([l, d, left]) => `<div class="round${d ? '' : ' miss'}"><span>${l}</span><b class="num">${d ? fmtDay(d) : 'Not by the exam'}</b>${d ? '' : `<em class="num">${left} left</em>`}</div>`).join('')}</div>
-    <p class="hint">When every video has had each round, at ${whatif}h a day. A round "not by the exam" means some videos won't get it in time: add hours, start revisions earlier, or accept fewer rounds for weak-yield topics.</p>` : ''}
+    ${m.remaining > 0 ? seg('whatif-rev', [['1', 'First read + revisions'], ['0', 'First read only']], withRev ? '1' : '0') : ''}
+    ${sim?.newOnly ? '<p class="small muted" style="margin:6px 0 0">Shows first read only. Switch back to see when R1–R' + revCount() + ' finish too.</p>' : ''}
+    ${sim && !sim.newOnly ? `<p class="small muted" style="margin:6px 0 0">${afterMode() ? `First read finishes first, then R1–R${revCount()} run from your notes at ${whatif}h a day.` : `Revisions come out of the same ${whatif}h, up to <b class="num">${mins(sim.revPeak)}</b> on the busiest day.`} Over the whole plan, note revisions take <b class="num">${hrs(sim.revTotal)}</b> and new videos <b class="num">${hrs(sim.newTotal)}</b>.</p>` : ''}
+    ${m.remaining > 0 ? (() => { const need = hoursNeeded(); return `<p class="small" style="margin:8px 0 0">${need ? `To finish ${sn} by ${fmtDay(st.target)} you need about <b class="num">${mins(need * 60)}</b> every study day (to the nearest 15 min)` : `Your ${fmtDay(st.target)} deadline can't be met even at 14h a day`}. Each study day's share of new videos is ${mins(m.perDay)} of video, ${mins(m.perDay / m.planSpeed)} at ${speedLabel(m)}.</p>`; })() : ''}
+    ${sim && !sim.newOnly ? `<div class="rounds">${[['First read', sim.finish, 0], ...PASSES.slice(1).map(k => [k.toUpperCase(), sim.passDone[k], sim.passLeft[k]])].map(([l, d, left]) => `<div class="round${d ? '' : ' miss'}"><span>${l}</span><b class="num">${d ? fmtDay(d) : 'Not by the exam'}</b>${d ? '' : `<em class="num">${left} left</em>`}</div>`).join('')}</div>
+    <p class="hint">When every topic has had each round, at ${whatif}h a day. A round "not by the exam" means ${plural(revCount(), 'revision')} won't finish within the exam date at ${whatif}h/day: add hours, move the first-read deadline earlier, or lower the revision count.</p>` : ''}
     <p class="small faint" style="margin:4px 0 0">Change the deadline or rest days in Settings. Days with duty entered count only their free time.</p>
   </section>
   ` : ''}
@@ -160,7 +171,7 @@ export function view() {
   ${more('plan', '8-week revision load', `
   <section class="card">
     <div class="wbars">${revWeeks.map(w => `<div class="wbar"><span class="wb" style="height:${Math.max(3, (w.tot / maxW) * 100)}%" title="${w.n} revisions"></span><span class="wv num">${w.tot ? hrs(w.tot) : ''}</span><span class="wl num">${fmtDay(w.w)}</span></div>`).join('')}</div>
-    <p class="small faint" style="margin:10px 0 0">Every video you watch adds 4 revisions, each shorter than the last. This load grows as you watch more, so keep clearing what's due.</p>
+    <p class="small faint" style="margin:10px 0 0">${afterMode() && m.remaining > 0 ? `Revisions stay at 0 during the ${sn} first read unless you schedule or log one on a day you choose. Once ${sn} is done, R1–R${revCount()} run from your notes.` : `Planned across ${plural(revCount(), 'revision')} (R1–R${revCount()}), each shorter than the last.`}</p>
   </section>`)}
   </div>
   </div>`,
@@ -185,7 +196,6 @@ function icsFile(days, revBy) {
 
 export function onChange(e) {
   if (e.target.dataset?.road === 'fr') {
-    // What-if only: remember the value for the estimate; the deadline stays as it is.
     const v = Math.round(+e.target.value);
     if (v === Math.round(metrics().perDay)) delete S.ui.frWhat; else S.ui.frWhat = v;
     save(); return true;
@@ -195,13 +205,19 @@ export function onChange(e) {
 }
 
 export const actions = {
+  'plan-src': el => {
+    const v = el.dataset.v;
+    S.settings.frSource = v; delete S.ui.frWhat; save();
+    if (v !== 'wor' && !btrReady()) toast('CoreBTR list is empty — add it in Settings (using WOR until then)');
+  },
+  'plan-revs': el => { S.settings.revs = +el.dataset.v; save(); },
   'whatif-rev': el => { S.ui.whatifRev = el.dataset.v === '1'; },
   'fr-try': el => { if (el.dataset.v) S.ui.frWhat = +el.dataset.v; else delete S.ui.frWhat; save(); },
   'fr-deadline': el => {
     const st = S.settings, d = el.dataset.v, was = st.target;
     if (!d || d >= st.exam) { toast(`That would end after your exam (${fmtDay(st.exam)}).`); return; }
     st.target = d; delete S.ui.frWhat; if (st.road) delete st.road.fr; save();
-    toast(`WOR deadline is now ${fmtDay(d)} (was ${fmtDay(was)}). Today's target follows.`, () => { st.target = was; save(); });
+    toast(`${srcName()} deadline is now ${fmtDay(d)} (was ${fmtDay(was)}). Today's target follows.`, () => { st.target = was; save(); });
   },
   'ics': () => {
     const m = metrics(), t = m.t, revBy = {};
@@ -219,7 +235,7 @@ export const actions = {
 export function onInput(e) {
   const k = e.target.dataset?.road; if (!k) return false;
   const v = e.target.parentElement?.querySelector('.road-v');
-  if (v) v.textContent = k === 'btr' ? `${e.target.value} d` : e.target.dataset.unit === 'min' ? mins(+e.target.value) : `${e.target.value}h/day`;
+  if (v) v.textContent = e.target.dataset.unit === 'min' ? mins(+e.target.value) : `${e.target.value}h/day`;
   if (k === 'fr') { const box = e.target.closest('.road-row')?.querySelector('.fr-est, .fr-wi .muted'); if (box) { box.className = 'fr-est'; box.innerHTML = `What if <b>${mins(+e.target.value)}</b> a study day: ${frEstimate(+e.target.value, metrics()).line}.`; } }
   return true;
 }

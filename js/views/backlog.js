@@ -1,7 +1,7 @@
 // Backlog figures for Hindsight: what skipping costs, today and as a habit, what's piled up,
 // and what your own data says to change. All numbers come from your plan and history.
 import {
-  S, VIDS, BY, PASSES, prog, passMins, passBudget, metrics, paceInfo, needAtStart, roadmap, studyDays, isRest, addDays, today, parse, overCap, speedLabel, roundTo,
+  S, VIDS, BY, PASSES, srcName, revCount, prog, passMins, passBudget, metrics, paceInfo, needAtStart, roadmap, studyDays, isRest, addDays, today, parse, overCap, speedLabel, roundTo,
   DOW_LONG, h, mins, pct, pctWor, plural, fmtDay, fmtDow, fmtDayFar,
 } from '../core.js';
 import { sectionH, closeSheet } from '../ui.js';
@@ -17,7 +17,7 @@ const recall = (interval, late) => Math.pow(0.9, (interval + late) / Math.max(1,
 // Past study days that needed new videos: what each needed when it began (needAtStart, the same
 // figure Hindsight's day list shows, after the deadline too) against the runtime of the new videos
 // watched that day, both whole minutes of video. Works for days the app wasn't opened. Days that
-// needed nothing (WOR done) don't count. Met = watched at least what it needed.
+// needed nothing (first read done) don't count. Met = watched at least what it needed.
 function dayRows(m, n) {
   const out = [], fr = {};
   for (const v of VIDS) { const f = prog(v.id).fr; if (f) fr[f.d] = (fr[f.d] || 0) + v.mins; }
@@ -33,7 +33,7 @@ function dayRows(m, n) {
 
 export function hoursCard(m) {
   const A = analysis(); if (!A.days || !A.hours) return '';
-  const st = S.settings, sp = m.planSpeed, H = A.hours, days = H / 1440;
+  const st = S.settings, sp = m.planSpeed, H = A.hours, days = H / 1440, sn = h(srcName());
   // The parts in whole minutes, rounded so they add up to the hours since day 1 exactly, and their
   // percentages rounded so they add up to 100: sleep, duty, study, wasted, sleep not recorded.
   const parts = [A.sleep, A.duty, A.study, A.other, A.unknown];
@@ -52,9 +52,9 @@ export function hoursCard(m) {
   else lines.push(`You haven't logged a single minute of study against <b class="bad-t">${mins(wasteM)}</b> of free time.`);
   if (behindW > 0 && waste > 0) lines.push(`Your backlog (<b>${mins(m.behind)}</b> of video, ${mins(behindW)} of watching at ${speedLabel(m)}) is <b class="bad-t">${Math.round(behindW / waste * 100)}%</b> of the time you wasted. ${behindW < waste ? 'You had the time to be on schedule; you spent it elsewhere.' : ''}`);
   // Whole minutes, so "with X to spare" is exactly the difference of the two figures shown.
-  const worAll = Math.round(m.total / sp), done = pctWor((m.total - m.remaining) / m.total);
-  if (waste > 0) lines.push(wasteM >= worAll ? `The whole first read of WOR is ${mins(m.total)} of video: <b>${mins(worAll)}</b> of watching at ${speedLabel(m)}. You wasted <b class="bad-t">${mins(wasteM)}</b>: all of WOR, with ${mins(wasteM - worAll)} to spare. You've watched ${done}.`
-    : `Spent watching WOR at ${speedLabel(m)}, those ${mins(wasteM)} would have covered <b>${pctWor(worPct)} of WOR</b>. You've watched ${done}.`);
+  const worAll = Math.round(m.total / sp), done = pctWor(m.total ? (m.total - m.remaining) / m.total : 0);
+  if (waste > 0) lines.push(wasteM >= worAll ? `The whole first read of ${sn} is ${mins(m.total)} of video: <b>${mins(worAll)}</b> of watching at ${speedLabel(m)}. You wasted <b class="bad-t">${mins(wasteM)}</b>: all of ${sn}, with ${mins(wasteM - worAll)} to spare. You've watched ${done}.`
+    : `Spent watching ${sn} at ${speedLabel(m)}, those ${mins(wasteM)} would have covered <b>${pctWor(worPct)} of ${sn}</b>. You've watched ${done}.`);
   if (m.target > 0 && wasteDay > 0) lines.push(`Today's ${mins(m.target)} of video takes ${mins(m.target / sp)} at your pace: <b>${Math.round(m.target / sp / wasteDay * 100)}%</b> of what you waste on an average finished day (${mins(wasteDay)}).`);
   const night = A.nightDays ? A.night / A.nightDays : null;
   if (night != null && night < 6.5 * 60) lines.push(`Sleep isn't where the time went: you averaged only <b class="bad-t">${mins(night)}</b> a night.`);
@@ -133,13 +133,14 @@ export function backlogParts() {
   // the deadline needs) and doesn't make the skipped days up: WOR then needs ceil(left ÷ (share ×
   // kept fraction)) study days from today, as the roadmap counts them. The last row is what you
   // actually do: your pace since the start (paceInfo, the same figure as Hindsight and Plan).
-  // Late = study days after the deadline everywhere. R1 and BTR follow at the roadmap's lengths.
-  const studyPerWeek = 7 - st.rest.length;
-  const RM = roadmap(), frS = RM.stages[0], r1S = RM.stages[1], btrS = RM.stages[2];
+  // Late = study days after the deadline everywhere. Revisions follow at the roadmap's lengths.
+  const studyPerWeek = 7 - st.rest.length, sn = h(srcName()), revs = revCount();
+  const RM = roadmap(), frS = RM.stages[0], r1S = RM.stages[1], r2S = RM.stages[2] || null;
   const PI = paceInfo();
   const nthStudyDay = (from, n) => { let d = from, k = 0, last = null; for (let g = 0; g < 4000 && k < n; d = addDays(d, 1), g++) if (!isRest(d)) { last = d; k++; } return k < n ? null : last; };
   const lateOf = f => f && f > st.target ? studyDays(addDays(st.target, 1), f) : 0;
-  const after = f => f ? nthStudyDay(addDays(f, 1), r1S.days + btrS.days + 1) : null;
+  const after = f => !f ? null : r2S ? nthStudyDay(addDays(f, 1), r1S.days + 1) : r1S?.days ? nthStudyDay(addDays(f, 1), r1S.days) : f;
+  const col4 = r2S ? 'R2 starts' : 'R1 done';
   const myRate = PI.days ? PI.missed / PI.days * studyPerWeek : null; // first-watch-free study days a week
   const scen = [0, 1, 2, 3].filter(x => x < studyPerWeek).map(s => {
     const share = (studyPerWeek - s) / studyPerWeek, need = m.perDay * share;
@@ -188,7 +189,7 @@ export function backlogParts() {
     </div>
     <p class="hint">Behind = video runtime needed to catch up to an even pace from ${fmtDay(st.start)} to ${fmtDay(st.target)}.</p>
     <ul class="conseq" style="margin-top:14px">
-      ${overdue.length ? `<li>Oldest overdue revision: <b>${oldest} days</b>. Clear the oldest first: they've lost the most.</li>` : '<li>No overdue revisions. Keep it that way: do revisions before new videos.</li>'}
+      ${overdue.length ? `<li>Oldest overdue revision: <b>${oldest} days</b>. Clear the oldest first: they've lost the most.</li>` : '<li>No overdue revisions.</li>'}
       ${carried.length ? `<li><b>${carried.length} planned lecture${carried.length > 1 ? 's' : ''}</b> (${mins(carriedMins)} of video) carried over from past days.</li>` : ''}
       ${deficit14 ? `<li>Over the last two weeks you were <b>${mins(deficit14)}</b> of video short of your daily targets in total, and hit the target on ${met14} of ${rows14.length} study days.</li>` : rows14.length ? `<li>You hit the target on ${met14} of ${rows14.length} study days in the last two weeks.</li>` : ''}
       ${openMistakes ? `<li>${openMistakes} open mistake${openMistakes > 1 ? 's' : ''} in the diary not yet revisited.</li>` : ''}
@@ -204,11 +205,11 @@ export function backlogParts() {
     ${!m.goal ? `<p class="small" style="margin:0">Nothing is due today${isRest(t) ? ': it\'s a rest day' : ''}, so skipping it costs nothing.</p>` : `
     <p class="small" style="margin:0 0 12px">Today needs <b>${mins(m.goal)}</b>${todayParts.length > 1 ? `: ${todayParts.join(' + ')}` : m.target > 0 ? ' of watching new videos' : ' of revision'}. Skipping it means:</p>
     <ul class="conseq">
-      ${!m.target ? '' : m.overdue || left <= 0 ? `<li><b>Your finish moves a study day later.</b> With the deadline gone, each study day asks for what's left, at most ${mins(overCap(m.planSpeed))} of video. Skip today and WOR's first watch ends ${skipFinish ? fmtDayFar(skipFinish) : 'more than 10 years from now'} instead of ${frS.to ? fmtDayFar(frS.to) : 'soon'}.</li>`
+      ${!m.target ? '' : m.overdue || left <= 0 ? `<li><b>Your finish moves a study day later.</b> With the deadline gone, each study day asks for what's left, at most ${mins(overCap(m.planSpeed))} of video. Skip today and ${sn}'s first watch ends ${skipFinish ? fmtDayFar(skipFinish) : 'more than 10 years from now'} instead of ${frS.to ? fmtDayFar(frS.to) : 'soon'}.</li>`
         : left > 1 ? `<li><b>Every remaining study day gets heavier.</b> Your new-video target goes from ${mins(perDayNow)} to <b>${mins(perDaySkip)}</b> a day for the next ${plural(left - 1, 'study day')}, until ${fmtDay(st.target)}.</li>`
         : `<li><b>Today is the last study day before ${fmtDay(st.target)}.</b> Skip it and the deadline is missed with ${mins(remReal)} of new videos still to watch.</li>`}
-      ${due.length ? `<li><b>${due.length} revision${due.length > 1 ? 's' : ''} land on tomorrow</b> on top of tomorrow's own, and every later revision of ${due.length > 1 ? 'those videos' : 'that video'} slides a day too.</li>
-      <li><b>Memory drops while they wait.</b> Estimated recall for today's revisions: about ${pct(dueRecallNow)} if done today, ${pct(dueRecallSkip)} tomorrow, ${pct(dueRecallWeek)} if they wait a week. The lower it gets, the longer the revision takes.</li>` : ''}
+      ${due.length ? `<li><b>${due.length} revision${due.length > 1 ? 's' : ''} land on tomorrow</b> on top of tomorrow's own, and every later revision slides a day too.</li>
+      <li><b>Memory drops while they wait.</b> Estimated recall for today's revisions: about ${pct(dueRecallNow)} if done today, ${pct(dueRecallSkip)} tomorrow, ${pct(dueRecallWeek)} if they wait a week.</li>` : ''}
       ${m.streak && !isRest(t) && !(m.byDay[t] || m.sessDay[t]) ? `<li><b>Your ${m.streak}-day streak resets</b>${m.streak >= 3 ? `. Your best so far is ${best} days` : ''}.</li>` : ''}
       ${!isRest(t) ? `<li><b>Missing one day is fine; missing two in a row is how a habit breaks.</b> If today can't be a full day, ${mins(Math.min(30, m.goal))} still counts and keeps the streak.</li>` : ''}
     </ul>`}
@@ -217,21 +218,18 @@ export function backlogParts() {
   <section class="card">
     <p class="small" style="margin:0 0 10px">${PI.days ? `Since ${fmtDay(st.start)}: no new lecture on <b>${PI.missed} of ${plural(PI.days, 'finished study day')}</b> (about <b>${(Math.round(myRate * 10) / 10)} a week</b>), and <b>${mins(PI.perDay)}</b> of new lectures a study day on average, against the ${mins(m.perDay)} your deadline needs.` : 'No finished study day yet; these are examples.'}</p>
     <div class="sc-table">
-      <div class="sc-row sc-head"><span>Skip</span><span>WOR done</span><span>Late by</span><span>R2 starts</span></div>
+      <div class="sc-row sc-head"><span>Skip</span><span>${sn} done</span><span>Late by</span><span>${col4}</span></div>
       ${scen.map(x => `<div class="sc-row${x.s ? (x.late > 14 ? ' bad' : x.late ? ' warn' : '') : ' good'}"><span>${x.s ? `${x.s} day${x.s === 1 ? '' : 's'}/week` : 'None'}</span><span class="num">${fmtDayFar(x.finish)}</span><span class="num">${x.late ? plural(x.late, 'study day') : 'on time'}</span><span class="num">${x.r2 ? fmtDayFar(x.r2) : '—'}</span></div>`).join('')}
       ${real ? `<div class="sc-row mine ${real.late || !real.finish ? 'bad' : 'good'}"><span>What you do<em>${mins(PI.perDay)} a study day</em></span><span class="num">${real.finish ? fmtDayFar(real.finish) : '10+ years'}</span><span class="num">${!real.finish ? '—' : real.late ? plural(real.late, 'study day') : 'on time'}</span><span class="num">${real.r2 ? fmtDayFar(real.r2) : '—'}</span></div>` : ''}
     </div>
-    <p class="hint">Assumes full ${mins(m.perDay)}/day shares on active days without making up skipped days; R1 (${r1S.days}d) and BTR (${btrS.days}d) follow.</p>
+    <p class="hint">Assumes full ${mins(m.perDay)}/day shares on active days without making up skipped days; R1 (${r1S.days}d from notes) and ${plural(revs, 'revision')} follow.</p>
     <ul class="conseq">
-      ${real ? `<li><b>At what you actually do</b>, WOR ends ${real.finish ? `${fmtDayFar(real.finish)}${real.late ? `, <b class="bad-t">${plural(real.late, 'study day')} late</b>` : ', on time'}${real.r2 ? `, and R2 starts ${fmtDayFar(real.r2)}` : ''}` : '<b class="bad-t">more than 10 years from now</b>'}. Your deadline needs <b>${mins(m.perDay)}</b> every study day${PI.perDay > 0 ? `, ${(Math.round(m.perDay / PI.perDay * 10) / 10)}× what you do` : ''}.</li>` : ''}
-      ${(() => { const x = scen.find(y => y.s === 1); return x ? `<li><b>Skipping even 1 day a week</b> ends WOR ${fmtDayFar(x.finish)}${x.late ? `, ${plural(x.late, 'study day')} late` : ''}. To skip that often and still finish on time, the days you study need <b>${mins(x.catchUp)}</b> of video each${x.catchUp / m.planSpeed > 14 * 60 ? ' <b class="bad-t">(more than anyone can watch in a day)</b>' : ''}.</li>` : ''; })()}
-      <li><b>Revisions compound.</b> Every video you watch adds four revisions. When days are skipped, they pile up, recall falls, and each revision takes longer: the time you save by skipping comes back with interest.</li>
-      <li><b>The last weeks get squeezed.</b> Late starts mean shorter gaps between rounds and less time for grand tests before ${fmtDay(st.exam)}.</li>
+      ${real ? `<li><b>At what you actually do</b>, ${sn} ends ${real.finish ? `${fmtDayFar(real.finish)}${real.late ? `, <b class="bad-t">${plural(real.late, 'study day')} late</b>` : ', on time'}${real.r2 ? `, and ${col4.toLowerCase()} ${fmtDayFar(real.r2)}` : ''}` : '<b class="bad-t">more than 10 years from now</b>'}. Your deadline needs <b>${mins(m.perDay)}</b> every study day${PI.perDay > 0 ? `, ${(Math.round(m.perDay / PI.perDay * 10) / 10)}× what you do` : ''}.</li>` : ''}
+      ${(() => { const x = scen.find(y => y.s === 1); return x ? `<li><b>Skipping even 1 day a week</b> ends ${sn} ${fmtDayFar(x.finish)}${x.late ? `, ${plural(x.late, 'study day')} late` : ''}. To skip that often and still finish on time, the days you study need <b>${mins(x.catchUp)}</b> of video each${x.catchUp / m.planSpeed > 14 * 60 ? ' <b class="bad-t">(more than anyone can watch in a day)</b>' : ''}.</li>` : ''; })()}
+      <li><b>Revisions squeeze against the exam.</b> You have ${plural(revs, 'note revision')} planned after ${sn}. Every late study day on the first read eats directly into your revision window before ${fmtDay(st.exam)}.</li>
+      <li><b>The last weeks get squeezed.</b> Late finishes leave less room for grand tests and the mistakes diary before ${fmtDay(st.exam)}.</li>
     </ul>
-  </section>
-
-
-`,
+  </section>`,
     patterns: `  ${sectionH('Patterns', 'from your own data')}
   <section class="card">
     <ul class="conseq">

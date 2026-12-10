@@ -3,7 +3,7 @@
 // study, day by day, against what each day needs. Enter duty and pick or fill each day's lectures
 // right here; a day's timeline is on its Day page. What a day needs is in video runtime + revision
 // limits (as on Today); what it takes out of the free hours is the videos at your pace + revisions.
-import { S, VIDS, BY, SUBJECTS, prog, save, metrics, today, addDays, weekStart, dow, isRest, weekHours, sleepGuess, speedLabel, shiftsOf, shiftMins, h, mins, plural, fmtDow, fmtDay, subjDot } from '../core.js';
+import { S, VIDS, BY, SUBJECTS, activeVid, prog, save, metrics, today, addDays, weekStart, dow, isRest, weekHours, sleepGuess, speedLabel, shiftsOf, shiftMins, h, mins, plural, fmtDow, fmtDay, subjDot } from '../core.js';
 import { openSheet, closeSheet, toast, seg } from '../ui.js';
 import { covered } from './planner.js';
 import { dutyShort } from './duty.js';
@@ -38,13 +38,13 @@ export function weekPlanner() {
   const lost = W.days.filter(x => x.lost > 0);
   // Fits = the time the days take (videos at your pace + revisions) against their free time, to the minute.
   const spare = W.free - W.time, short = W.days.filter(x => x.time > x.free);
-  const need = !W.need ? `<p class="pw-need muted">${m.remaining > 0 ? 'Nothing new or due on these days.' : 'WOR is watched, and no revision is due on these days.'}</p>`
+  const need = !W.need ? `<p class="pw-need muted">${m.remaining > 0 ? 'Nothing new or due on these days.' : 'The first read is done, and no revision is due on these days.'}</p>`
     : `<p class="pw-need">Needs <b class="num">${mins(W.need)}</b>${W.rev && W.fresh ? ` (${mins(W.fresh)} new + ${mins(W.rev)} rev)` : W.rev ? ' rev' : ' new'}${W.fresh ? ` · <b class="num">${mins(W.time)}</b> at ${speedLabel(m)}` : ''}: ${spare >= 0
       ? `<b class="good-t">Fits${spare ? `, +${mins(spare)} spare` : ' exactly'}.</b>${short.length ? ` ${andList(short.map(x => dname(x.d)))} tight — Fill balances.` : ''}`
       : `<b class="bad-t">${mins(-spare)} short of free time.</b>`}</p>`;
 
   const rows = W.days.map(x => {
-    const d = x.d, ids = (S.plan[d] || []).filter(id => BY[id]), cov = covered(m, d, ids), rest = isRest(d), over = x.time > x.free;
+    const d = x.d, ids = (S.plan[d] || []).filter(activeVid), cov = covered(m, d, ids), rest = isRest(d), over = x.time > x.free;
     // A shift that runs past midnight counts on both days, so say where the morning's duty came from.
     const own = S.duty[d], night = shiftsOf(S.duty[addDays(d, -1)]).some(z => +z.from.slice(0, 2) * 60 + +z.from.slice(3, 5) + shiftMins(z) > 1440);
     const mine = typeof own === 'number' ? own > 0 : shiftsOf(own).length > 0;

@@ -2,7 +2,7 @@
 // counts its tag, and all the cards under it, as hit. Card counts come from your Anki export
 // (js/data-anki.js, made by tools/anki_map.py); the mapping is automatic, so some cards sit
 // under a neighbouring video. Fix those in Anki as you meet them.
-import { S, VIDS, SUBJECTS, ANKI, ankiOf, pgTag, usePg, prog, save, ankiQuery, h, pctOf, roundTo, plural, fmtDayYear, subjDot, subjHue } from '../core.js';
+import { S, D, BY, ANKI, ankiOf, pgTag, usePg, prog, save, ankiQuery, h, pctOf, roundTo, plural, fmtDayYear, subjDot, subjHue } from '../core.js';
 import { ICON, sectionH } from '../ui.js';
 import { chapterCounts } from './pyt.js';
 
@@ -70,8 +70,8 @@ export function ankiBlock(v) {
 function bulkQuery(vs, suspended) {
   if (!usePg()) return ankiQuery(vs, suspended);
   const ids = new Set(vs.map(v => v.id)), parts = [];
-  for (const s of SUBJECTS) {
-    const sv = VIDS.filter(v => v.subject === s), mine = sv.filter(v => ids.has(v.id));
+  for (const s of D.subjects) {
+    const sv = D.videos.filter(v => v.subject === s), mine = sv.filter(v => ids.has(v.id));
     if (!mine.length) continue;
     if (mine.length === sv.length) parts.push(pgTag(sv[0]).split('::').slice(0, 2).join('::') + '::*');
     else parts.push(...mine.map(v => pgTag(v).replace(/::(\d+)_[^:]*$/, '::$1_*')));
@@ -150,14 +150,14 @@ export function libraryCard() {
 export function view() {
   if (!ANKI) return { title: 'Anki tags', html: `<section class="card empty"><div class="ei">🗂️</div><div class="e1">No Anki data yet</div>Export your collection with tools/anki_export.py, then run tools/anki_map.py.</section>` };
   const subj = S.ui.ankiSubj || '';
-  const all = VIDS.map(v => ({ v, a: ankiOf(v) || {}, done: !!prog(v.id).fr }));
+  const all = D.videos.map(v => ({ v, a: ankiOf(v) || {}, done: !!prog(v.id).fr }));
   const sum = (xs, k) => xs.reduce((t, x) => t + (x.a[k] || 0), 0);
   const hit = all.filter(x => x.done);
   const cards = sum(all, 'c'), cardsHit = sum(hit, 'c');
   const qs = sum(all, 'qc'), qsHit = sum(hit, 'qc');
   const frac = cards ? cardsHit / cards : 0;
   const list = subj ? all.filter(x => x.v.subject === subj) : all;
-  const groups = SUBJECTS.map(s => list.filter(x => x.v.subject === s)).filter(g => g.length);
+  const groups = D.subjects.map(s => list.filter(x => x.v.subject === s)).filter(g => g.length);
   const mode = S.ui.ankiMode || 'overview';
   const seg = `<div class="seg pyt-mode">${[['overview', 'Overview'], ['videos', 'By video']].map(([k, l]) => `<button data-act="ak-mode" data-v="${k}" aria-pressed="${mode === k}">${l}</button>`).join('')}</div>`;
   if (mode === 'overview' && ANKI.summary) return { title: 'Anki', meta: `From your export · ${fmtDayYear(ANKI.made)}`, html: seg + overview(hit) };
@@ -169,7 +169,7 @@ export function view() {
     <div class="row" style="gap:16px">
       <div class="ak-ring" style="--p:${frac * 100}"><b class="num">${pctOf(cardsHit, cards)}</b><span>of cards</span></div>
       <div class="grow">
-        <div class="t"><b class="num">${hit.length}</b> of ${VIDS.length} tags hit</div>
+        <div class="t"><b class="num">${hit.length}</b> of ${D.videos.length} tags hit</div>
         <div class="small muted num">${cardsHit.toLocaleString('en-IN')} of ${cards.toLocaleString('en-IN')} study cards are under videos you've watched</div>
         <div class="small muted num">${qsHit.toLocaleString('en-IN')} of ${qs.toLocaleString('en-IN')} MCQ cards (frozen deck) unlocked</div>
       </div>
@@ -202,7 +202,7 @@ export function view() {
       <span class="grow"><b>I've added the PG27 tags in Anki</b><br><span class="small muted">Then every search in the app uses one tag per video. Before that, searches use the old draft tags.</span></span></label>
   </section>
 
-  <div class="chips scroll-x" style="margin:6px 0">${[['', 'All'], ...SUBJECTS.map(s => [s, s])].map(([val, l]) =>
+  <div class="chips scroll-x" style="margin:6px 0">${[['', 'All'], ...D.subjects.map(s => [s, s])].map(([val, l]) =>
     `<button class="chip" data-act="ak-subj" data-v="${h(val)}" aria-pressed="${subj === val}"${val ? ` style="--h:${subjHue(val)}"` : ''}>${val ? subjDot(val) : ''}${h(l)}</button>`).join('')}</div>
 
   ${groups.map(g => {
@@ -222,7 +222,7 @@ export function view() {
 
 export const actions = {
   'ak-pick': el => { const k = el.dataset.v; pick.off.has(k) ? pick.off.delete(k) : pick.off.add(k); },
-  'ak-all': () => { const v = VIDS.find(x => x.id === pick.vid); const items = pickItems(v); pick.off = pick.off.size ? new Set() : new Set(items.map(x => x.k)); },
+  'ak-all': () => { const v = BY[pick.vid]; const items = pickItems(v); pick.off = pick.off.size ? new Set() : new Set(items.map(x => x.k)); },
   'ak-susp': el => { pick.susp = el.dataset.v === '1'; },
   anki: () => { S.ui.ankiBack = S.ui.tab === 'anki' ? S.ui.ankiBack : S.ui.tab; S.ui.tab = 'anki'; return 'enter'; },
   'ak-mode': el => { S.ui.ankiMode = el.dataset.v; },

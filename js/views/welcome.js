@@ -1,5 +1,5 @@
-// First launch on a new phone: set your own dates, speed and what you've already watched.
-import { S, VIDS, SUBJECTS, DOW, DOW_LONG, SPEEDS, save, today, studyDays, mergeState, replaceState, h, mins, sp, fmtDayYear, subjDot, subjHue } from '../core.js';
+// First launch on a new phone: set your own source, revisions, dates, speed and what you've already watched.
+import { S, VIDS, SUBJECTS, SOURCES, MAX_REVS, btrReady, srcName, revCount, roadmap, DOW, DOW_LONG, SPEEDS, save, today, studyDays, mergeState, replaceState, h, mins, sp, plural, fmtDayYear, subjDot, subjHue } from '../core.js';
 import { toast, confetti } from '../ui.js';
 import { isInstalled, isIOS } from '../notify.js';
 
@@ -16,17 +16,17 @@ function perDay() {
 }
 
 function screen() {
-  const st = S.settings;
+  const st = S.settings, sn = h(srcName()), revs = revCount();
   const dots = `<div class="wl-dots">${[0, 1, 2, 3].map(i => `<i class="${i === step ? 'on' : i < step ? 'past' : ''}"></i>`).join('')}</div>`;
   if (step === 0) {
     return `<div class="wl-body">
       <div class="wl-logo"><svg viewBox="0 0 116 116"><circle cx="58" cy="58" r="44" class="track"/><circle cx="58" cy="58" r="44" class="bar" stroke-dasharray="276" stroke-dashoffset="70"/><path d="M40 60l12 12 26-28" class="tick"/></svg></div>
       <h1>PG 2027</h1>
-      <p class="wl-lead">Your NEET PG plan: every Marrow WOR video, a first read plus four revisions of each, and a daily target you can actually finish.</p>
+      <p class="wl-lead">Your NEET PG plan: Marrow WOR, CoreBTR or both for your first read, followed by 1–8 revisions from your notes, and a daily target you can actually finish.</p>
       <ul class="wl-feats">
-        <li><b>📅</b><span><strong>Plan your days</strong>Pick the lectures for each day against the hours it needs.</span></li>
-        <li><b>🧠</b><span><strong>Revise on schedule</strong>Recall first, then revise against a shrinking time limit.</span></li>
-        <li><b>🎯</b><span><strong>Track tests and mistakes</strong>Every wrong answer pulls its topic back for revision.</span></li>
+        <li><b>📅</b><span><strong>Choose your first read</strong>WOR, CoreBTR, or WOR first then CoreBTR.</span></li>
+        <li><b>🧠</b><span><strong>Revise from notes</strong>Default 4 note revisions after your first read (up to 8), checked against your exam date; log early any day.</span></li>
+        <li><b>🎯</b><span><strong>Track tests and mistakes</strong>Every wrong answer ties back to its topic.</span></li>
       </ul>
     </div>
     <div class="wl-foot">${dots}
@@ -35,16 +35,21 @@ function screen() {
     </div>`;
   }
   if (step === 1) {
-    const pd = perDay();
+    const pd = perDay(), F = roadmap().fit;
     return `<div class="wl-body">
-      <div class="wl-step">Step 1 of 2</div><h2>Your dates</h2>
-      <div class="field"><label for="wl-start">Starting WOR on</label><input id="wl-start" type="date" value="${st.start}"></div>
-      <div class="field"><label for="wl-target">Finish the first watch by</label><input id="wl-target" type="date" value="${st.target}"></div>
+      <div class="wl-step">Step 1 of 2</div><h2>Your plan &amp; dates</h2>
+      <div class="field"><span class="lbl">First read</span><div class="seg">${SOURCES.map(([k, l]) => `<button data-act="wl-src" data-v="${k}" aria-pressed="${(st.frSource || 'wor') === k}">${h(l)}</button>`).join('')}</div>
+        ${(st.frSource && st.frSource !== 'wor' && !btrReady()) ? '<p class="hint warn-t">CoreBTR list can be added in Settings right after setup (WOR is used until then).</p>' : ''}</div>
+      <div class="field"><span class="lbl">Revisions intended (from notes, after first read)</span>
+        <div class="seg">${Array.from({ length: MAX_REVS }, (_, i) => i + 1).map(n => `<button data-act="wl-revs" data-v="${n}" aria-pressed="${n === revs}">${n}</button>`).join('')}</div>
+        <p class="hint">${F.ok ? `<span class="good-t">✓ ${plural(F.n, 'revision')} finish by ${fmtDayYear(F.end)}</span> (${plural(F.spare, 'study day')} before exam).` : `<span class="bad-t">⚠ ${plural(F.n, 'revision')} end ${fmtDayYear(F.end)}</span> (${plural(F.over, 'study day')} after exam · ${F.maxFit} fit at 3h/day).`}</p></div>
+      <div class="field"><label for="wl-start">Starting ${sn} on</label><input id="wl-start" type="date" value="${st.start}"></div>
+      <div class="field"><label for="wl-target">Finish ${sn} first watch by</label><input id="wl-target" type="date" value="${st.target}"></div>
       <div class="field"><label for="wl-exam">Exam date (estimate)</label><input id="wl-exam" type="date" value="${st.exam}">
         <p class="hint">NBEMS hasn't announced NEET PG 2027 yet. You can change this any time.</p></div>
       <div class="field"><span class="lbl">Rest days</span><div class="days">${DOW.map((d, i) => `<button data-act="wl-rest" data-v="${i}" aria-pressed="${st.rest.includes(i)}" aria-label="${DOW_LONG[i]}">${d}</button>`).join('')}</div></div>
       <div class="field"><span class="lbl">Usual watching speed</span><div class="seg">${SPEEDS.map(s => `<button data-act="wl-speed" data-v="${s}" aria-pressed="${s === st.speed}">${sp(s)}</button>`).join('')}</div></div>
-      <div class="wl-calc"><b class="num">${mins(pd)}</b><span>of new videos a study day to finish by ${fmtDayYear(st.target)} (${mins(pd / st.speed)} of watching at ${sp(st.speed)})${pd / st.speed > 360 ? ' — that\'s a lot. Try a later date.' : ''}</span></div>
+      <div class="wl-calc"><b class="num">${mins(pd)}</b><span>of new videos a study day to finish ${sn} by ${fmtDayYear(st.target)} (${mins(pd / st.speed)} of watching at ${sp(st.speed)})${pd / st.speed > 360 ? ' — that\'s a lot. Try a later date.' : ''}</span></div>
     </div>
     <div class="wl-foot">${dots}<div class="btns"><button class="btn" data-act="wl-back">Back</button><button class="btn primary" data-act="wl-next">Next</button></div></div>`;
   }
@@ -83,6 +88,8 @@ function readDates() {
 export const actions = {
   'wl-next': () => { if (step === 1 && !readDates()) return; step++; },
   'wl-back': () => { if (step === 1) readDates(); step = Math.max(0, step - 1); },
+  'wl-src': e => { readDates(); S.settings.frSource = e.dataset.v; save(); },
+  'wl-revs': e => { readDates(); S.settings.revs = +e.dataset.v; save(); },
   'wl-rest': e => { readDates(); const i = +e.dataset.v, r = S.settings.rest; const n = r.includes(i) ? r.filter(x => x !== i) : [...r, i]; if (n.length <= 6) S.settings.rest = n; save(); },
   'wl-speed': e => { readDates(); S.settings.speed = +e.dataset.v; save(); },
   'wl-subject': e => { const s = e.dataset.v; done.has(s) ? done.delete(s) : done.add(s); },

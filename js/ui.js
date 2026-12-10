@@ -1,5 +1,5 @@
 // Shared bits of UI: rings, list rows, the bottom sheet, toasts.
-import { S, prog, PASSES, metrics, passMins, h, mins, sp, fmtDow, subjDot } from './core.js';
+import { S, prog, PASSES, frSource, metrics, passMins, h, mins, sp, fmtDow, subjDot } from './core.js';
 export const clockTime = iso => new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }).toLowerCase();
 
 export const CHECK = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
@@ -38,17 +38,18 @@ export function miniRing(frac, cls = '') {
 }
 
 export function revPill(p) {
-  let n = 0; for (const k of PASSES.slice(1)) if (p[k]) n++; // R1–R4 done
+  let n = 0; for (const k of PASSES.slice(1)) if (p[k]) n++;
   return n ? `<span class="pill good">R${n}</span>` : '';
 }
 
 // A lecture in a list: its runtime first (what targets count), then about how long it takes you at
 // the pace the planner uses (the same speed it's labelled with).
 export function videoItem(v, { showSubject = false, showBlock = true, note = '' } = {}) {
-  const p = prog(v.id), done = !!p.fr;
+  const p = prog(v.id), done = !!p.fr, both = frSource() === 'both';
   const bits = [];
+  if (both) bits.push(`<span class="src-tag ${v.src}">${v.src === 'btr' ? 'BTR' : 'WOR'}</span>`);
   if (showSubject) bits.push(h(v.subject));
-  if (showBlock && !done) bits.push(`Block ${v.block}`);
+  if (showBlock && !done && v.block != null) bits.push(`Block ${v.block}`);
   if (done) bits.push(`<span class="stamp">✓ Watched ${fmtDow(p.fr.d)}${p.fr.t ? ` · ${clockTime(p.fr.t)}` : ''}</span> ${p.fr.m != null ? mins(p.fr.m) : `~${mins(passMins(v, p.fr))}`}`);
   else { const s = metrics().planSpeed; bits.push(`${mins(v.mins)} · ~${mins(v.mins / s)} at ${sp(s)}`); }
   if (note) bits.push(`<span class="warn-t">${h(note)}</span>`);
@@ -236,8 +237,9 @@ export function syncSegs(root = document) {
 let sheetFn = null;
 export function openSheet(fn) {
   const existing = document.querySelector('#sheet-root .sheet:not(.leave)');
-  const swap = !!existing && sheetFn && sheetFn !== fn;
+  const prev = sheetFn, swap = !!existing && sheetFn && sheetFn !== fn;
   sheetFn = fn;
+  if (prev && prev !== fn) document.dispatchEvent(new CustomEvent('pg27:sheetclose', { detail: prev }));
   if (swap) {
     const content = existing.querySelector('.sheet-content');
     if (content) {
@@ -253,7 +255,9 @@ export function openSheet(fn) {
   renderSheet(true);
 }
 export function closeSheet() {
+  const prev = sheetFn;
   sheetFn = null; document.body.classList.remove('locked');
+  if (prev) document.dispatchEvent(new CustomEvent('pg27:sheetclose', { detail: prev }));
   const root = document.getElementById('sheet-root'), sh = root.querySelector('.sheet');
   if (!sh || matchMedia('(prefers-reduced-motion: reduce)').matches) { root.innerHTML = ''; return; }
   // Keep the old sheet on screen just long enough to slide away; a new sheet replaces it at once.
@@ -329,9 +333,10 @@ function dragToClose(sh, scrim) {
     sh.classList.remove('dragging');
     if (!wasEngaged) return;
     if (d > 95 || (d > 28 && v > 0.55)) {
-      const root = document.getElementById('sheet-root');
+      const root = document.getElementById('sheet-root'), prev = sheetFn;
       sheetFn = null;
       document.body.classList.remove('locked');
+      if (prev) document.dispatchEvent(new CustomEvent('pg27:sheetclose', { detail: prev }));
       root.querySelectorAll('[data-act]').forEach(el => el.removeAttribute('data-act'));
       sh.style.transition = 'transform .24s cubic-bezier(.32, .72, 0, 1)';
       sh.style.transform = 'translate3d(0, 105%, 0)';

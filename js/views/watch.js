@@ -15,16 +15,19 @@ const readyLeft = () => S.watch ? Math.max(0, (S.watch.readyEnds - now()) / 1000
 
 function html() {
   const w = S.watch, v = BY[w.id];
+  if (!v) { delete S.watch; return ''; }
+  const isBtr = v.src === 'btr', appName = isBtr ? 'CoreBTR' : 'Marrow';
+  const appUrl = isBtr ? (S.settings.btrUrl || 'https://corebtr.com/') : (S.settings.marrowUrl || 'https://www.marrow.com/');
   const head = `<button class="icon-btn fx" data-act="watch-min" aria-label="Minimise">${ICON.down}</button>
-    <div class="f-kind">${subjDot(v.subject)}${h(v.subject)}</div>
+    <div class="f-kind">${subjDot(v.subject)}${h(v.subject)} · ${isBtr ? 'CoreBTR' : 'WOR'}</div>
     <div class="w-title">${h(v.title)}</div>`;
   if (w.phase === 'ready') {
     return `<div class="focus watch">${head}
       <div class="breath"><div class="b-orb"></div><div class="b-txt" id="w-breath">Breathe in</div></div>
       <div class="w-ready">Starting in <b class="num" id="w-ready">${clock(readyLeft())}</b></div>
-      <p class="f-hint">Open Marrow and find this video. The timer starts on its own.</p>
+      <p class="f-hint">Open ${appName} and find this video. The timer starts on its own.</p>
       <div class="f-actions">
-        <a class="btn" href="${h(S.settings.marrowUrl || 'https://www.marrow.com/')}" target="_blank" rel="noopener">${ICON.share}Open Marrow</a>
+        <a class="btn" href="${h(appUrl)}" target="_blank" rel="noopener">${ICON.share}Open ${appName}</a>
         <button class="btn primary" data-act="watch-go">Start now</button>
       </div>
       <button class="btn ghost danger" data-act="watch-cancel">Cancel</button></div>`;

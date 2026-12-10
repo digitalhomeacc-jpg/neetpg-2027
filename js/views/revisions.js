@@ -1,6 +1,6 @@
-// One screen per revision pass (R1–R4): every video with its due or done date, time limit
-// and the time it really took, plus totals. Times can be corrected right here.
-import { S, VIDS, PASSES, REV, BLOCK_GAP, blockMode, prog, passMins, passBudget, revInfo, save, today, h, mins, hrs, fmtDay, fmtDow, subjDot } from '../core.js';
+// One screen per revision pass (R1–R8): every topic with its due or done date, time limit
+// and the time it really took from your notes, plus totals. Times can be corrected right here.
+import { S, VIDS, PASSES, REV, BLOCK_GAP, afterMode, blockMode, srcName, prog, passMins, passBudget, revInfo, save, today, h, mins, hrs, fmtDay, fmtDow, subjDot } from '../core.js';
 import { openSheet, closeSheet, toast } from '../ui.js';
 
 // The limit the plan gives a pass on a day (30% less in the last six weeks before the exam).
@@ -13,14 +13,15 @@ function rows(k) {
     const p = prog(v.id), x = p[k], lim = limitOf(v, k, x?.d);
     if (x) return { v, state: 'done', date: x.d, lim, took: Math.round(passMins(v, x)), x }; // whole minutes, as shown
     const r = revInfo(v, t);
-    if (r?.k === k && r.waiting) return { v, state: 'waiting', date: null, lim: r.budget, took: null };
+    if (r?.k === k && r.waiting) return { v, state: 'waiting', date: null, lim: r.budget, took: null, afterFr: r.afterFr };
     if (r?.k === k) return { v, state: r.due < t ? 'overdue' : r.due === t ? 'today' : 'due', date: r.due, lim: r.budget, took: null, over: r.overdue };
     return { v, state: p.fr ? 'later' : 'unwatched', date: null, lim, took: null };
   });
 }
 
 export function view() {
-  const k = S.ui.revTab || 'r1';
+  const revPasses = PASSES.slice(1);
+  const k = revPasses.includes(S.ui.revTab) ? S.ui.revTab : 'r1';
   const all = rows(k);
   const show = S.ui.revShow || 'active';
   const list = all.filter(r => show === 'all' ? true : show === 'done' ? r.state === 'done' : ['overdue', 'today', 'due', 'waiting', 'done'].includes(r.state));
@@ -32,24 +33,25 @@ export function view() {
   const taken = done.reduce((a, r) => a + r.took, 0);
   const pending = all.filter(r => ['overdue', 'today'].includes(r.state)); // due now: today's and overdue
   const over = done.filter(r => r.took > r.lim * 1.15).length;
-  const counts = Object.fromEntries(PASSES.slice(1).map(kk => [kk, VIDS.filter(v => prog(v.id)[kk]).length]));
+  const counts = Object.fromEntries(revPasses.map(kk => [kk, VIDS.filter(v => prog(v.id)[kk]).length]));
   const stateTxt = r => r.state === 'done' ? `<span class="good-t">✓ ${fmtDow(r.date)}</span>`
     : r.state === 'overdue' ? `<span class="bad-t">${r.over}d overdue</span>`
-    : r.state === 'today' ? '<b>Due today</b>' : r.state === 'due' ? `Planned ${fmtDay(r.date)}` : r.state === 'waiting' ? `<span class="faint">When ${h(r.v.subject)} is ready</span>` : r.state === 'later' ? '<span class="faint">After the pass before</span>' : '<span class="faint">Not watched</span>';
+    : r.state === 'today' ? '<b>Due today</b>' : r.state === 'due' ? `Planned ${fmtDay(r.date)}` : r.state === 'waiting' ? `<span class="faint">${r.afterFr ? 'After first read' : `When ${h(r.v.subject)} is ready`}</span>` : r.state === 'later' ? '<span class="faint">After the pass before</span>' : '<span class="faint">Not watched</span>';
   return {
     title: 'Revisions',
-    meta: `${PASSES.slice(1).map(kk => `${kk.toUpperCase()} ${counts[kk]}`).join(' · ')} of ${VIDS.length}`,
+    meta: `${revPasses.map(kk => `${kk.toUpperCase()} ${counts[kk]}`).join(' · ')} of ${VIDS.length}`,
     html: `
-  <div class="seg rv-tabs">${PASSES.slice(1).map(kk => `<button data-act="rv-tab" data-v="${kk}" aria-pressed="${kk === k}">${kk.toUpperCase()}</button>`).join('')}</div>
+  <div class="seg rv-tabs">${revPasses.map(kk => `<button data-act="rv-tab" data-v="${kk}" aria-pressed="${kk === k}">${kk.toUpperCase()}</button>`).join('')}</div>
   <section class="card">
     <div class="stats" style="margin:0">
       <div class="stat"><div class="v num">${hrs(totalLimit)}</div><div class="k">total time limit (all ${VIDS.length})</div></div>
       <div class="stat ${taken > doneLimit * 1.15 ? 'warn' : 'good'}"><div class="v num">${hrs(taken)}</div><div class="k">total time taken (${done.length} done)</div></div>
       <div class="stat"><div class="v num">${hrs(pending.reduce((a, r) => a + r.lim, 0))}</div><div class="k">${pending.length} due now (today and overdue)</div></div>
     </div>
-    <p class="hint">${k.toUpperCase()} gets ${Math.round(REV[k].budget * 100)}% of each video's runtime (30% less in the last six weeks before the exam). ${blockMode() ? `Revised by subject: a subject's ${k.toUpperCase()} opens ${BLOCK_GAP[k]} days after it finished ${k === 'r1' ? 'its first watch' : PASSES[PASSES.indexOf(k) - 1].toUpperCase()}. Start any one early to revise ahead.` : ''} ${done.length ? `Done ones used ${Math.round((taken / Math.max(1, doneLimit)) * 100)}% of their limits${over ? `, ${over} ran over` : ''}.` : ''} Tap a time to enter what it really took.</p>
+    <p class="hint">${k.toUpperCase()} is from your notes (not videos), budgeted at ${Math.round(REV[k].budget * 100)}% of each topic's runtime (30% less in the last six weeks). ${afterMode() ? `Scheduled after your ${h(srcName())} first read is done; on any day you choose to revise early (e.g. right after finishing a subject), tap <b>Log a revision</b> below.` : blockMode() ? `Revised by subject: a subject's ${k.toUpperCase()} opens ${BLOCK_GAP[k]} days after it finished ${k === 'r1' ? 'its first watch' : PASSES[PASSES.indexOf(k) - 1].toUpperCase()}.` : ''} ${done.length ? `Done ones used ${Math.round((taken / Math.max(1, doneLimit)) * 100)}% of their limits${over ? `, ${over} ran over` : ''}.` : ''} Tap a time to enter what it really took.</p>
+    <button class="btn primary block" data-act="log-rev" style="margin-top:10px">✍️ Log a revision (subject or topic)</button>
   </section>
-  <div class="chips" style="margin:6px 0">${[['active', 'Due & done'], ['done', 'Done only'], ['all', 'All videos']].map(([v, l]) => `<button class="chip" data-act="rv-show" data-v="${v}" aria-pressed="${show === v}">${l}</button>`).join('')}</div>
+  <div class="chips" style="margin:6px 0">${[['active', 'Due & done'], ['done', 'Done only'], ['all', 'All topics']].map(([v, l]) => `<button class="chip" data-act="rv-show" data-v="${v}" aria-pressed="${show === v}">${l}</button>`).join('')}</div>
   ${list.length ? `<div class="card flush rtable">
     <div class="rt-row rt-head"><span>Topic</span><span>Date</span><span class="num">Limit</span><span class="num">Taken</span></div>
     ${list.map(r => `<div class="rt-row ${r.state}">
@@ -60,7 +62,7 @@ export function view() {
         : ['overdue', 'today', 'due', 'waiting'].includes(r.state) ? `<button class="rt-go" data-act="revise" data-id="${r.v.id}">Start</button>` : '<span class="faint">—</span>'}
     </div>`).join('')}
     <div class="rt-row rt-foot"><span>Total (${list.length})</span><span></span><span class="num">${mins(list.reduce((a, r) => a + r.lim, 0))}</span><span class="num">${mins(list.reduce((a, r) => a + (r.took || 0), 0))}</span></div>
-  </div>` : `<section class="card empty"><div class="ei">🧠</div><div class="e1">No ${k.toUpperCase()}s yet</div>${k === 'r1' ? (blockMode() ? `A subject's R1 opens ${BLOCK_GAP.r1} days after you've watched all its videos.` : `R1 falls due ${REV.r1.gap} days after you first watch a video.`) : `${k.toUpperCase()} comes after ${PASSES[PASSES.indexOf(k) - 1].toUpperCase()}.`}</section>`}`,
+  </div>` : `<section class="card empty"><div class="ei">🧠</div><div class="e1">No ${k.toUpperCase()}s yet</div>${k === 'r1' ? (afterMode() ? `Revisions begin from your notes once ${h(srcName())} first read is done — or tap <b>Log a revision</b> above on any day you revise a finished subject.` : blockMode() ? `A subject's R1 opens ${BLOCK_GAP.r1} days after you've watched all its videos.` : `R1 falls due ${REV.r1.gap} days after you first watch a video.`) : `${k.toUpperCase()} comes after ${PASSES[PASSES.indexOf(k) - 1].toUpperCase()}.`}</section>`}`,
   };
 }
 
@@ -77,7 +79,7 @@ export const actions = {
   'revisions': el => { S.ui.revBack = S.ui.tab === 'revisions' ? S.ui.revBack : S.ui.tab; S.ui.tab = 'revisions'; if (el?.dataset?.v) S.ui.revTab = el.dataset.v; closeSheet(); return 'enter'; },
   'rv-tab': el => { S.ui.revTab = el.dataset.v; },
   'rv-show': el => { S.ui.revShow = el.dataset.v; },
-  'rv-edit': el => { edit = { id: el.dataset.id, k: S.ui.revTab || 'r1', val: null }; openSheet(editBody); },
+  'rv-edit': el => { const revPasses = PASSES.slice(1), k = revPasses.includes(S.ui.revTab) ? S.ui.revTab : 'r1'; edit = { id: el.dataset.id, k, val: null }; openSheet(editBody); },
   // Keep the number in state: every tap redraws the panel.
   'rv-plus': el => { const i = document.getElementById('rv-real'); edit.val = Math.max(1, (+i.value || 0) + +el.dataset.v); },
   'rv-edit-save': () => {

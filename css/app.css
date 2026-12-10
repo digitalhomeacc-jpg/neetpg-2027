@@ -529,8 +529,11 @@ input::-webkit-date-and-time-value { text-align: right; min-height: 1.2em; }
 .mz-tiles button[data-l="2"] { background: hsl(var(--h) 70% 55% / .56); }
 .mz-tiles button[data-l="3"] { background: hsl(var(--h) 70% 55% / .68); }
 .mz-tiles button[data-l="4"] { background: hsl(var(--h) 70% 55% / .75); }
-.mz-tiles button[data-l="5"] { background: hsl(var(--h) 78% 55%); box-shadow: 0 0 6px hsl(var(--h) 78% 55% / .7); } /* first read + all 4 revisions */
-.mz-tiles button[data-l="6"] { background: hsl(var(--h) 78% 55%); box-shadow: 0 0 6px hsl(var(--h) 78% 55% / .7); }
+.mz-tiles button[data-l="5"],
+.mz-tiles button[data-l="6"],
+.mz-tiles button[data-l="7"],
+.mz-tiles button[data-l="8"],
+.mz-tiles button[data-l="9"] { background: hsl(var(--h) 78% 55%); box-shadow: 0 0 6px hsl(var(--h) 78% 55% / .7); }
 .mz-key { display: flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--faint); margin-top: 14px; }
 .mz-key i { width: 12px; height: 12px; border-radius: 3px; background: var(--accent); }
 
@@ -1237,6 +1240,17 @@ button.wd { font: inherit; color: inherit; background: none; border: 0; padding:
 .road-exam b { font-size: 15px; }
 .road-note { margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--warn-soft); font-size: 13px; line-height: 1.45; }
 .p4b { background: #9b7fd1; color: #9b7fd1; }
+.p6 { background: #e06d53; color: #e06d53; }
+.p7 { background: #d95b82; color: #d95b82; }
+.p8 { background: #4fb3a5; color: #4fb3a5; }
+.p9 { background: #8aa34b; color: #8aa34b; }
+.road-picks { margin-bottom: 10px; }
+.fit-banner { margin: 10px 0 4px; padding: 10px 12px; border-radius: 11px; font-size: 13.5px; line-height: 1.45; border: 1px solid transparent; }
+.fit-banner.ok { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 32%, transparent); }
+.fit-banner.bad { background: var(--bad-soft); border-color: color-mix(in srgb, var(--bad) 35%, transparent); }
+.src-tag { display: inline-block; padding: 1px 5px; border-radius: 5px; font-size: 10.5px; font-weight: 700; letter-spacing: .03em; vertical-align: 1px; }
+.src-tag.wor { background: var(--accent-soft); color: var(--accent); }
+.src-tag.btr { background: var(--warn-soft); color: var(--warn); }
 .road-bar { margin-top: 40px; }
 .road-ex:nth-of-type(even) { top: -36px; }
 .road-ex span { background: var(--surface); padding: 0 3px; border-radius: 3px; }

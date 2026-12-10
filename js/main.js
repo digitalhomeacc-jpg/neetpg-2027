@@ -49,7 +49,8 @@ function quickActions() {
       <li class="item"><span class="rbadge" style="--h:215">${ICON.test}</span><button class="open" data-act="qa-test"><div class="t">Log a test</div><div class="s">Grand test, subject test or PYQ set</div></button></li>
       <li class="item"><span class="rbadge" style="--h:0">${ICON.bug}</span><button class="open" data-act="qa-mistake"><div class="t">Log a mistake</div><div class="s">Pulls that video's next revision forward</div></button></li>
       <li class="item"><span class="rbadge" style="--h:45">📌</span><button class="open" data-act="qa-pins"><div class="t">High-yield sheet</div><div class="s">Facts you've pinned, by subject</div></button></li>
-      <li class="item"><span class="rbadge" style="--h:160">🔁</span><button class="open" data-act="revisions" data-v="r1"><div class="t">Revisions</div><div class="s">R1–R4 with dates, limits and time taken</div></button></li>
+      <li class="item"><span class="rbadge" style="--h:160">✍️</span><button class="open" data-act="log-rev"><div class="t">Log a revision</div><div class="s">Record a subject or topic revised from notes on any day</div></button></li>
+      <li class="item"><span class="rbadge" style="--h:160">🔁</span><button class="open" data-act="revisions" data-v="r1"><div class="t">Revisions</div><div class="s">Note revisions with dates, limits and time taken</div></button></li>
       <li class="item"><span class="rbadge" style="--h:280">📚</span><button class="open" data-act="pyts"><div class="t">PYTs by priority</div><div class="s">Most, moderately and least important topics, and what was asked</div></button></li>
       <li class="item"><span class="rbadge" style="--h:200">🗂️</span><button class="open" data-act="qa-anki"><div class="t">Anki</div><div class="s">Cards tagged, deck-only, frozen, unsure; and by video</div></button></li>
       <li class="item"><span class="rbadge" style="--h:30">🕘</span><button class="open" data-act="qa-history"><div class="t">Change history</div><div class="s">Every change, with what it was before</div></button></li>
@@ -274,6 +275,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && sheetOpen(
 let deferred = false;
 const busyField = () => { const a = document.activeElement; return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.closest('#sheet-root, #view')); };
 document.addEventListener('pg27:render', () => { if (busyField()) { deferred = true; return; } render(); });
+document.addEventListener('pg27:sheetclose', e => { for (const m of MODULES) m.onSheetClose?.(e.detail); });
 document.addEventListener('focusout', () => { if (deferred) setTimeout(() => { if (deferred && !busyField()) { deferred = false; render(); } }, 0); });
 
 // Redraw when the app comes back, when midnight rolls over, and once a minute on live-time

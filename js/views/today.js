@@ -1,6 +1,6 @@
 import {
   today, S, VIDS, BY, PASSES, prog, metrics, forecast, currentPhase, isRest, addDays, weekStart, parse, DOW,
-  h, mins, sp, fmtDay, fmtDayLong, fmtDayYear, fmtDayFar, subjDot, subjHue, ankiQuery, vTags, ANKI, ankiOf, REASONS, plural,
+  h, mins, sp, fmtDay, fmtDayLong, fmtDayYear, fmtDayFar, subjDot, subjHue, ankiQuery, vTags, ANKI, ankiOf, REASONS, plural, srcName,
 } from '../core.js';
 import { ring, miniRing, videoItem, sectionH, ICON, more } from '../ui.js';
 import { focusPill } from './focus.js';
@@ -10,7 +10,7 @@ import { rehearsalCard, finalCard } from './extras.js';
 import { backlogCard } from './backlog.js';
 import { todayCard as dayCard } from './dayview.js';
 import { account } from '../sync.js';
-import { paceInfo, dayDiff, blockMode, exams, roadmap, needAtStart, dayNeed, speedLabel, overCap, pctOf } from '../core.js';
+import { paceInfo, dayDiff, blockMode, afterMode, revCount, activeVid, exams, roadmap, needAtStart, dayNeed, speedLabel, overCap, pctOf } from '../core.js';
 import { revTimeChips, upNextHtml } from './revtime.js';
 import { todayCard } from './pyt.js';
 
@@ -26,13 +26,13 @@ function catchUp(m, st) {
   // Whole minutes, so "+X" is exactly the difference of the two figures shown.
   const need = Math.round(m.perDay), now = Math.round(p.perDay);
   return `<section class="card catchup">
-    <div class="cu-h"><span class="pill warn" style="margin-bottom:6px">⚠️ Pace · ${mins(now)}/day since ${fmtDay(st.start)}</span><div>First watch ends ${when} (target need: <b>${mins(need)}/day</b>).</div></div>
+    <div class="cu-h"><span class="pill warn" style="margin-bottom:6px">⚠️ Pace · ${mins(now)}/day since ${fmtDay(st.start)}</span><div>The first read ends ${when} (target need: <b>${mins(need)}/day</b>).</div></div>
     <div class="cu-opts">
       ${m.overdue ? `<button class="cu-opt" data-act="plan-day" data-v="${addDays(m.t, 1)}"><b>${fmtDay(st.target)} passed · plan tomorrow</b><span>Up to ${mins(overCap(m.planSpeed))}/day at ${speedLabel(m)} (now ${mins(now)}) → ends ${roadmap().stages[0].to ? fmtDayFar(roadmap().stages[0].to) : 'soon'}.</span></button>`
         : need / m.planSpeed > HUMAN_MAX ? `<div class="cu-opt"><b>${fmtDay(st.target)} deadline can't fit</b><span>Needs ${mins(need)} video/day (${mins(need / m.planSpeed)} watching at ${speedLabel(m)}). Move the deadline below.</span></div>`
         : `<button class="cu-opt" data-act="plan-day" data-v="${addDays(m.t, 1)}"><b>+${mins(Math.max(0, need - now))} video a study day</b><span>Watch ${mins(need)}/day (now ${mins(now)}) + revisions to keep ${fmtDay(st.target)}. Plan tomorrow →</span></button>`}
       ${p.finish && p.finish < addDays(st.exam, -60) ? `<button class="cu-opt" data-act="cu-deadline" data-v="${p.finish}"><b>Move deadline to ${fmtDayFar(p.finish)}</b><span>Keep current ${mins(now)}/day pace; shifts later phases too.</span></button>`
-        : `<div class="cu-opt"><b>Daily pace has to go up</b><span>At ${mins(now)}/day, first watch ends ${p.finish ? `on ${fmtDayFar(p.finish)} (too close to ${fmtDayFar(st.exam)})` : 'too far away'}.</span></div>`}
+        : `<div class="cu-opt"><b>Daily pace has to go up</b><span>At ${mins(now)}/day, the first read ends ${p.finish ? `on ${fmtDayFar(p.finish)} (too close to ${fmtDayFar(st.exam)})` : 'too far away'}.</span></div>`}
       ${m.planSpeed < 2 ? `<button class="cu-opt" data-act="cu-speed"><b>Switch plan speed to 2×</b><span>Same ${mins(need)}/day takes ${mins(need / 2)} instead of ${mins(need / m.planSpeed)} (−${Math.round((1 - m.planSpeed / 2) * 100)}% vs ${sp(m.planSpeed)}).</span></button>` : ''}
     </div></section>`;
 }
@@ -110,7 +110,7 @@ export function view() {
   const spent = Math.round(m.realToday), clock = spent && spent !== real ? ` Time it took so far: ${mins(spent)}.` : '';
   const frac = goal ? real / goal : (real ? 1 : 0);
   const nDue = m.due.length;
-  if (m.remaining <= 0 && !nDue) { status = 'All caught up'; line = 'WOR is watched and no revisions are due today.'; }
+  if (m.remaining <= 0 && !nDue) { status = 'All caught up'; line = `${srcName()} is watched and no revisions are due today. Revise from your notes, then log it.`; }
   else if (m.restToday && !nDue) { status = 'Rest day'; line = real ? `You still put in ${mins(real)}.` : 'Nothing due today. Enjoy it.'; }
   else if (m.beforeStart && !nDue) { status = 'Not started yet'; line = `Your plan starts on ${fmtDayLong(st.start)}.${real ? ` You've already put in ${mins(real)}.` : ''}`; }
   else if (real >= goal) { status = 'Target done'; line = `${mins(real)} today. Anything extra lowers the days ahead.${clock}`; }
@@ -118,7 +118,7 @@ export function view() {
   else {
     status = `${mins(goal)} today`;
     const newPart = m.target > 0 ? `${mins(m.target)} of new videos ${m.overdue
-      ? `(${m.target < overCap(m.planSpeed) ? 'everything left' : `the most a day asks for: what 6h of watching covers at ${spTxt}`}): your ${fmtDay(st.target)} deadline has passed` : `to finish WOR by ${fmtDay(st.target)}`}` : '';
+      ? `(${m.target < overCap(m.planSpeed) ? 'everything left' : `the most a day asks for: what 6h of watching covers at ${spTxt}`}): your ${fmtDay(st.target)} deadline has passed` : `to finish ${srcName()} by ${fmtDay(st.target)}`}` : '';
     line = `${[nDue ? `${nDue} revision${nDue > 1 ? 's' : ''} (${mins(m.dueMins)})` : '', newPart].filter(Boolean).join(' + ')}.${m.restToday ? ' Rest day: no new videos.' : m.beforeStart ? ` New videos start on ${fmtDay(st.start)}.` : ''}`;
   }
 
@@ -130,15 +130,13 @@ export function view() {
   const todayPlan = fc[0] && fc[0].date === m.t ? fc[0].items : mineToday ? [] : (fc[0]?.items.slice(0, 2) || []);
   const bonus = !mineToday && !(fc[0] && fc[0].date === m.t);
   const tmr = addDays(m.t, 1);
-  const tmrIds = (S.plan[tmr] || []).filter(id => BY[id] && !prog(id).fr);
+  const tmrIds = (S.plan[tmr] || []).filter(id => activeVid(id) && !prog(id).fr);
   // Tomorrow's lectures and need in video runtime, the same figures as tomorrow's row on Plan.
   const tmrMins = tmrIds.reduce((a, id) => a + BY[id].mins, 0), tmrNeed = dayNeed(tmr).fresh;
   let nextHtml = '';
   for (const { v, carried } of todayPlan) nextHtml += videoItem(v, { showBlock: false, showSubject: true, note: carried ? 'carried over' : '' });
 
   const doneToday = VIDS.filter(v => PASSES.some(k => prog(v.id)[k]?.d === m.t));
-  const frTodayVids = doneToday.filter(v => prog(v.id).fr?.d === m.t);
-  const tagsToday = [...new Set(frTodayVids.flatMap(v => vTags(v)))];
   const openMistakes = S.mistakes.filter(x => !x.done);
   const reason = Object.fromEntries(REASONS);
   const lastTest = [...S.tests].sort((a, b) => b.date.localeCompare(a.date))[0];
@@ -173,7 +171,7 @@ export function view() {
       <button class="btn" data-act="day">🗓 Day</button>
     </div>
     <div class="stats">
-      <button class="stat ${behindCls}" data-act="past"><div class="v num">${m.remaining > 0 ? behindTxt : 'Done'}</div><div class="k">${m.remaining <= 0 ? 'WOR watched' : m.behind > 0 ? 'behind schedule' : m.behind < 0 ? 'ahead of schedule' : 'on schedule'}</div></button>
+      <button class="stat ${behindCls}" data-act="past"><div class="v num">${m.remaining > 0 ? behindTxt : 'Done'}</div><div class="k">${m.remaining <= 0 ? `${srcName()} watched` : m.behind > 0 ? 'behind schedule' : m.behind < 0 ? 'ahead of schedule' : 'on schedule'}</div></button>
       <div class="stat"><div class="v num">${mins(m.otherToday).replace(' min', 'm')}</div><div class="k">Anki & Qs today</div></div>
       <div class="stat ${m.streak ? 'good' : ''}"><div class="v num">${ICON.flame}${m.streak}</div><div class="k">day streak</div></div>
     </div>
@@ -196,7 +194,7 @@ export function view() {
   </div>
 
   <div class="ipad-col">
-  ${sectionH('Revise today', `${nDue ? `<span class="num">${nDue} due · ${mins(m.dueMins)}</span> · ` : ''}<button class="link" data-act="revisions" data-v="r1">All revisions</button>`)}
+  ${sectionH('Revise today', `${nDue ? `<span class="num">${nDue} due · ${mins(m.dueMins)}</span> · ` : ''}<button class="link" data-act="log-rev">Log revision</button> · <button class="link" data-act="revisions" data-v="r1">All</button>`)}
   ${nDue ? `<ul class="card flush list">${m.due.slice(0, 5).map(({ v, r }) => {
     return `<li class="item rev"><span class="rbadge" style="--h:${subjHue(v.subject)}">${r.k.toUpperCase()}</span>
       <button class="open" data-act="revise" data-id="${v.id}"><div class="t">${h(v.title)}</div>
@@ -204,18 +202,20 @@ export function view() {
       <button class="btn small-btn" data-act="revise" data-id="${v.id}">Start</button></li>`;
   }).join('')}</ul>${nDue > 5 ? more('rev-all', `${nDue - 5} more due today`, `<ul class="card flush list">${m.due.slice(5).map(({ v, r }) => `<li class="item rev"><span class="rbadge" style="--h:${subjHue(v.subject)}">${r.k.toUpperCase()}</span>
       <button class="open" data-act="revise" data-id="${v.id}"><div class="t">${h(v.title)}</div><div class="s num">${subjDot(v.subject)}${mins(r.budget)} limit${r.overdue > 0 ? ` · <span class="bad-t">${r.overdue}d overdue</span>` : ''}</div></button>
-      <button class="btn small-btn" data-act="revise" data-id="${v.id}">Start</button></li>`).join('')}</ul>`) : ''}` : `<section class="card empty small">${m.revDoneCount ? `<div class="ei">🎉</div><div class="e1">Revisions done for today</div>${m.revDoneCount} finished. Nice.` : `<div class="ei">🧠</div><div class="e1">Nothing to revise yet</div>${blockMode() ? 'A subject\'s R1 starts once all its videos are watched. Then it goes round by round, R1 to R4, at the revision time you set each day.' : 'Each video\'s R1 falls due 3 days after you first watch it. Later ones get longer gaps and shorter time limits.'}`}</section>`}
+      <button class="btn small-btn" data-act="revise" data-id="${v.id}">Start</button></li>`).join('')}</ul>`) : ''}` : `<section class="card empty small">${m.revDoneCount ? `<div class="ei">🎉</div><div class="e1">Revisions done for today</div>${m.revDoneCount} finished. Nice.` : `<div class="ei">🧠</div><div class="e1">Nothing to revise yet</div>${afterMode() ? (m.remaining > 0 ? `Revisions wait until your ${h(srcName())} first read is done — then R1–R${revCount()} run from your notes. Revised a finished subject early? Tap “Log revision” above.` : `All ${h(srcName())} videos are watched. Tap “Log revision” above whenever you finish revising a subject or topic from your notes.`) : blockMode() ? `A subject's R1 starts once all its videos are watched. Then it goes round by round, R1 to R${revCount()}, from your notes at the revision time you set each day.` : `Each topic's R1 falls due 3 days after you first watch it, up to R${revCount()} from your notes.`}`}</section>`}
 
   ${m.remaining > 0 ? (() => {
     const ids = [...new Set([...todayPlan.map(x => x.v.id), ...VIDS.filter(v => prog(v.id).fr?.d === m.t).map(v => v.id)])];
+    const todayTags = [...new Set(ids.flatMap(id => vTags(BY[id])))];
+    const tmrTags = [...new Set(tmrIds.flatMap(id => vTags(BY[id])))];
     return `
   ${sectionH(mineToday ? "Today's plan" : bonus ? 'Suggested · bonus' : 'Suggested for today',
     `<button class="link" data-act="plan-day" data-v="${m.t}">${mineToday ? 'Edit' : 'Choose myself'}</button>`)}
   ${todayPlan.length ? `<ul class="card flush list">${nextHtml}</ul>` : `<section class="card empty small"><div class="e1">${mineToday ? 'Everything planned is watched' : 'Nothing left for today'}</div>${mins(m.realToday)} done today.</section>`}
   ${todayCard(ids)}
-  ${ids.length || tmrIds.length ? `<div class="queue-foot">
-    ${ids.length ? `<button class="btn" data-act="copy" data-q="${h(ankiQuery([...new Set(ids.flatMap(id => vTags(BY[id])))], false))}">${ICON.copy}Copy today for Anki</button>` : ''}
-    ${tmrIds.length ? `<button class="btn" data-act="copy" data-q="${h(ankiQuery([...new Set(tmrIds.flatMap(id => vTags(BY[id])))], false))}">${ICON.copy}Copy tomorrow for Anki</button>` : ''}
+  ${todayTags.length || tmrTags.length ? `<div class="queue-foot">
+    ${todayTags.length ? `<button class="btn" data-act="copy" data-q="${h(ankiQuery(todayTags, false))}">${ICON.copy}Copy today for Anki</button>` : ''}
+    ${tmrTags.length ? `<button class="btn" data-act="copy" data-q="${h(ankiQuery(tmrTags, false))}">${ICON.copy}Copy tomorrow for Anki</button>` : ''}
   </div>` : ''}`;
   })() : ''}
 
@@ -237,7 +237,7 @@ export function view() {
   <ul class="card flush list">${doneToday.map(v => videoItem(v)).join('')}</ul>` : ''}
 
   <section class="card tiles">
-    <button class="tile" data-act="tab" data-v="plan"><div class="k">WOR done by</div><div class="v num">${roadmap().stages[0].to ? fmtDayFar(roadmap().stages[0].to) : '—'}</div><div class="s">at target pace</div></button>
+    <button class="tile" data-act="tab" data-v="plan"><div class="k">${h(srcName())} done by</div><div class="v num">${roadmap().stages[0].to ? fmtDayFar(roadmap().stages[0].to) : '—'}</div><div class="s">at target pace</div></button>
     <button class="tile" data-act="tab" data-v="tests"><div class="k">Last test</div><div class="v num">${lastTest ? `${4 * lastTest.c - lastTest.w}/${4 * lastTest.n}` : '—'}</div><div class="s">${lastTest ? h(lastTest.name) : 'Log from Tests'}</div></button>
     <div class="tile"><div class="k">Study days</div><div class="v num">${m.daysLeft}</div><div class="s">to ${fmtDay(st.target)}</div></div>
     ${exams().filter(x => x.date >= m.t).map(x => `<div class="tile"><div class="k">${h(x.name || 'Exam')}</div><div class="v num">${dayDiff(m.t, x.date) ? plural(dayDiff(m.t, x.date), 'day') : 'Today'}</div><div class="s">${fmtDayYear(x.date)}</div></div>`).join('')}

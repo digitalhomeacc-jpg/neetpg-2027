@@ -9,13 +9,13 @@ import { getPack, countFor } from './pyt.js';
 let ctx = null; // { id, kind, speed, date }
 
 function body() {
-  const v = BY[ctx.id], p = prog(v.id);
+  const v = BY[ctx.id], p = prog(v.id), isBtr = v.src === 'btr';
   const head = `<h3>${h(v.title)}</h3>
-    <div class="sub num">${subjDot(v.subject)}${h(v.subject)} · Block ${v.block} · <button class="link num" data-act="vs-rt">${mins(v.mins)} runtime${S.runtimes[v.id] ? ' (corrected)' : ''} ✎</button></div>
-    ${ctx.rt ? `<div class="field rt-edit"><label for="vs-rt">Runtime in Marrow (minutes)</label>
+    <div class="sub num">${subjDot(v.subject)}${h(v.subject)}${isBtr ? ' · CoreBTR' : v.block != null ? ` · Block ${v.block}` : ''} · <button class="link num" data-act="vs-rt">${mins(v.mins)} runtime${S.runtimes[v.id] ? ' (corrected)' : ''} ✎</button></div>
+    ${ctx.rt ? `<div class="field rt-edit"><label for="vs-rt">Runtime in ${isBtr ? 'CoreBTR' : 'Marrow'} (minutes)</label>
       <div class="row"><input id="vs-rt" class="inp num" type="number" inputmode="numeric" min="1" max="300" value="${ctx.rtVal ?? Math.round(v.mins)}" style="max-width:110px">
       <button class="btn primary" data-act="vs-rt-save">Save</button><button class="btn ghost" data-act="vs-rt-cancel">Cancel</button></div>
-      <p class="hint">Your sheet says ${mins(v.sheetMins)}.${S.runtimes[v.id] ? ` <button class="link" data-act="vs-rt-reset">Go back to ${mins(v.sheetMins)}</button>` : ''} Revision limits and plans follow the new runtime.</p></div>` : ''}
+      <p class="hint">Your list says ${mins(v.sheetMins)}.${S.runtimes[v.id] ? ` <button class="link" data-act="vs-rt-reset">Go back to ${mins(v.sheetMins)}</button>` : ''} Revision limits and plans follow the new runtime.</p></div>` : ''}
     ${p.fr ? `<div class="stamp-big">✓ Watched on ${fmtDayLong(p.fr.d)}${p.fr.t ? ` at ${clockTime(p.fr.t)}` : ''} · ${p.fr.m != null ? `${mins(p.fr.m)} studied` : `time not recorded (~${mins(passMins(v, p.fr))} estimated)`}${p.fr.breaks ? `<span class="span-note">across ${mins(p.fr.span)} with ${p.fr.breaks} break${p.fr.breaks > 1 ? 's' : ''}</span>` : ''}</div>` : plannedOn(v.id) ? `<div class="stamp-big plan">Planned for ${fmtDayLong(plannedOn(v.id))}</div>` : ''}`;
   if (ctx.kind === 'mark') {
     return `${head}
@@ -42,30 +42,39 @@ function body() {
       info = 'Not watched yet';
       btn = `<button class="btn ghost" data-act="mark" data-id="${v.id}">Mark</button>`;
     } else if (r?.k === k) {
-      info = r.waiting ? `<span class="faint">When all of ${h(v.subject)} has had ${k === 'r1' ? 'its first watch' : PASSES[PASSES.indexOf(k) - 1].toUpperCase()}</span> · ${mins(r.budget)} limit`
+      info = r.waiting
+        ? `<span class="faint">${r.afterFr ? 'After first read (from notes)' : `When all of ${h(v.subject)} has had ${k === 'r1' ? 'its first watch' : PASSES[PASSES.indexOf(k) - 1].toUpperCase()}`}</span> · ${mins(r.budget)} limit`
         : `<b class="${r.overdue > 0 ? 'bad-t' : r.overdue === 0 ? 'good-t' : ''}">${r.overdue > 0 ? `${r.overdue}d overdue` : r.overdue === 0 ? 'Due today' : `${r.block ? 'Planned' : 'Due'} ${fmtDay(r.due)}`}</b> · ${mins(r.budget)} limit${r.pulled ? ' · moved up by a mistake' : ''}`;
-      btn = `<button class="btn ghost" data-act="revise" data-id="${v.id}">Revise</button>`;
+      btn = `<span class="row" style="gap:4px"><button class="btn ghost small-btn" data-act="vs-log" data-k="${k}">Log</button><button class="btn ghost small-btn" data-act="revise" data-id="${v.id}">Timer</button></span>`;
     } else {
       info = `${mins(passBudget(v, k, today()))} limit`;
     }
     return `<div class="pass${r?.k === k ? ' next' : ''}"><div class="pn">${PLABEL[k]}</div><div class="pd num">${info}</div>${btn}</div>`;
   }).join('');
+  const logBox = ctx.logK && r?.k === ctx.logK ? `<div class="field rt-edit"><label for="vs-rev-min">Log ${ctx.logK.toUpperCase()} (from notes)</label>
+    <div class="row" style="gap:8px;flex-wrap:wrap">
+      <input id="vs-rev-min" class="inp num" type="number" inputmode="numeric" min="1" max="600" value="${ctx.logMin ?? r.budget}" style="max-width:96px"> <span class="small muted">min</span>
+      <input id="vs-rev-date" class="inp" type="date" value="${ctx.logDate || today()}" max="${today()}" style="max-width:154px">
+      <button class="btn primary small-btn" data-act="vs-log-save" data-k="${ctx.logK}">Save ${ctx.logK.toUpperCase()}</button>
+      <button class="btn ghost small-btn" data-act="vs-log-cancel">Cancel</button>
+    </div>
+    <p class="hint">Limit is ${mins(r.budget)}. Log on any day you revised this topic from your notes.</p></div>` : '';
   const ms = S.mistakes.filter(x => x.video === v.id);
   const reason = Object.fromEntries(REASONS);
   return `${head}
     ${p.fr ? '' : `<button class="btn primary block" data-act="study-now" data-id="${v.id}" style="margin:0 0 14px">▶ Study now</button>`}
-    ${getPack() ? `<button class="btn block pyt-btn" data-act="pyt-video" data-id="${v.id}">📚 PYTs & what was asked · ${countFor(v.id)}</button>` : ''}
+    ${getPack() && !isBtr ? `<button class="btn block pyt-btn" data-act="pyt-video" data-id="${v.id}">📚 PYTs & what was asked · ${countFor(v.id)}</button>` : ''}
     ${v.chapters?.length ? chaptersList(v) : v.notes ? `<p class="small" style="margin:0 0 4px">${h(v.notes)}</p>` : ''}
     <div class="field"><label for="v-notes">My notes</label>
-      <textarea id="v-notes" class="inp" rows="3" placeholder="High-yield points in your own words. They show up in this video's recall check.">${h(S.notes[v.id] || '')}</textarea>
+      <textarea id="v-notes" class="inp" rows="3" placeholder="High-yield points in your own words. They show up in this topic's recall check.">${h(S.notes[v.id] || '')}</textarea>
       <p class="hint">Saved as you type. Tip: tap the 🎤 on the keyboard to dictate.</p>
       ${pinBox(v.id)}
-      ${S.pins.filter(x => x.video === v.id).length ? `<button class="link" data-act="pins" style="margin-top:6px">📌 ${S.pins.filter(x => x.video === v.id).length} pinned from this video</button>` : ''}</div>
-    <div class="field"><span class="lbl">Passes · each revision gets less time</span><div class="passes">${rows}</div></div>
+      ${S.pins.filter(x => x.video === v.id).length ? `<button class="link" data-act="pins" style="margin-top:6px">📌 ${S.pins.filter(x => x.video === v.id).length} pinned from this topic</button>` : ''}</div>
+    <div class="field"><span class="lbl">Passes · revisions are from your notes, not videos</span><div class="passes">${rows}</div>${logBox}</div>
 
-    ${ankiBlock(v)}
+    ${!isBtr || v.tags?.length ? ankiBlock(v) : ''}
 
-    <p class="hint">Tap a time to correct it, including when a revision ran over its limit.</p>
+    <p class="hint">Tap a time to correct it, or tap <b>Log</b> to record a note revision on any day.</p>
     ${(() => { const hs = (S.history || []).filter(e => e.key === `video:${v.id}`).slice(0, 5);
       return hs.length ? `<div class="field"><span class="lbl">Recent history</span><ul class="list mini-list vh">${hs.map(e => `<li class="item"><span class="pill ${e.action === 'undone' ? 'bad' : e.action === 'edit' ? 'warn' : 'good'}">${{ done: 'Done', undone: 'Undone', edit: 'Changed', create: 'Added', delete: 'Deleted' }[e.action] || e.action}</span>
         <span class="grow small">${h(Object.entries(e.after || e.before || {}).filter(([, val]) => val).map(([kk]) => kk).slice(-1)[0] || '')}</span><span class="small faint num">${new Date(e.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span></li>`).join('')}</ul></div>`
@@ -116,11 +125,24 @@ export const actions = {
     const id = el.dataset.id, p = S.progress[id];
     if (!p?.fr) return;
     // With revisions logged, open the details so only the latest pass can be undone.
-    if (PASSES.slice(1).some(k => p[k])) return openVideo(id);
+    if (Object.keys(PLABEL).slice(1).some(k => p[k])) return openVideo(id);
     const was = p.fr;
     delete p.fr; if (!Object.keys(p).length) delete S.progress[id];
     save();
     toast(`Unmarked: ${BY[id].title}`, () => { (S.progress[id] ||= {}).fr = was; save(); });
+  },
+  'vs-log': el => { ctx.logK = ctx.logK === el.dataset.k ? null : el.dataset.k; ctx.logDate = today(); ctx.logMin = null; return () => document.getElementById('vs-rev-min')?.select(); },
+  'vs-log-cancel': () => { ctx.logK = null; },
+  'vs-log-save': el => {
+    const id = ctx.id, k = el.dataset.k, v = BY[id];
+    const m = Math.round(+document.getElementById('vs-rev-min').value);
+    const d = document.getElementById('vs-rev-date').value || today();
+    if (!(m >= 1 && m <= 600)) { toast('Enter the minutes spent revising (1–600)'); return; }
+    if (d > today()) { toast("That day hasn't come yet"); return; }
+    if (S.progress[id]?.fr?.d && d < S.progress[id].fr.d) { toast(`Revision date can't be before first watch (${fmtDay(S.progress[id].fr.d)})`); return; }
+    (S.progress[id] ||= {})[k] = { d, m, ...(d === today() ? { t: new Date().toISOString() } : {}) };
+    ctx.logK = null; save();
+    toast(`${PLABEL[k]} logged for ${v.title} (${mins(m)})`, () => { delete S.progress[id][k]; save(); });
   },
   'vs-time': el => { ctx.editK = el.dataset.k; return () => document.getElementById('vs-min')?.select(); },
   'vs-time-save': el => {

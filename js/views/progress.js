@@ -1,6 +1,6 @@
 import {
   S, VIDS, SUBJECTS, PASSES, prog, metrics, isRest, addDays, dayDiff, parse,
-  h, mins, hrs, sp, pctWor, roundTo, speedLabel, fmtDay, MON, subjDot, subjHue, passMins,
+  h, mins, hrs, sp, pctWor, roundTo, speedLabel, fmtDay, MON, subjDot, subjHue, passMins, srcName, revCount, plural,
 } from '../core.js';
 import { ring, sectionH, more, tools } from '../ui.js';
 
@@ -33,7 +33,7 @@ function paceChart(m) {
   const nowI = dayDiff(st.start, m.t);
   const nowLine = nowI >= 0 && nowI < days ? `<line class="now" x1="${x(nowI)}" x2="${x(nowI)}" y1="${T}" y2="${H - B}"/>` : '';
   const area = act.length ? `<polygon class="area" points="${x(0)},${y(0)} ${act.join(' ')} ${act[act.length - 1].split(',')[0]},${y(0)}"/>` : '';
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Hours of WOR watched against the plan">
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Hours of first read watched against the plan">
     ${ticks}${months.join('')}${nowLine}<polyline class="plan" points="${plan.join(' ')}"/>${area}
     ${act.length ? `<polyline class="actual" points="${act.join(' ')}"/>` : ''}</svg>
   <div class="legend"><span><i></i>Watched (runtime hours)</span><span><i class="plan"></i>Schedule: equal share each study day to ${fmtDay(st.target)}</span></div>`;
@@ -55,7 +55,7 @@ function heatmap(m) {
     <div class="legend"><span>Last ${weeks} weeks · darker = more study: under 1h, 1–2h, 2–4h, 4h+ · dashed = rest day</span></div>`;
 }
 
-// Hindsight's last part: how far you've come. WOR watched, pace against the plan, each subject;
+// Hindsight's last part: how far you've come. First read watched, pace against the plan, each subject;
 // the syllabus map, activity and passes below the fold.
 export function progressPart(m = metrics()) {
   const subj = SUBJECTS.map(s => {
@@ -70,12 +70,13 @@ export function progressPart(m = metrics()) {
   const passCounts = PASSES.map(k => VIDS.filter(v => prog(v.id)[k]).length);
   const weekReal = Array.from({ length: 7 }, (_, i) => (m.byDay[addDays(m.t, -i)] || 0) + (m.sessDay[addDays(m.t, -i)] || 0)).reduce((a, b) => a + b, 0);
   const mosaic = SUBJECTS.map(s => `<div class="mz-row" style="--h:${subjHue(s)}"><div class="mz-name">${h(s)}</div><div class="mz-tiles">${
-    VIDS.filter(v => v.subject === s).map(v => { const p = prog(v.id); const l = PASSES.filter(k => p[k]).length;
+    VIDS.filter(v => v.subject === s).map(v => { const p = prog(v.id); const doneN = PASSES.filter(k => p[k]).length;
+      const l = !doneN ? 0 : doneN >= PASSES.length ? 5 : doneN === 1 ? 1 : 1 + Math.min(3, Math.ceil(((doneN - 1) / Math.max(1, PASSES.length - 2)) * 3));
       return `<button data-act="open-video" data-id="${v.id}" data-l="${l}" aria-label="${h(v.title)}"></button>`; }).join('')}</div></div>`).join('');
   // Watched + left = total in the tenths of an hour shown (rounded together so they add up).
   const [dT, lT] = roundTo([m.done / 6, m.remaining / 6], m.total / 6), tT = dT + lT, h1 = x => `${(x / 10).toFixed(1)}h`;
   return `
-  ${sectionH('Progress', `${pctWor(m.done / m.total)} of WOR`)}
+  ${sectionH('Progress', `${pctWor(m.done / m.total)} of ${srcName()}`)}
   <section class="card">
     <div class="hero">
       ${ring(m.done / m.total, pctWor(m.done / m.total), 'watched')}
@@ -101,13 +102,13 @@ export function progressPart(m = metrics()) {
   <ul class="card flush list">${subj}</ul>
   ${more('progress', 'More: syllabus map, activity, passes', `  ${sectionH('Syllabus map', 'every video, by pass')}
   <section class="card"><div class="mosaic">${mosaic}</div>
-    <div class="mz-key"><span>Not watched</span><i style="opacity:.15"></i><i style="opacity:.42"></i><i style="opacity:.56"></i><i style="opacity:.68"></i><i style="opacity:.75"></i><i></i><span>All 4 revisions</span></div></section>
+    <div class="mz-key"><span>Not watched</span><i style="opacity:.15"></i><i style="opacity:.42"></i><i style="opacity:.56"></i><i style="opacity:.68"></i><i style="opacity:.75"></i><i></i><span>All ${plural(revCount(), 'revision')}</span></div></section>
 
   ${sectionH('Activity')}
   <section class="card">${heatmap(m)}</section>
 
-  ${sectionH('Passes', 'videos watched in each pass')}
-  <section class="card"><div class="stats five" style="margin:0">
+  ${sectionH('Passes', 'videos covered in each pass')}
+  <section class="card"><div class="stats five" style="margin:0;grid-template-columns:repeat(${Math.min(5, PASSES.length)},1fr)">
     ${PASSES.map((k, i) => `<div class="stat"><div class="v num">${passCounts[i]}</div><div class="k">${k === 'fr' ? 'First' : k.toUpperCase()}</div></div>`).join('')}
   </div></section>
 `)}`;

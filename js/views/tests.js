@@ -1,5 +1,5 @@
 import {
-  S, VIDS, BY, SUBJECTS, save, today, uid, testScore, TARGET_PCT, REASONS, TEST_TYPES,
+  S, VIDS, BY, SUBJECTS, frSource, save, today, uid, testScore, TARGET_PCT, REASONS, TEST_TYPES,
   h, pct, fmtDay, subjDot, plural,
 } from '../core.js';
 import { openSheet, closeSheet, toast, seg, sectionH, CHECK, ICON } from '../ui.js';
@@ -173,7 +173,7 @@ function quickBody() {
     <div class="chips scroll-x">${SUBJECTS.map(sj => `<button class="chip" data-act="qr-subject" data-v="${h(sj)}" aria-pressed="${sj === qctx.subject}">${subjDot(sj)}${h(sj)}</button>`).join('')}</div>
     <div class="field"><span class="lbl">Why</span>${seg('qr-reason', REASONS, qctx.reason)}</div>
     <div class="field"><label for="qr-note">What you missed</label><input id="qr-note" class="inp" placeholder="e.g. Ethosuximide for absence seizures" autocomplete="off" enterkeyhint="next"></div>
-    <div class="field"><label for="qr-video">Video (optional)</label><select id="qr-video" class="inp"><option value="">Not sure</option>${vids.map(v => `<option value="${v.id}"${v.id === qctx.video ? ' selected' : ''}>${h(v.title)}</option>`).join('')}</select></div>
+    <div class="field"><label for="qr-video">Video (optional)</label><select id="qr-video" class="inp"><option value="">Not sure</option>${vids.map(v => `<option value="${v.id}"${v.id === qctx.video ? ' selected' : ''}>${frSource() === 'both' ? (v.src === 'btr' ? 'BTR · ' : 'WOR · ') : ''}${h(v.title)}</option>`).join('')}</select></div>
     <div class="btns"><button class="btn primary" data-act="qr-add">Add &amp; next</button><button class="btn" data-act="qr-done">Done</button></div>`;
 }
 
@@ -187,7 +187,7 @@ function mistakeBody() {
     <div class="field"><label for="m-note">The point you missed</label><textarea id="m-note" class="inp" rows="2" placeholder="e.g. Drug of choice for absence seizures: ethosuximide">${h(x.note || '')}</textarea></div>
     <div class="field"><span class="lbl">Why</span>${seg('m-reason', REASONS, x.reason)}</div>
     <div class="field"><label for="m-subject">Subject</label><select id="m-subject" class="inp">${SUBJECTS.map(s => `<option${s === x.subject ? ' selected' : ''}>${h(s)}</option>`).join('')}</select></div>
-    <div class="field"><label for="m-video">WOR video (optional)</label><select id="m-video" class="inp"><option value="">Not sure</option>${vids.map(v => `<option value="${v.id}"${v.id === x.video ? ' selected' : ''}>${h(v.title)}</option>`).join('')}</select></div>
+    <div class="field"><label for="m-video">Video (optional)</label><select id="m-video" class="inp"><option value="">Not sure</option>${vids.map(v => `<option value="${v.id}"${v.id === x.video ? ' selected' : ''}>${frSource() === 'both' ? (v.src === 'btr' ? 'BTR · ' : 'WOR · ') : ''}${h(v.title)}</option>`).join('')}</select></div>
     ${tests.length ? `<div class="field"><label for="m-test">From test (optional)</label><select id="m-test" class="inp"><option value="">None</option>${tests.map(t => `<option value="${t.id}"${t.id === x.test ? ' selected' : ''}>${h(t.name)} · ${fmtDay(t.date)}</option>`).join('')}</select></div>` : ''}
     <button class="btn primary block" data-act="save-mistake">${x.id ? 'Save' : 'Add to diary'}</button>
     ${x.id ? `<div class="btns" style="margin-top:8px"><button class="btn" data-act="mistake-toggle">${x.done ? 'Mark as open again' : 'Mark revisited'}</button><button class="btn danger" data-act="del-mistake">Delete</button></div>` : ''}`;

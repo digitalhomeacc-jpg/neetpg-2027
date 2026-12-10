@@ -6,7 +6,7 @@ import { S, VIDS, BY, PASSES, PLABEL, FOCUS_KINDS, metrics, paceInfo, pctWor, ex
 import { sectionH, openSheet, closeSheet, toast, more, seg } from '../ui.js';
 import { ledger, bar } from './duty.js';
 import { actual, onPlan, timedMins, blocksOn } from './dayview.js';
-import { DOW_SHORT, weekStart, dow, plural } from '../core.js';
+import { DOW_SHORT, weekStart, dow, plural, srcName } from '../core.js';
 import { backlogParts, hoursCard, plansCard } from './backlog.js';
 import { progressPart, bestHours } from './progress.js';
 import { sleepCard } from './health.js';
@@ -95,7 +95,7 @@ export function analysis() {
   const st = S.settings, t = today(), now = new Date(), days = [];
   for (let d = st.start, g = 0; d <= t && g < 1500; d = addDays(d, 1), g++) days.push(d);
   const A = { days: days.length, study: 0, sleep: 0, duty: 0, other: 0, unknown: 0, hours: 0, sleepDays: 0, studied: 0, rest: 0, restStudied: 0, missed: 0,
-    kinds: { fr: 0, r1: 0, r2: 0, r3: 0, r4: 0 }, noSleep: [], night: 0, nightDays: 0, free: 0, freeDays: 0, focus: {}, frCount: 0, revCount: 0, best: null, planned: 0, plannedDone: 0, onPlan: 0, timed: 0, dow: Array.from({ length: 7 }, () => ({ n: 0, m: 0 })), weeks: {} };
+    kinds: Object.fromEntries(Object.keys(PLABEL).map(k => [k, 0])), noSleep: [], night: 0, nightDays: 0, free: 0, freeDays: 0, focus: {}, frCount: 0, revCount: 0, best: null, planned: 0, plannedDone: 0, onPlan: 0, timed: 0, dow: Array.from({ length: 7 }, () => ({ n: 0, m: 0 })), weeks: {} };
   let run = 0, longest = 0;
   for (const d of days) {
     const L = ledger(d, now), rest = isRest(d);
@@ -148,11 +148,11 @@ function realityCard(P, A) {
   return `
   <section class="card rck ${bad ? 'rck-bad' : 'rck-good'}">
     <div class="rck-k">${bad ? 'Reality check' : 'On track'} · day ${A.days}</div>
-    <div class="rck-big"><b class="num">${pc(pct)}</b> of WOR watched once</div>
+    <div class="rck-big"><b class="num">${pc(pct)}</b> of ${srcName()} watched once</div>
     <div class="rck-sub">${usedDays ? `and <b class="num">${pc(timePct)}</b> of your study days to ${fmtDay(st.target)} are already gone (${usedDays} of ${m.totalDays})` : `your first study day is today`}</div>
-    <div class="rck-meter"><div><span>Time used</span><span class="rck-track"><i class="rck-time" style="width:${(timePct * 100).toFixed(1)}%"></i></span></div><div><span>WOR done</span><span class="rck-track"><i class="rck-done" style="width:${(pct * 100).toFixed(1)}%"></i></span></div></div>
+    <div class="rck-meter"><div><span>Time used</span><span class="rck-track"><i class="rck-time" style="width:${(timePct * 100).toFixed(1)}%"></i></span></div><div><span>${srcName()} done</span><span class="rck-track"><i class="rck-done" style="width:${(pct * 100).toFixed(1)}%"></i></span></div></div>
     <ul class="ins-list">${lines.map(([k, v]) => `<li class="ins-row"><span>${k}</span><span>${v}</span></li>`).join('')}</ul>
-    ${ahead ? `<div class="rck-exh small muted">WOR watched once by each exam if you keep this pace</div><ul class="rck-exl small">${ahead}</ul>` : ''}
+    ${ahead ? `<div class="rck-exh small muted">${srcName()} watched once by each exam if you keep this pace</div><ul class="rck-exl small">${ahead}</ul>` : ''}
   </section>`;
 }
 
@@ -170,7 +170,7 @@ function record(A) {
   const avg = (x, n) => n ? mins(x / n) : '—';
   const fig = (cls, v, k) => `<span class="dv-f ${cls}"><i></i><b class="num">${v}</b> ${k}</span>`;
   const H = A.hours || 1, seg = (cls, x) => x > 0 ? `<i class="tl-${cls}" style="position:relative;display:inline-block;height:100%;width:${(x / H * 100).toFixed(2)}%"></i>` : '';
-  const studyRows = [['First watch', A.kinds.fr, `${A.frCount} lecture${A.frCount === 1 ? '' : 's'}`], ...['r1', 'r2', 'r3', 'r4'].map(k => [k.toUpperCase(), A.kinds[k], '']),
+  const studyRows = [['First watch', A.kinds.fr, `${A.frCount} lecture${A.frCount === 1 ? '' : 's'}`], ...Object.keys(PLABEL).filter(k => k !== 'fr').map(k => [k.toUpperCase(), A.kinds[k] || 0, '']),
     ...FOCUS_KINDS.map(([k, l]) => [l, A.focus[k] || 0, 'focus sessions'])].filter(x => x[1] > 0);
   const studyMax = Math.max(1, ...studyRows.map(x => x[1]));
   // The header is the sum of the rows as shown (whole minutes), so it always adds up.

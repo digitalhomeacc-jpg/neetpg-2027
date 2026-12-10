@@ -1,6 +1,6 @@
 // Plan a day: pick the lectures you'll watch, against the time that day needs.
 import {
-  S, VIDS, BY, SUBJECTS, prog, save, metrics, today, addDays, isRest, revInfo, plannedOn, newNeedOn, dayHours, speedLabel,
+  S, VIDS, BY, SUBJECTS, activeVid, frSource, prog, save, metrics, today, addDays, isRest, revInfo, plannedOn, newNeedOn, dayHours, speedLabel,
   h, mins, sp, fmtDow, fmtDayLong, subjDot, subjHue, ankiQuery, vTags,
 } from '../core.js';
 import { openSheet, closeSheet, toast, ICON } from '../ui.js';
@@ -16,26 +16,26 @@ function needed(m, d) {
 }
 // What a day's lectures already cover, in video runtime: the ones planned and not yet watched,
 // plus (today) every new video already watched today.
-export const covered = (m, d, ids) => ids.reduce((a, id) => a + (prog(id).fr ? 0 : BY[id].mins), 0) + (d === m.t ? m.frToday : 0);
+export const covered = (m, d, ids) => ids.reduce((a, id) => a + (prog(id).fr ? 0 : (activeVid(id)?.mins || 0)), 0) + (d === m.t ? m.frToday : 0);
 
 function candidates(m) {
-  const q = ctx.q.trim().toLowerCase();
+  const q = ctx.q.trim().toLowerCase(), both = frSource() === 'both';
   const mine = new Set(S.plan[ctx.date] || []);
   let vs = VIDS.filter(v => !prog(v.id).fr && !mine.has(v.id));
   if (q) vs = vs.filter(v => (v.title + ' ' + v.subject + ' ' + v.notes).toLowerCase().includes(q));
   else if (ctx.subject) vs = vs.filter(v => v.subject === ctx.subject);
   else vs = vs.slice(0, 12);
   return vs.slice(0, 60).map(v => {
-    const other = plannedOn(v.id);
+    const other = plannedOn(v.id), tag = both ? `<span class="src-tag ${v.src}">${v.src === 'btr' ? 'BTR' : 'WOR'}</span> · ` : '';
     return `<li class="item pick"><button class="addbtn" data-act="pl-add" data-id="${v.id}" aria-label="Add">${ICON.plus}</button>
       <button class="open" data-act="pl-add" data-id="${v.id}"><div class="t">${h(v.title)}</div>
-      <div class="s num">${subjDot(v.subject)}${h(v.subject)} · ${mins(v.mins)} · ~${mins(v.mins / m.planSpeed)} at ${sp(m.planSpeed)}${other ? ` · <span class="warn-t">planned ${fmtDow(other)}</span>` : ''}</div></button></li>`;
+      <div class="s num">${tag}${subjDot(v.subject)}${h(v.subject)} · ${mins(v.mins)} · ~${mins(v.mins / m.planSpeed)} at ${sp(m.planSpeed)}${other ? ` · <span class="warn-t">planned ${fmtDow(other)}</span>` : ''}</div></button></li>`;
   }).join('') || `<li class="empty small">${q ? 'No unwatched videos match.' : 'Everything here is watched or planned.'}</li>`;
 }
 
 function body() {
-  const m = metrics(), d = ctx.date;
-  const ids = (S.plan[d] || []).filter(id => BY[id]);
+  const m = metrics(), d = ctx.date, both = frSource() === 'both';
+  const ids = (S.plan[d] || []).filter(activeVid);
   const real = covered(m, d, ids), watchedToday = d === m.t ? m.frToday : 0;
   const need = needed(m, d);
   const target = need.newMins;
@@ -66,9 +66,9 @@ function body() {
     </div>
 
     ${ids.length ? `<ul class="list plan-list">${ids.map((id, i) => {
-      const v = BY[id], done = !!prog(id).fr;
+      const v = BY[id], done = !!prog(id).fr, tag = both ? `<span class="src-tag ${v.src}">${v.src === 'btr' ? 'BTR' : 'WOR'}</span> · ` : '';
       return `<li class="item${done ? ' done' : ''}"><span class="pl-n num">${i + 1}</span>
-        <div class="grow"><div class="t">${h(v.title)}</div><div class="s num">${subjDot(v.subject)}${done ? `<span class="stamp">✓ Watched ${fmtDow(prog(id).fr.d)}</span>` : `${mins(v.mins)} · ${h(v.subject)}`}</div></div>
+        <div class="grow"><div class="t">${h(v.title)}</div><div class="s num">${tag}${subjDot(v.subject)}${done ? `<span class="stamp">✓ Watched ${fmtDow(prog(id).fr.d)}</span>` : `${mins(v.mins)} · ${h(v.subject)}`}</div></div>
         ${i > 0 ? `<button class="icon-mini" data-act="pl-up" data-id="${id}" aria-label="Move up">↑</button>` : ''}
         <button class="icon-mini danger" data-act="pl-remove" data-id="${id}" aria-label="Remove">${ICON.x}</button></li>`;
     }).join('')}</ul>` : `<div class="card empty small" style="margin:12px 0"><div class="e1">Nothing planned yet</div>Add lectures below, or let the app fill the day for you.</div>`}
