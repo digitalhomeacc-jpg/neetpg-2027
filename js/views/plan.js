@@ -1,5 +1,5 @@
 import {
-  S, VIDS, PASSES, SOURCES, MAX_REVS, btrReady, frSource, srcName, revCount, afterMode, metrics, paceInfo, forecast, simulate, finishDate, roadmap, nextExam, exams, hoursNeeded, phases, currentPhase, save, dayDiff, addDays, weekStart, studyDays, revInfo, deadlineFor, speedLabel, overCap,
+  S, VIDS, PASSES, SOURCES, MAX_REVS, btrReady, frSource, srcName, revCount, afterMode, metrics, paceInfo, forecast, simulate, finishDate, roadmap, autoFitRoadDates, nextExam, exams, hoursNeeded, phases, currentPhase, save, dayDiff, addDays, weekStart, studyDays, revInfo, deadlineFor, speedLabel, overCap,
   h, mins, hrs, plural, fmtDay, fmtDayYear, MON, parse,
 } from '../core.js';
 import { sectionH, CHECK, seg, more, tools, toast } from '../ui.js';
@@ -35,17 +35,68 @@ function frWhatIf(m, s) {
 const RCOL = { fr: 'p1', r1: 'p2', r2: 'p3', r3: 'p4', r4: 'p5', r5: 'p6', r6: 'p7', r7: 'p8', r8: 'p9' };
 export function fitVerdict(R = roadmap()) {
   const st = S.settings, F = R.fit, exName = h(st.examName || 'NEET PG'), exDate = fmtDayYear(st.exam);
-  if (F.ok) {
-    return `<div class="fit-banner ok"><b class="good-t">✓ ${plural(F.n, 'revision')} finish by ${fmtDayYear(F.end)}</b> — ${F.spare ? `${plural(F.spare, 'study day')} before ${exName} (${exDate})` : `right before ${exName} (${exDate})`}${F.maxFit > F.n ? ` · up to <b>${F.maxFit}</b> fit at these hours` : ''}.</div>`;
+  if (F.hasConflict) {
+    return `<div class="fit-banner bad"><b class="bad-t">⚠ Check your revision dates</b> — ${F.late ? h(F.late.label) : 'a revision'} is set to finish before the previous stage ends. Pick a later date or tap Auto-fit.</div>`;
   }
-  return `<div class="fit-banner bad"><b class="bad-t">⚠ ${plural(F.n, 'revision')} end ${fmtDayYear(F.end)}</b> — ${plural(F.over, 'study day')} after ${exName} (${exDate}). ${F.maxFit > 0 ? `At these hours, <b>${plural(F.maxFit, 'revision')}</b> finish before the exam.` : `${F.late ? h(F.late.label) : 'First read'} runs past ${exName}; raise hours/day or move the deadline earlier.`}</div>`;
+  if (F.ok) {
+    return `<div class="fit-banner ok"><b class="good-t">✓ ${plural(F.n, 'revision')} finish by ${fmtDayYear(F.end)}</b> — ${F.spare ? `${plural(F.spare, 'study day')} before ${exName} (${exDate})` : `right before ${exName} (${exDate})`}${F.maxFit > F.n ? ` · up to <b>${F.maxFit}</b> fit at this pace` : ''}.</div>`;
+  }
+  return `<div class="fit-banner bad"><b class="bad-t">⚠ ${plural(F.n, 'revision')} end ${fmtDayYear(F.end)}</b> — ${plural(F.over, 'study day')} after ${exName} (${exDate}). ${F.maxFit > 0 ? `With these dates, <b>${plural(F.maxFit, 'revision')}</b> finish before the exam.` : `${F.late ? h(F.late.label) : 'First read'} runs past ${exName}; move finish dates earlier or tap Auto-fit.`}</div>`;
+}
+function needClass(hrsDay, overExam, conflict) {
+  if (conflict || overExam || hrsDay > 8) return 'bad-t';
+  if (hrsDay > 5.5) return 'warn-t';
+  return 'good-t';
 }
 function roadmapCard(m, t) {
-  const R = roadmap(), st = S.settings, S0 = R.stages.filter(s => s.from), start = t, end = [R.end, ...R.exams.map(x => x.date)].sort().pop();
+  const R = roadmap(), st = S.settings, S0 = R.stages.filter(s => s.from && !s.dateConflict && s.to >= s.from);
+  const start = t, end = [R.end, ...R.exams.map(x => x.date)].sort().pop();
   const span = Math.max(1, dayDiff(start, end)), x = d => Math.max(0, Math.min(100, (dayDiff(start, d) / span) * 100));
   const range = (a, b) => `${fmtDay(a)} – ${fmtDay(b)}`;
   const revNums = Array.from({ length: MAX_REVS }, (_, i) => [i + 1, String(i + 1)]);
-  return `${sectionH('Roadmap', 'hours a day → days')}
+  const hasCustomDates = Object.keys(st.roadDates || {}).length > 0;
+  const exName = h(st.examName || 'NEET PG');
+  const real = paceInfo().perDay;
+
+  const stageRow = s => {
+    const isFr = s.k === 'fr';
+    const done = !(s.mins > 0);
+    const overExam = !done && s.to && s.to >= st.exam;
+    const minAttr = s.from && !s.dateConflict ? s.from : t;
+    const dateVal = isFr ? (st.target || s.to || '') : (s.target || s.to || '');
+    const customRev = !isFr && !!(st.roadDates && st.roadDates[s.k]);
+    const reqMin = isFr ? m.perDay : (s.perDay || s.h * 60);
+    const clockMin = isFr ? (m.perDay / (m.planSpeed || 1)) : reqMin;
+    const cls = needClass(clockMin / 60, overExam, s.dateConflict);
+
+    const frExtra = isFr && !done ? `<div class="fr-wi small">
+      ${frSource() === 'both' && s.from ? `<div>Order: <b>WOR first</b> (${s.worLeft > 0 ? `${hrs(s.worLeft)} left, done ${yr(s.worTo, st.target)}` : 'done'}) → <b>BTR</b> (${s.btrLeft > 0 ? `${hrs(s.btrLeft)} left, ${yr(s.btrFrom, st.target)} – ${yr(s.to, st.target)}` : 'done'}).</div>` : ''}
+      ${real > 0 ? `<div>Your pace since ${fmtDay(st.start)}: <b class="${Math.round(real) < Math.round(m.perDay) ? 'bad-t' : 'good-t'}">${mins(real)}/day</b> → ${frEstimate(real, m).line}.</div>` : ''}
+    </div>` : '';
+
+    return `<div class="road-row">
+      <div class="road-h"><span class="road-dot ${RCOL[s.k] || 'p5'}"></span><b>${h(s.label)}</b>
+        <span class="road-meta num">${!done ? `${hrs(s.mins)}${isFr ? ' of video' : ' of notes'} left` : 'done'}</span></div>
+      ${!done ? `<div class="road-date-ctl">
+        <label class="road-date-lbl"><span>Finish by</span>
+          <input type="date" class="road-date" data-road-date="${s.k}" value="${dateVal}" min="${minAttr}" aria-label="Finish ${h(s.label)} by date">
+        </label>
+        <div class="road-need num">
+          <b class="${cls}">${s.dateConflict ? '—' : `${mins(reqMin)}/day`}</b>
+          <span class="small muted">${s.dateConflict ? 'pick later date' : isFr ? (m.planSpeed > 1 ? `video · ${mins(clockMin)} at ${speedLabel(m)}` : 'video / study day') : 'notes / study day'}</span>
+        </div>
+      </div>` : ''}
+      <div class="road-out small num">${done
+        ? '<span class="good-t">Done</span>'
+        : s.dateConflict
+          ? `<span class="bad-t">Finish date (${fmtDay(s.target)}) is before the previous stage finishes (${fmtDay(addDays(s.from, -1))}).</span>${customRev ? ` · <button class="linkish" data-act="road-clear-date" data-v="${s.k}">Reset</button>` : ''}`
+          : `<b>${plural(s.days, 'study day')}</b> · ${range(s.from, s.to)}${overExam ? ` · <span class="bad-t">past ${fmtDay(st.exam)}</span>` : ''}${customRev ? ` · <button class="linkish" data-act="road-clear-date" data-v="${s.k}">Reset</button>` : ''}`}
+        ${frExtra}
+      </div>
+    </div>`;
+  };
+
+  return `${sectionH('Roadmap', 'finish date → hours/day needed')}
   <section class="card road">
     <div class="road-picks">
       <div><span class="lbl">First read</span>${seg('plan-src', SOURCES, st.frSource || 'wor')}
@@ -56,17 +107,14 @@ function roadmapCard(m, t) {
     <div class="road-bar">${S0.map(s => `<i class="${RCOL[s.k] || 'p5'}" style="left:${x(s.from)}%;width:${Math.max(0.6, x(addDays(s.to, 1)) - x(s.from))}%" title="${h(s.label)}"></i>`).join('')}
       ${R.exams.map(e => `<b class="road-ex" style="left:${x(e.date)}%"><span>${h(e.name)}</span></b>`).join('')}</div>
     <div class="road-axis"><span>Today</span><span>${fmtDay(end)}</span></div>
-    ${R.stages.map(s => `<div class="road-row">
-      <div class="road-h"><span class="road-dot ${RCOL[s.k] || 'p5'}"></span><b>${h(s.label)}</b>
-        <span class="road-meta num">${s.mins > 0 ? `${hrs(s.mins)}${s.k === 'fr' ? ' of video' : ' of notes'} left` : 'done'}</span></div>
-      ${s.k === 'fr' && s.mins > 0 ? `<div class="road-ctl"><input type="range" min="5" max="${Math.max(900, Math.ceil(m.perDay))}" step="1" value="${frTry(m)}" data-road="fr" data-unit="min" aria-label="First read minutes of video a day (what if)"><span class="road-v num">${mins(frTry(m))}</span></div>`
-        : s.mins > 0 ? `<div class="road-ctl"><input type="range" min="0.5" max="12" step="0.5" value="${s.h}" data-road="${s.k}" aria-label="${h(s.label)} hours a day"><span class="road-v num">${s.h}h/day</span></div>` : ''}
-      <div class="road-out small num">${s.from ? `${s.k === 'fr' ? 'Your plan: ' : ''}<b>${plural(s.days, 'study day')}</b> · ${range(s.from, s.to)}${s.k === 'fr' ? ` at ${mins(m.perDay)} of video a study day` : ' from your notes'}${s.to >= st.exam ? ` · <span class="bad-t">past ${fmtDay(st.exam)}</span>` : ''}` : '<span class="good-t">Done</span>'}
-        ${s.k === 'fr' && s.mins > 0 ? frWhatIf(m, s) : ''}</div>
-    </div>`).join('')}
+    <div class="road-actions">
+      <button class="btn small-btn" data-act="road-autofit">✨ Auto-fit dates before ${exName}</button>
+      ${hasCustomDates ? `<button class="btn small-btn ghost" data-act="road-reset-dates">Reset dates</button>` : ''}
+    </div>
+    ${R.stages.map(stageRow).join('')}
     ${R.exams.length ? `<div class="road-exams">${R.exams.map(e => `<div class="road-exam"><b>${h(e.name)}</b> <span class="small muted num">${fmtDay(e.date)} · ${dayDiff(t, e.date)} days</span>
       <div class="small">${e.all ? '<span class="good-t">Everything done before it.</span>' : `${e.done.length ? `Done by then: ${e.done.join(', ')}.` : 'Nothing finished by then.'}${e.part.length ? ` In progress: ${e.part.map(p => `${p.label} (${Math.min(99, p.pct)}%)`).join(', ')}.` : ''}`}</div></div>`).join('')}</div>` : ''}
-    <p class="road-note">First read tracks <b>video runtime</b> (${h(srcName())}); once done, R1–R${revCount()} revise those topics <b>from your notes</b> (no rewatching) — budget Q-bank and PYQs separately.</p>
+    <p class="road-note">Pick a <b>Finish by</b> date for any stage — the app calculates the exact daily hours needed to hit it (rest days excluded). First read tracks <b>video runtime</b>; R1–R${revCount()} revise <b>from your notes</b>.</p>
   </section>`;
 }
 
@@ -196,6 +244,32 @@ function icsFile(days, revBy) {
 }
 
 export function onChange(e) {
+  const dk = e.target.dataset?.roadDate;
+  if (dk) {
+    const d = e.target.value, st = S.settings;
+    if (!d) return false;
+    if (dk === 'fr') {
+      const was = st.target;
+      st.target = d; delete S.ui.frWhat; if (st.road) delete st.road.fr; save();
+      toast(`${srcName()} finish date set to ${fmtDay(d)} — needs ${mins(metrics().perDay)}/day.`, () => { st.target = was; save(); });
+      return true;
+    }
+    const prevDates = st.roadDates ? { ...st.roadDates } : undefined;
+    const prevRoad = st.road ? { ...st.road } : undefined;
+    (st.roadDates ||= {})[dk] = d;
+    if (st.road) delete st.road[dk];
+    save();
+    const stg = roadmap().stages.find(s => s.k === dk);
+    const msg = stg?.dateConflict
+      ? `${dk.toUpperCase()} date is before the previous stage finishes.`
+      : `${dk.toUpperCase()} finish date set to ${fmtDay(d)} — needs ${mins(stg?.perDay || 0)}/day.`;
+    toast(msg, () => {
+      if (prevDates) st.roadDates = prevDates; else delete st.roadDates;
+      if (prevRoad) st.road = prevRoad; else delete st.road;
+      save();
+    });
+    return true;
+  }
   if (e.target.dataset?.road === 'fr') {
     const v = Math.round(+e.target.value);
     if (v === Math.round(metrics().perDay)) delete S.ui.frWhat; else S.ui.frWhat = v;
@@ -212,6 +286,36 @@ export const actions = {
     if (v !== 'wor' && !btrReady()) toast('CoreBTR list is empty — add it in Settings (using WOR until then)');
   },
   'plan-revs': el => { S.settings.revs = +el.dataset.v; save(); },
+  'road-autofit': () => {
+    const st = S.settings;
+    const res = autoFitRoadDates(st.exam);
+    if (!res) { toast(`Move your First read finish date before ${fmtDay(st.exam)} first.`); return; }
+    const prevDates = st.roadDates ? { ...st.roadDates } : undefined;
+    const prevRoad = st.road ? { ...st.road } : undefined;
+    st.roadDates = res.dates;
+    delete st.road;
+    save();
+    toast(`Revision dates auto-fitted before ${st.examName || 'NEET PG'} — ~${mins(res.perDayMin)}/day.`, () => {
+      if (prevDates) st.roadDates = prevDates; else delete st.roadDates;
+      if (prevRoad) st.road = prevRoad; else delete st.road;
+      save();
+    });
+  },
+  'road-clear-date': el => {
+    const st = S.settings, k = el.dataset.v;
+    if (!st.roadDates?.[k]) return;
+    const was = st.roadDates[k];
+    delete st.roadDates[k];
+    if (!Object.keys(st.roadDates).length) delete st.roadDates;
+    save();
+    toast(`${k.toUpperCase()} reset to auto pace.`, () => { (st.roadDates ||= {})[k] = was; save(); });
+  },
+  'road-reset-dates': () => {
+    const st = S.settings, prevDates = st.roadDates ? { ...st.roadDates } : undefined;
+    delete st.roadDates;
+    save();
+    toast('All custom revision dates cleared.', () => { if (prevDates) st.roadDates = prevDates; save(); });
+  },
   'whatif-rev': el => { S.ui.whatifRev = el.dataset.v === '1'; },
   'fr-try': el => { if (el.dataset.v) S.ui.frWhat = +el.dataset.v; else delete S.ui.frWhat; save(); },
   'fr-deadline': el => {

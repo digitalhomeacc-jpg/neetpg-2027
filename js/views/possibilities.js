@@ -4,7 +4,7 @@
 import {
   S, ALL, D, btrVideos, btrReady, MAX_REVS, PLABEL, SPEEDS,
   prog, passBudget, metrics, exams, frSource, revCount, srcName,
-  studyDays, dayDiff, addDays, isRest, today, save,
+  studyDays, dayDiff, addDays, isRest, save,
   h, mins, hrs, sp, plural, fmtDay, fmtDayYear,
 } from '../core.js';
 import { sectionH, CHECK, toast } from '../ui.js';
@@ -22,7 +22,7 @@ function uiState(m) {
   if (p.wor == null) p.wor = cur === 'wor' || cur === 'both';
   if (p.btr == null) p.btr = (cur === 'btr' || cur === 'both') && btrReady();
   if (!p.wor && !p.btr) p.wor = true;
-  if (p.hours == null) p.hours = Math.max(1, Math.min(12, Math.round(((m.perDay / m.planSpeed) / 60) * 4) / 4 || 4));
+  if (p.hours == null) p.hours = Math.max(1, Math.min(12, Math.round(((m.perDay / (m.planSpeed || 1)) / 60) * 4) / 4 || 4));
   if (p.speed == null) p.speed = S.settings.speed || 1.5;
   if (p.revs == null) p.revs = revCount();
   return p;
@@ -40,9 +40,16 @@ function comboLabel(wantWor, wantBtr) {
   return wantWor && wantBtr ? 'WOR + BTR' : wantBtr ? 'BTR alone' : 'WOR alone';
 }
 
+// Same start-of-today rule as roadmap() and metrics().frBase so dates never drift mid-day.
+function isLeft(v, k, t, todayStudy) {
+  const x = prog(v.id)[k];
+  return !x || (k === 'fr' && todayStudy && x.d === t);
+}
+
 // Evaluate a source combination (WOR, BTR, or both) against a specific exam date at daily clock
-// hours `hoursPerDay` and playback speed `speed`.
-function evalCombo(wantWor, wantBtr, examDate, hoursPerDay, speed, t, startDay) {
+// hours `hoursPerDay` and playback speed `speed`. Uses the same stage-date passBudget() rule as
+// roadmap() and simulate() so all screens agree.
+export function evalCombo(wantWor, wantBtr, examDate, hoursPerDay, speed, t, startDay, todayStudy) {
   const vs = videosFor(wantWor, wantBtr);
   const availDays = examDate > startDay ? studyDays(startDay, addDays(examDate, -1)) : 0;
   const dailyMins = Math.max(15, Math.round(hoursPerDay * 60));
@@ -50,13 +57,12 @@ function evalCombo(wantWor, wantBtr, examDate, hoursPerDay, speed, t, startDay) 
   let frVideoLeft = 0, frVideoTotal = 0, frDoneCount = 0;
   for (const v of vs) {
     frVideoTotal += v.mins;
-    if (prog(v.id).fr) frDoneCount++;
+    if (!isLeft(v, 'fr', t, todayStudy)) frDoneCount++;
     else frVideoLeft += v.mins;
   }
   const frClockLeft = frVideoLeft / speed;
   const frDays = frClockLeft > 0 ? Math.ceil(frClockLeft / dailyMins - 1e-6) : 0;
 
-  // Lay first read + R1..R8 sequentially on study days from startDay.
   let cur = startDay;
   let frTo = null;
   if (frDays > 0) {
@@ -69,12 +75,13 @@ function evalCombo(wantWor, wantBtr, examDate, hoursPerDay, speed, t, startDay) 
   let maxRevsFit = 0;
   let allPrevFit = frFits;
   let cumRevMins = 0;
-  const revMinsByN = [0]; // index N = total note-revision minutes for R1..RN
+  const revMinsByN = [0];
 
   for (let i = 1; i <= MAX_REVS; i++) {
     const k = `r${i}`;
+    const atDate = cur || t;
     let rMins = 0;
-    for (const v of vs) if (!prog(v.id)[k]) rMins += passBudget(v, k, t);
+    for (const v of vs) if (isLeft(v, k, t, todayStudy)) rMins += passBudget(v, k, atDate);
     cumRevMins += rMins;
     revMinsByN.push(cumRevMins);
     const days = rMins > 0 ? Math.ceil(rMins / dailyMins - 1e-6) : 0;
@@ -91,11 +98,9 @@ function evalCombo(wantWor, wantBtr, examDate, hoursPerDay, speed, t, startDay) 
     revs.push({ i, k, label: PLABEL[k], mins: rMins, days, to, fits });
   }
 
-  // Daily clock minutes required before this exam for First Read + N revisions.
   const reqClock = n => availDays > 0 ? (frClockLeft + revMinsByN[n]) / availDays : Infinity;
   const reqVideoFr = availDays > 0 ? frVideoLeft / availDays : Infinity;
 
-  // Spare study days after the last fitting stage (or days over for first read).
   const lastFitDate = maxRevsFit > 0 ? revs[maxRevsFit - 1].to : frTo;
   const spareAfterFit = frFits && lastFitDate && lastFitDate < examDate ? studyDays(addDays(lastFitDate, 1), addDays(examDate, -1)) : 0;
   const frOverDays = !frFits && frTo ? studyDays(examDate, frTo) : 0;
@@ -126,13 +131,13 @@ function fmtReq(m) {
   return `${mins(Math.ceil(m))}/day`;
 }
 
-function examCard(ex, p, t, startDay) {
+function examCard(ex, p, t, startDay, todayStudy) {
   const calDays = Math.max(0, dayDiff(t, ex.date));
   const sDays = ex.date > startDay ? studyDays(startDay, addDays(ex.date, -1)) : 0;
   const restDays = Math.max(0, calDays - sDays);
   const availHrs = sDays * p.hours;
 
-  const E = evalCombo(p.wor, p.btr, ex.date, p.hours, p.speed, t, startDay);
+  const E = evalCombo(p.wor, p.btr, ex.date, p.hours, p.speed, t, startDay, todayStudy);
   const label = comboLabel(p.wor, p.btr);
   const targetRev = p.revs;
   const targetOk = E.frFits && E.maxRevsFit >= targetRev;
@@ -144,19 +149,24 @@ function examCard(ex, p, t, startDay) {
     ? `<div class="fit-banner ok"><b class="good-t">✓ ${h(label)} + ${plural(targetRev, 'revision')} fits</b> before ${h(ex.name)}${targetEnd ? ` (done ${fmtDay(targetEnd)})` : ''}. Up to <b class="num">${plural(E.maxRevsFit, 'revision')}</b> fit at ${p.hours}h/day${E.spareAfterFit ? ` with ${plural(E.spareAfterFit, 'study day')} spare` : ''}.</div>`
     : `<div class="fit-banner warn"><b class="warn-t">◐ ${h(label)} first read fits, with ${plural(E.maxRevsFit, 'revision')}</b> (wanted ${targetRev}). To fit ${plural(targetRev, 'revision')} before ${h(ex.name)}, you need <b class="num">${fmtReq(E.reqClock(targetRev))}</b>.</div>`;
 
-  // 3-way comparison for this exam: WOR alone, BTR alone, WOR + BTR
+  // Show all fitting rounds + at most the first round that misses this exam, so red tiles never
+  // crowd out the screen or get misread as belonging to the next exam card below.
+  const firstMissIdx = E.revs.findIndex(r => !r.fits);
+  const shownRevs = firstMissIdx < 0 ? E.revs : E.revs.slice(0, firstMissIdx + 1);
+  const hiddenCount = E.revs.length - shownRevs.length;
+
   const rows = [
     ['wor', true, false, 'WOR alone'],
     ...(btrReady() ? [['btr', false, true, 'BTR alone'], ['both', true, true, 'WOR + BTR']] : []),
   ].map(([k, w, b, name]) => {
-    const r = evalCombo(w, b, ex.date, p.hours, p.speed, t, startDay);
+    const r = evalCombo(w, b, ex.date, p.hours, p.speed, t, startDay, todayStudy);
     const active = p.wor === w && p.btr === b;
     const status = !r.frFits
       ? `<span class="bad-t">Needs ${fmtReq(r.reqClock(0))}</span>`
       : `<span class="good-t">✓ ${plural(r.maxRevsFit, 'rev')}</span>`;
     return `<button class="poss-cmp-row${active ? ' on' : ''}" data-act="poss-pick" data-v="${k}">
       <span class="poss-cmp-name"><b>${name}</b><em class="num">${hrs(r.frVideoLeft)} left · ${hrs(r.frClockLeft)} at ${sp(p.speed)}</em></span>
-      <span class="poss-cmp-req num"><b>${fmtReq(r.reqClock(0))}</b><em>${fmtReq(r.reqClock(targetRev))} w/ ${targetRev}R</em></span>
+      <span class="poss-cmp-req num"><b>${fmtReq(r.reqClock(0))} <span class="faint">FR</span></b><em>${fmtReq(r.reqClock(targetRev))} w/ ${targetRev}R</em></span>
       <span class="poss-cmp-fit num">${status}<em>${r.frTo ? `FR ${fmtDay(r.frTo)}` : 'FR done'}</em></span>
     </button>`;
   }).join('');
@@ -176,19 +186,20 @@ function examCard(ex, p, t, startDay) {
     ${banner}
 
     <div class="cap-grid" style="margin-top:10px">
-      <div class="cap-cell"><div class="k">First read</div><div class="v num">${fmtReq(E.reqClock(0))}</div><div class="s num">${E.frVideoLeft > 0 ? `${mins(Math.ceil(E.reqVideoFr))} video` : 'done'}</div></div>
-      <div class="cap-cell"><div class="k">+ 2 revs</div><div class="v num">${fmtReq(E.reqClock(2))}</div><div class="s num">${hrs(E.frClockLeft + E.revMinsByN[2])} total</div></div>
-      <div class="cap-cell"><div class="k">+ 4 revs</div><div class="v num">${fmtReq(E.reqClock(4))}</div><div class="s num">${hrs(E.frClockLeft + E.revMinsByN[4])} total</div></div>
+      <div class="cap-cell"><div class="k">Min for FR</div><div class="v num">${fmtReq(E.reqClock(0))}</div><div class="s num">${E.frVideoLeft > 0 ? `${mins(Math.ceil(E.reqVideoFr))} video` : 'done'}</div></div>
+      <div class="cap-cell"><div class="k">Min + 2 revs</div><div class="v num">${fmtReq(E.reqClock(2))}</div><div class="s num">${hrs(E.frClockLeft + E.revMinsByN[2])} total</div></div>
+      <div class="cap-cell"><div class="k">Min + 4 revs</div><div class="v num">${fmtReq(E.reqClock(4))}</div><div class="s num">${hrs(E.frClockLeft + E.revMinsByN[4])} total</div></div>
       <div class="cap-cell"><div class="k">At ${p.hours}h/day</div><div class="v num ${E.frFits ? 'good-t' : 'bad-t'}">${E.frFits ? `${E.maxRevsFit} rev${E.maxRevsFit === 1 ? '' : 's'}` : 'Over'}</div><div class="s num">${E.frFits ? (E.spareAfterFit ? `${E.spareAfterFit}d spare` : 'exact fit') : `${E.frOverDays}d late`}</div></div>
     </div>
 
     <div class="rounds" style="margin-top:10px">
       <div class="round${E.frFits ? '' : ' miss'}"><span>First read</span><b class="num">${E.frTo ? fmtDay(E.frTo) : 'Done'}</b><em class="num">${E.frDays ? `${E.frDays}d` : '—'}</em></div>
-      ${E.revs.map(r => `<div class="round${r.fits ? '' : ' miss'}"><span>${r.label}</span><b class="num">${r.to ? fmtDay(r.to) : '—'}</b><em class="num">${r.fits ? `${r.days}d` : 'after exam'}</em></div>`).join('')}
+      ${shownRevs.map(r => `<div class="round${r.fits ? '' : ' miss'}"><span>${r.label}</span><b class="num">${r.to ? fmtDay(r.to) : '—'}</b><em class="num">${r.fits ? `${r.days}d` : `past ${h(ex.name)}`}</em></div>`).join('')}
     </div>
+    ${hiddenCount > 0 ? `<p class="hint" style="margin:6px 2px 0">R${shownRevs[shownRevs.length - 1].i + 1}–R${MAX_REVS} also fall after ${h(ex.name)} at ${p.hours}h/day.</p>` : ''}
 
     <div class="poss-cmp">
-      <div class="poss-cmp-h"><span>Compare at ${p.hours}h/day · ${sp(p.speed)}</span><span>Daily needed</span><span>Fits exam</span></div>
+      <div class="poss-cmp-h"><span>Compare at ${p.hours}h/day · ${sp(p.speed)}</span><span>Min daily needed</span><span>Fits exam</span></div>
       ${rows}
     </div>
   </section>`;
@@ -198,19 +209,18 @@ export function view() {
   const m = metrics(), st = S.settings, t = m.t;
   const p = uiState(m);
   const startDay = m.beforeStart ? st.start : t;
+  const todayStudy = !isRest(t) && !m.beforeStart;
   const upcoming = exams().filter(e => e.date >= t);
 
-  const worLeft = D.videos.reduce((a, v) => a + (prog(v.id).fr ? 0 : v.mins), 0);
+  const worLeft = D.videos.reduce((a, v) => a + (isLeft(v, 'fr', t, todayStudy) ? v.mins : 0), 0);
   const worTot = D.videos.reduce((a, v) => a + v.mins, 0);
   const btrV = btrVideos();
-  const btrLeft = btrV.reduce((a, v) => a + (prog(v.id).fr ? 0 : v.mins), 0);
+  const btrLeft = btrV.reduce((a, v) => a + (isLeft(v, 'fr', t, todayStudy) ? v.mins : 0), 0);
   const btrTot = btrV.reduce((a, v) => a + v.mins, 0);
 
   const selKey = comboKey(p.wor, p.btr);
   const selLeft = (p.wor ? worLeft : 0) + (p.btr ? btrLeft : 0);
   const selClock = selLeft / p.speed;
-  const curSrc = frSource(), curRevs = revCount();
-  const diffFromPlan = selKey !== curSrc || p.revs !== curRevs;
 
   return {
     title: 'Possibilities',
@@ -253,13 +263,14 @@ export function view() {
         <span class="num"><b>${hrs(selLeft)}</b> video · <b class="pw-free">${hrs(selClock)}</b> at ${sp(p.speed)}</span>
       </div>
 
-      ${diffFromPlan ? `<button class="btn primary block" data-act="poss-apply" style="margin-top:12px">Use ${srcName(selKey)} + ${plural(p.revs, 'revision')} as my plan</button>` : `<p class="hint" style="margin:10px 0 0">Matches your active plan (${srcName(curSrc)} + ${plural(curRevs, 'revision')}).</p>`}
+      <button class="btn primary block" data-act="poss-apply" style="margin-top:12px">Apply ${srcName(selKey)} · ${p.hours}h/day · ${plural(p.revs, 'rev')} to my plan</button>
+      <p class="hint" style="margin:8px 0 0">Updates your first-read source, deadline, watch speed, and revision hours/day together so Today, Plan, Roadmap and Settings all match.</p>
     </section>
   </div>
 
   <div class="ipad-col">
     ${sectionH('Exam possibilities', `${plural(upcoming.length, 'upcoming exam')}`)}
-    ${upcoming.length ? upcoming.map(ex => examCard(ex, p, t, startDay)).join('') : '<section class="card empty small">No upcoming exams set. Add exam dates in Settings.</section>'}
+    ${upcoming.length ? upcoming.map(ex => examCard(ex, p, t, startDay, todayStudy)).join('') : '<section class="card empty small">No upcoming exams set. Add exam dates in Settings.</section>'}
   </div>
   </div>`,
   };
@@ -288,15 +299,33 @@ export const actions = {
   'poss-speed': el => { uiState(metrics()).speed = +el.dataset.v; },
   'poss-revs': el => { uiState(metrics()).revs = +el.dataset.v; },
   'poss-apply': () => {
-    const p = uiState(metrics());
-    const wasSrc = S.settings.frSource, wasRevs = S.settings.revs;
+    const m = metrics(), st = S.settings, t = m.t, p = uiState(m);
+    const startDay = m.beforeStart ? st.start : t;
+    const todayStudy = !isRest(t) && !m.beforeStart;
+    const prev = {
+      frSource: st.frSource, revs: st.revs, speed: st.speed, planBy: st.planBy, target: st.target,
+      road: st.road ? { ...st.road } : undefined,
+      roadDates: st.roadDates ? { ...st.roadDates } : undefined,
+    };
     const nextSrc = comboKey(p.wor, p.btr);
-    S.settings.frSource = nextSrc;
-    S.settings.revs = p.revs;
+    const E = evalCombo(p.wor, p.btr, st.exam, p.hours, p.speed, t, startDay, todayStudy);
+
+    st.frSource = nextSrc;
+    st.revs = p.revs;
+    st.speed = p.speed;
+    st.planBy = 'set';
+    if (E.frTo && E.frTo < st.exam) st.target = E.frTo;
+    st.road ||= {};
+    st.roadDates = {};
+    for (let i = 1; i <= MAX_REVS; i++) st.road[`r${i}`] = p.hours;
+    for (const r of E.revs) if (r.i <= p.revs && r.to) st.roadDates[r.k] = r.to;
     delete S.ui.frWhat;
     save();
-    toast(`Plan updated: ${srcName(nextSrc)} + ${plural(p.revs, 'revision')}`, () => {
-      S.settings.frSource = wasSrc; S.settings.revs = wasRevs; save();
+    toast(`Plan synced: ${srcName(nextSrc)} · ${p.hours}h/day · ${plural(p.revs, 'rev')}`, () => {
+      Object.assign(st, { frSource: prev.frSource, revs: prev.revs, speed: prev.speed, planBy: prev.planBy, target: prev.target });
+      if (prev.road) st.road = prev.road; else delete st.road;
+      if (prev.roadDates) st.roadDates = prev.roadDates; else delete st.roadDates;
+      save();
     });
   },
 };
