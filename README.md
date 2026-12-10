@@ -5,7 +5,7 @@ A personal NEET PG 2027 tracker. It runs in the browser, works offline, and can 
 ## What it does now
 
 - **Today:** your bare minimum and full-day goal. The goal is revisions that are due plus new first-read videos. Below it: revisions due (with 1-tap **Log revision** for any day), a week strip, the next new videos, open mistakes, what's done today, and Anki searches for today's videos.
-- **First read source (WOR / CoreBTR / Both):** choose Marrow WOR, CoreBTR, or both (WOR first, then CoreBTR) in Welcome or Settings → Plan. Add the CoreBTR database via `tools/build_btr.py` or paste/import CSV/JSON in Settings → First read.
+- **First read source (WOR / CoreBTR / Both):** choose Marrow WOR, CoreBTR (136 videos across all 19 subjects built in via `js/data-btr.js`), or both (WOR first, then CoreBTR) in Welcome or Settings → Plan. Regenerate via `tools/build_btr.py` from `data/btr.csv`, or paste/import custom CSV/JSON on-device in Settings → First read.
 - **Daily quote:** a scrolling strip on Today with a quote from a physician or surgeon (Osler, Hippocrates, Sushruta, Charaka, Paré, Virchow, Peabody, Gawande, Kalanithi…). Each is tied to the work it comes from, and translations are marked. Tap for another. The list is in `js/quotes.js`.
 - **Day planner:** pick the lectures for today, tomorrow or any day in the next week against the time that day needs (a bar fills as you add). Days you plan keep exactly your lectures in your order. Unplanned days are filled with suggestions in sheet order. Planned lectures you didn't watch carry over to the next day.
 - **Date stamps:** every watched video shows when you watched it ("✓ Watched Thu 19 Nov · 7:01 pm"), and so does every revision.
@@ -82,6 +82,5 @@ When any app file changes, bump `VERSION` in `sw.js` so phones fetch the new ver
 
 ## Next
 
-1. Populate `data/btr.csv` → `js/data-btr.js` from CoreBTR app screenshots.
-2. Map Anki tags against the real collection (needs `anki_tags.tsv` from Anki desktop).
-3. Readiness score for each topic.
+1. Map Anki tags against the real collection (needs `anki_tags.tsv` from Anki desktop).
+2. Readiness score for each topic.

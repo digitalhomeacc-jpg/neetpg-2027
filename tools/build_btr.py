@@ -72,6 +72,7 @@ for r in rows:
     if ch:
         v['chapters'] = [[c.strip().split(' ', 1)[0], c.strip().split(' ', 1)[1].strip()] for c in ch.split('|') if ' ' in c.strip()]
     videos.append(v)
+videos.sort(key=lambda v: SUBJECTS.index(v['subject']))
 subjects = [s for s in SUBJECTS if s in n]
 out = {'source': 'CoreBTR', 'subjects': subjects, 'videos': videos}
 with open(sys.argv[2], 'w', encoding='utf-8') as f:
