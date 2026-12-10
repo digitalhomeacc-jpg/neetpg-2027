@@ -1574,3 +1574,36 @@ button.wd { font: inherit; color: inherit; background: none; border: 0; padding:
 }
 
 
+
+/* ---------- v96: Possibilities explorer ---------- */
+.poss-ctl .lbl { display: block; font-size: 12.5px; font-weight: 650; color: var(--muted); margin-bottom: 7px; }
+.poss-checks { display: grid; gap: 8px; }
+.poss-chk {
+  display: flex; align-items: center; gap: 11px; width: 100%; text-align: left;
+  padding: 11px 13px; border-radius: 13px; background: var(--surface-2);
+  border: 1px solid transparent; transition: border-color .15s ease, background .15s ease;
+}
+.poss-chk.on { background: color-mix(in srgb, var(--accent) 10%, var(--surface-2)); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.poss-chk:disabled { opacity: .45; }
+.poss-chk b { display: block; font-size: 15px; color: var(--text); }
+.poss-chk em { display: block; font-style: normal; font-size: 12.5px; color: var(--muted); margin-top: 1px; }
+.poss-slider-blk { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line-2); }
+.poss-slider-blk input[type="range"] { width: 100%; margin-top: 6px; }
+.poss-hv { font-size: 16px; color: var(--accent); }
+.poss-row-ctl { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line-2); }
+.poss-exam + .poss-exam { margin-top: 12px; }
+.poss-ex-name { font-size: 18px; font-weight: 750; display: flex; align-items: center; gap: 7px; }
+.poss-ex-hrs { font-size: 20px; font-weight: 750; color: var(--accent); line-height: 1.1; }
+.fit-banner.warn { background: color-mix(in srgb, var(--warn) 12%, var(--surface-2)); border-color: color-mix(in srgb, var(--warn) 35%, transparent); }
+.poss-cmp { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line-2); display: grid; gap: 6px; }
+.poss-cmp-h { display: grid; grid-template-columns: 1.35fr 1fr .95fr; gap: 8px; font-size: 11.5px; font-weight: 650; color: var(--faint); padding: 0 10px; }
+.poss-cmp-h span:nth-child(2), .poss-cmp-h span:nth-child(3) { text-align: right; }
+.poss-cmp-row {
+  display: grid; grid-template-columns: 1.35fr 1fr .95fr; gap: 8px; align-items: center;
+  width: 100%; text-align: left; padding: 9px 10px; border-radius: 11px;
+  background: var(--surface-2); border: 1px solid transparent; font-size: 13px;
+}
+.poss-cmp-row.on { background: color-mix(in srgb, var(--accent) 10%, var(--surface-2)); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.poss-cmp-row b { display: block; font-size: 13.5px; color: var(--text); }
+.poss-cmp-row em { display: block; font-style: normal; font-size: 11.5px; color: var(--muted); margin-top: 1px; }
+.poss-cmp-req, .poss-cmp-fit { text-align: right; }
