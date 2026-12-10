@@ -28,6 +28,7 @@ import * as pytV from './views/pyt.js';
 import * as updates from './update.js';
 import * as pastV from './views/past.js';
 import * as dayV from './views/dayview.js';
+import * as possibilitiesV from './views/possibilities.js';
 import { quoteFor } from './quotes.js';
 import { writeSummary } from './notify.js';
 import { startSync } from './sync.js';
@@ -35,12 +36,12 @@ import * as historyV from './history.js';
 import { phases } from './core.js';
 
 // The five tabs, and the screens you reach from them (with a back button).
-const VIEWS = { today: todayV, plan: planV, videos: videosV, tests: testsV, hindsight: pastV, settings: settingsV, history: historyV, times: timesV, pins: pinsV, revisions: revisionsV, anki: ankiV, ankilib: ankiLibV, pyts: pytV, day: dayV };
+const VIEWS = { today: todayV, plan: planV, videos: videosV, tests: testsV, hindsight: pastV, settings: settingsV, history: historyV, times: timesV, pins: pinsV, revisions: revisionsV, anki: ankiV, ankilib: ankiLibV, pyts: pytV, day: dayV, possibilities: possibilitiesV };
 const MAIN_TABS = ['today', 'plan', 'videos', 'tests', 'hindsight'];
-const SUB = ['settings', 'history', 'times', 'pins', 'revisions', 'anki', 'ankilib', 'pyts', 'day'];
+const SUB = ['settings', 'history', 'times', 'pins', 'revisions', 'anki', 'ankilib', 'pyts', 'day', 'possibilities'];
 // Screens that were merged into others: an old saved tab (or back target) opens where they live now.
 const MOVED = { progress: 'hindsight', past: 'hindsight', backlog: 'hindsight', report: 'hindsight', duty: 'plan', pairs: 'tests', concepts: 'videos' };
-const MODULES = [todayV, planV, videosV, testsV, progressV, settingsV, videoS, reviseS, focusS, historyV, plannerS, welcomeV, timesV, watchS, healthS, pinsV, weekS, extrasV, revisionsV, backlogV, ankiV, ankiLibV, dutyV, revTimeV, pytV, pastV, dayV];
+const MODULES = [todayV, planV, videosV, testsV, progressV, settingsV, videoS, reviseS, focusS, historyV, plannerS, welcomeV, timesV, watchS, healthS, pinsV, weekS, extrasV, revisionsV, backlogV, ankiV, ankiLibV, dutyV, revTimeV, pytV, pastV, dayV, possibilitiesV];
 
 function quickActions() {
   return `<h3>Quick add</h3><div class="sub">Log what you just did.</div>
@@ -72,6 +73,7 @@ const ACTIONS = Object.assign({
     if (S.ui.tab === 'ankilib') { S.ui.tab = S.ui.libBack || 'anki'; return 'pop'; }
     if (S.ui.tab === 'anki') { S.ui.tab = S.ui.ankiBack || 'hindsight'; return 'pop'; }
     if (S.ui.tab === 'day') { S.ui.tab = S.ui.dayBack || 'today'; return 'pop'; }
+    if (S.ui.tab === 'possibilities') { S.ui.tab = S.ui.possBack || 'plan'; return 'pop'; }
     if (S.ui.tab === 'history') {
       if (S.ui.histKey && S.ui.histFromList) { S.ui.histKey = null; return 'pop'; }
       S.ui.histKey = null; S.ui.tab = S.ui.histBack || 'settings'; return 'pop';
