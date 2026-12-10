@@ -820,35 +820,55 @@ let roadKey = '', roadVal = null;
 export function roadmap() {
   const key = `${saveVersion}|${today()}`;
   if (key === roadKey) return roadVal;
-  const st = S.settings, m = metrics(), t = m.t, R = st.road || {};
+  const st = S.settings, m = metrics(), t = m.t, R = st.road || {}, RD = st.roadDates || {};
   // First read starts from what was left at the start of today (the same base as today's target),
-  // and by default runs at exactly what the deadline needs, so both screens agree to the minute.
+  // and runs at exactly what the deadline needs, so Today and Roadmap agree to the minute.
   const frDefault = m.perDay > 0 ? m.perDay / 60 : 2.5;
+  // Default revision hours/day follow your first-read real clock hours/day (rounded to 0.5h)
+  // unless you've set a custom finish date (roadDates) or custom hours (road) for that round.
+  const revDefault = Math.max(1, Math.min(12, Math.round(((m.perDay / (m.planSpeed || 1)) / 60) * 2) / 2 || 3));
   const todayStudy = !isRest(t) && !m.beforeStart;
   const left = (v, k) => { const x = prog(v.id)[k]; return !x || (k === 'fr' && todayStudy && x.d === t); };
-  const stageOf = (k, label) => {
-    // First read: video runtime. Revisions: the same per-lecture limit the rest of the app uses
-    // (passBudget: a share of runtime in real minutes, rounded, at least 2 min).
-    const per = v => k === 'fr' ? v.mins : passBudget(v, k, t);
+  const stageOf = (k, label, atDate = t) => {
+    const per = v => k === 'fr' ? v.mins : passBudget(v, k, atDate);
     const total = VIDS.reduce((a, v) => a + per(v), 0);
     const mins = VIDS.reduce((a, v) => a + (left(v, k) ? per(v) : 0), 0);
-    // First read always runs at what your deadline needs (its slider is a what-if; only its button moves the deadline),
-    // so the roadmap, Today's target and the phases can never disagree.
-    const h = k === 'fr' ? frDefault : R[k] ?? 3;
-    // Whole study days; the tiny tolerance stops float rounding from adding a phantom day.
-    return { k, label, total, mins, h, days: mins > 0 ? Math.ceil(mins / (h * 60) - 1e-6) : 0, ...(k === 'fr' ? { needH: frDefault } : {}) };
+    if (k !== 'fr' && RD[k] && mins > 0) {
+      const target = RD[k];
+      const avail = target >= atDate ? studyDays(atDate, target) : 0;
+      if (avail > 0) {
+        const perDay = mins / avail;
+        return { k, label, total, mins, h: perDay / 60, perDay, days: avail, byDate: true, target };
+      }
+      return { k, label, total, mins, h: Infinity, perDay: Infinity, days: 0, byDate: true, target, dateConflict: true };
+    }
+    const h = k === 'fr' ? frDefault : R[k] ?? revDefault;
+    const days = mins > 0 ? Math.ceil(mins / (h * 60) - 1e-6) : 0;
+    const perDay = k === 'fr' ? m.perDay : (days > 0 ? mins / days : 0);
+    return { k, label, total, mins, h, perDay, days, byDate: k === 'fr', ...(k === 'fr' ? { needH: frDefault, target: st.target } : {}) };
   };
   // Lay a stage on study days from `cur`; returns the day after it ends.
   const lay = (s, cur) => {
+    if (s.dateConflict) { s.from = cur; s.to = s.target; return cur; }
     if (!s.days) { s.from = s.to = null; return cur; }
+    if (s.byDate && s.k !== 'fr' && s.target) {
+      s.from = nextStudy(cur);
+      s.to = s.target;
+      return addDays(s.target, 1);
+    }
     let d = cur, n = 0, from = null, to = null;
     for (let g = 0; g < 3000 && n < s.days; d = addDays(d, 1), g++) if (!isRest(d)) { if (!from) from = d; to = d; n++; }
     s.from = from; s.to = to; return addDays(to, 1);
   };
-  const stages = roadStages().map(([k, label]) => stageOf(k, label));
-  // Lay the stages on study days, from today (or your start date, if that's later).
+  // Lay the stages on study days, from today (or your start date, if that's later), passing each
+  // stage's start date into passBudget so final-sprint rounds stay consistent with simulate().
   let cur = m.beforeStart ? st.start : t;
-  for (const s of stages) cur = lay(s, cur);
+  const stages = [];
+  for (const [k, label] of roadStages()) {
+    const s = stageOf(k, label, cur);
+    cur = lay(s, cur);
+    stages.push(s);
+  }
   // WOR + BTR: WOR comes first, so the first read splits where WOR's runtime runs out.
   const fr = stages[0];
   if (frSource() === 'both') {
@@ -857,33 +877,86 @@ export function roadmap() {
     if (fr.from) {
       const per = fr.h * 60, n = fr.worLeft > 0 ? Math.min(fr.days, Math.ceil(fr.worLeft / per - 1e-6)) : 0;
       fr.worTo = n ? nthStudy(fr.from, n) : null;
-      // BTR starts on WOR's last day if that day has room left, else the next study day.
       fr.btrFrom = fr.btrLeft <= 0 ? null : !n ? fr.from : n * per - fr.worLeft > 1 ? fr.worTo : nextStudy(addDays(fr.worTo, 1));
       if (fr.btrFrom && fr.to && fr.btrFrom > fr.to) fr.btrFrom = fr.to;
     }
   }
-  // Rounds beyond yours (up to 8), at the hours you set (3h a day otherwise): how many would fit.
+  // Rounds beyond yours (up to 8), at default/custom hours: how many would fit.
   const extra = [];
-  for (let i = PASSES.length; i <= MAX_REVS; i++) { const s = stageOf(`r${i}`, PLABEL[`r${i}`]); cur = lay(s, cur); extra.push(s); }
+  for (let i = PASSES.length; i <= MAX_REVS; i++) { const s = stageOf(`r${i}`, PLABEL[`r${i}`], cur); cur = lay(s, cur); extra.push(s); }
   // Where each exam falls: which stages are done by then, and how far into the one in progress.
   const ex = exams().filter(x => x.date >= t).map(x => {
     const done = [], part = [];
     for (const s of stages) {
+      if (s.dateConflict) continue;
       if (!s.days || (s.to && s.to < x.date)) { done.push(s.label); continue; }
       if (s.from && s.from < x.date) part.push({ label: s.label, pct: Math.round((studyDays(s.from, addDays(x.date, -1)) / s.days) * 100) });
     }
     return { ...x, done, part, all: done.length === stages.length };
   });
   // Do your revisions fit before the (first) exam? And how many would, at these hours?
-  const exam = st.exam, fits = s => !s.days || (s.to && s.to < exam);
-  const end = [...stages].reverse().find(s => s.to)?.to || t;
+  const exam = st.exam, fits = s => !s.dateConflict && (!s.days || (s.to && s.to < exam));
+  const end = [...stages].reverse().find(s => s.to && !s.dateConflict)?.to || t;
   let maxFit = 0;
   if (fits(fr)) for (const s of [...stages.slice(1), ...extra]) { if (!fits(s)) break; maxFit++; }
   const ok = stages.every(fits);
   const fit = { n: stages.length - 1, ok, maxFit, end, spare: ok && end < exam ? studyDays(addDays(end, 1), addDays(exam, -1)) : 0,
-    over: ok ? 0 : studyDays(exam, end), late: stages.find(s => !fits(s)) || null };
+    over: ok ? 0 : (end >= exam ? studyDays(exam, end) : 0), late: stages.find(s => !fits(s)) || null,
+    hasConflict: stages.some(s => s.dateConflict) };
   roadKey = key; roadVal = { stages, extra, exams: ex, end, fit };
   return roadVal;
+}
+
+// Distribute R1..Rn evenly across the study days between First Read finish and the day before `examDate`,
+// accounting for the 30% final-sprint cut in the last 42 days so every round runs at a steady daily pace.
+export function autoFitRoadDates(examDate = S.settings.exam) {
+  const R = roadmap(), st = S.settings, m = metrics(), t = m.t;
+  const fr = R.stages[0];
+  const startCur = fr.to ? addDays(fr.to, 1) : (m.beforeStart ? st.start : t);
+  const lastDay = addDays(examDate, -1);
+  const avail = lastDay >= startCur ? studyDays(startCur, lastDay) : 0;
+  const revKeys = PASSES.slice(1);
+  if (avail <= 0 || !revKeys.length) return null;
+
+  const todayStudy = !isRest(t) && !m.beforeStart;
+  const left = (v, k) => { const x = prog(v.id)[k]; return !x || (k === 'fr' && todayStudy && x.d === t); };
+  const minsAt = (k, atDate) => VIDS.reduce((a, v) => a + (left(v, k) ? passBudget(v, k, atDate) : 0), 0);
+
+  // Two-pass allocation so rounds landing within 42 days of exam get the 30% sprint cut in their share.
+  let estStarts = Object.fromEntries(revKeys.map(k => [k, startCur]));
+  let alloc = [];
+  for (let pass = 0; pass < 2; pass++) {
+    const items = revKeys.map(k => ({ k, mins: minsAt(k, estStarts[k]) })).filter(x => x.mins > 0);
+    if (!items.length) return { dates: {}, perDayMin: 0 };
+    const totMins = items.reduce((a, x) => a + x.mins, 0);
+    const days = items.map(x => Math.max(1, Math.round((x.mins / totMins) * avail)));
+    let diff = avail - days.reduce((a, d) => a + d, 0);
+    // Adjust largest stage(s) so total study days match `avail` exactly.
+    while (diff !== 0) {
+      const idx = diff > 0
+        ? days.reduce((best, _, i) => items[i].mins / days[i] > items[best].mins / days[best] ? i : best, 0)
+        : days.reduce((best, d, i) => (d > 1 && items[i].mins / d < items[best].mins / days[best]) ? i : best, days.findIndex(d => d > 1));
+      if (idx < 0) break;
+      days[idx] += diff > 0 ? 1 : -1;
+      diff += diff > 0 ? -1 : 1;
+    }
+    let cur = startCur;
+    alloc = [];
+    for (let i = 0; i < items.length; i++) {
+      estStarts[items[i].k] = cur;
+      const to = nthStudy(cur, days[i]);
+      alloc.push({ k: items[i].k, mins: items[i].mins, days: days[i], to });
+      cur = to ? addDays(to, 1) : cur;
+    }
+  }
+  const dates = {};
+  let totalMins = 0, totalDays = 0;
+  for (const a of alloc) {
+    if (a.to) dates[a.k] = a.to;
+    totalMins += a.mins;
+    totalDays += a.days;
+  }
+  return { dates, perDayMin: totalDays > 0 ? totalMins / totalDays : 0 };
 }
 
 // The deadline that a first-read pace of `perDayMin` minutes of video runtime per study day
