@@ -142,11 +142,12 @@ export function view() {
     <div class="row" style="margin-bottom:12px"><div class="grow"><div class="small muted">Now</div><div class="status">${cur ? h(cur.name) : 'Exam done'}</div></div>
       ${(() => { const nx = nextExam(t); return nx ? `<div style="text-align:right"><div class="small muted">${h(nx.name)}</div><div class="status num">${dayDiff(t, nx.date)} days</div></div>` : ''; })()}</div>
     ${timeline(t)}
+    <button class="btn block" data-act="possibilities" style="margin-top:12px">🧭 Explore exam possibilities (WOR · BTR · revisions)</button>
   </section>
 
   ${roadmapCard(m, t)}
 
-  ${tools([['revisions', '🔁', 'Revisions', 'data-v="r1"'], ['log-rev', '✍️', 'Log revision'], ['ics', '📅', 'Calendar'], ['rehearsals', '🎯', 'GT rehearsal'], ['final-preview', '🏁', 'Final 7 days']])}
+  ${tools([['possibilities', '🧭', 'Possibilities'], ['revisions', '🔁', 'Revisions', 'data-v="r1"'], ['log-rev', '✍️', 'Log revision'], ['ics', '📅', 'Calendar'], ['rehearsals', '🎯', 'GT rehearsal'], ['final-preview', '🏁', 'Final 7 days']])}
 
   ${more('plan-detail', 'Phases, goals & What-if simulator', `
   ${sectionH('Phases', 'tap to see goals')}
