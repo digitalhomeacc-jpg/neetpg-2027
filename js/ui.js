@@ -190,10 +190,12 @@ function morphChildren(curParent, nextParent) {
         ci++;
       }
     } else {
-      const later = neededFrom(ni + 1);
-      while (ci < curNodes.length && !later.has(nodeKey(curNodes[ci]))) {
-        curNodes[ci].remove();
-        curNodes.splice(ci, 1);
+      if (ci < curNodes.length) {
+        const later = neededFrom(ni + 1);
+        while (ci < curNodes.length && !later.has(nodeKey(curNodes[ci]))) {
+          curNodes[ci].remove();
+          curNodes.splice(ci, 1);
+        }
       }
       const clone = document.importNode(next, true);
       curParent.insertBefore(clone, curNodes[ci] || null);
