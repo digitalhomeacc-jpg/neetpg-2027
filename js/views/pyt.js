@@ -65,7 +65,7 @@ export function chapterCounts(vid) {
 
 function linkHtml(x) {
   const l = linkOf(x);
-  if (l) {
+  if (l && BY[l.vid]) {
     const v = BY[l.vid], auto = !S.pytLinks?.[x.k] && !x.chk;
     return `<button class="pyt-link${prog(l.vid).fr ? ' done' : ''}" data-act="open-video" data-id="${l.vid}">${prog(l.vid).fr ? '✓ ' : ''}${h(v.title)}${l.ch != null && v.chapters?.[l.ch] ? ` › ${h(v.chapters[l.ch][1])}` : ''}</button>${auto ? ` <button class="pyt-auto" data-act="pyt-open" data-k="${x.k}" title="Linked automatically: tap to check or change">auto</button>` : ''}`;
   }
@@ -75,7 +75,7 @@ function linkHtml(x) {
 const HUE = { M: 150, m: 38, L: 220 };
 const lectureLine = x => {
   const l = linkOf(x);
-  if (!l) return x.guess && BY[x.guess] ? `<span class="faint">Suggested: ${h(BY[x.guess].title)}</span>` : '<span class="faint">Not linked to a lecture</span>';
+  if (!l || !BY[l.vid]) return x.guess && BY[x.guess] ? `<span class="faint">Suggested: ${h(BY[x.guess].title)}</span>` : '<span class="faint">Not linked to a lecture</span>';
   const v = BY[l.vid];
   return `${prog(l.vid).fr ? '<span class="good-t">✓</span> ' : ''}${h(v.title)}${l.ch != null && v.chapters?.[l.ch] ? ` › ${h(v.chapters[l.ch][1])}` : ''}${!S.pytLinks?.[x.k] && !x.chk ? ' <span class="pyt-auto">auto</span>' : ''}`;
 };
@@ -88,10 +88,11 @@ function tableRow(x, { subj = false } = {}) {
     <span class="faint chev">›</span></li>`;
 }
 function recallRow(x, { subj = false } = {}) {
+  const q = String(x.q || '');
   return `<li class="item pyt-item${covered(x) ? ' done' : ''}">
     <span class="rbadge pyt-count" style="--h:200">'${String(x.y || '').slice(2)}</span>
-    <button class="open" data-act="pyt-open" data-k="${x.k}"><div class="t">${h(x.t || x.q.slice(0, 70))}</div>
-      <div class="s">${subj ? `${subjDot(x.s)}${h(x.s)} · ` : ''}${h(x.q.slice(0, 90))}${x.q.length > 90 ? '…' : ''}</div></button>
+    <button class="open" data-act="pyt-open" data-k="${x.k}"><div class="t">${h(x.t || q.slice(0, 70) || 'Question')}</div>
+      <div class="s">${subj ? `${subjDot(x.s)}${h(x.s)}${q ? ' · ' : ''}` : ''}${h(q.slice(0, 90))}${q.length > 90 ? '…' : ''}</div></button>
     <span class="faint chev">›</span></li>`;
 }
 
@@ -109,8 +110,8 @@ function analysis(p) {
   const maxW = Math.max(...subs.map(x => x.w));
   // Lectures that carry the most asked topics.
   const lec = {};
-  for (const x of T) { const l = linkOf(x); if (l) (lec[l.vid] ||= { w: 0, n: 0, m: 0 }), lec[l.vid].w += score(x), lec[l.vid].n++, lec[l.vid].m += x.imp === 'M' ? 1 : 0; }
-  for (const x of Q) { const l = linkOf(x); if (l) (lec[l.vid] ||= { w: 0, n: 0, m: 0 }), lec[l.vid].w += 2, lec[l.vid].n++; }
+  for (const x of T) { const l = linkOf(x); if (l && BY[l.vid]) (lec[l.vid] ||= { w: 0, n: 0, m: 0 }), lec[l.vid].w += score(x), lec[l.vid].n++, lec[l.vid].m += x.imp === 'M' ? 1 : 0; }
+  for (const x of Q) { const l = linkOf(x); if (l && BY[l.vid]) (lec[l.vid] ||= { w: 0, n: 0, m: 0 }), lec[l.vid].w += 2, lec[l.vid].n++; }
   const topLec = Object.entries(lec).sort((a, b) => b[1].w - a[1].w).slice(0, 15);
   const maxL = topLec.length ? topLec[0][1].w : 1;
   const top = T.filter(x => x.times).sort((a, b) => b.times - a.times || (a.imp === 'M' ? -1 : 1)).slice(0, 25);
@@ -167,7 +168,7 @@ export function view() {
   const tbl = p.tables.filter(inS), rec = p.recall.filter(inS);
   const impOf = x => x.imp || 'L';
   const cnt = k => k === 'Q' ? rec.length : tbl.filter(x => impOf(x) === k).length;
-  let list = tab === 'Q' ? rec.slice().sort((a, b) => (b.y || '').localeCompare(a.y || '')) : tbl.filter(x => impOf(x) === tab).sort((a, b) => (b.times || 0) - (a.times || 0));
+  let list = tab === 'Q' ? rec.slice().sort((a, b) => String(b.y || '').localeCompare(String(a.y || ''))) : tbl.filter(x => impOf(x) === tab).sort((a, b) => (b.times || 0) - (a.times || 0));
   const most = tbl.filter(x => x.imp === 'M'), cov = most.filter(covered).length;
   const LIMIT = 150, more = list.length > LIMIT && !S.ui.pytAll;
   if (more) list = list.slice(0, LIMIT);
@@ -206,12 +207,12 @@ function qaHtml(r) {
 const sameTopic = x => { const t = norm(x.t); return t ? getPack().tables.filter(y => y.k !== x.k && norm(y.t) === t) : []; };
 function sheet() {
   const x = find(ctx.k); if (!x) return '<p>Not found.</p>';
-  const l = linkOf(x), isQ = !!x.q, imp = x.imp || 'L';
-  const vs = VIDS.filter(v => v.subject === (ctx.subj || (l ? BY[l.vid].subject : x.s)));
-  const sel = ctx.pick ?? l?.vid ?? x.guess ?? '';
+  const l = linkOf(x), lv = l && BY[l.vid] ? BY[l.vid] : null, isQ = !!x.q, imp = x.imp || 'L';
+  const vs = VIDS.filter(v => v.subject === (ctx.subj || (lv ? lv.subject : x.s)));
+  const sel = ctx.pick ?? (lv ? l.vid : x.guess) ?? '';
   const chs = BY[sel]?.chapters || [];
   const rel = related(x), twins = sameTopic(x);
-  const edit = ctx.edit || !l;
+  const edit = ctx.edit || !lv;
   return `<h3>${h(x.t || 'Question')}</h3>
     <div class="sub">${subjDot(x.s)}${h(x.s)}${x.y ? ` · NEET PG ${h(x.y)}` : ''}</div>
     ${isQ ? '' : `<div class="pyt-facts">
@@ -223,8 +224,8 @@ function sheet() {
     ${rel.length ? `<div class="field"><span class="lbl">Questions asked on this topic · ${rel.length}</span>${rel.map(qaHtml).join('')}</div>` : isQ ? '' : '<p class="small muted">No NEET PG 2021–25 recall question on this exact topic in the book.</p>'}
     ${twins.length ? `<p class="small muted">Also listed under ${twins.map(t => `<button class="link" data-act="pyt-open" data-k="${t.k}">${h(t.s)} (${IMPS[t.imp] || 'not rated'}${t.times ? `, ${t.times}×` : ''})</button>`).join(', ')}.</p>` : ''}
     <div class="field"><span class="lbl">Lecture</span>
-      ${l ? `<button class="item pyt-lec" data-act="open-video" data-id="${l.vid}"><span class="rbadge" style="--h:${subjHue(BY[l.vid].subject)}">${prog(l.vid).fr ? '✓' : '▶'}</span>
-        <span class="grow"><span class="t">${h(BY[l.vid].title)}</span><span class="s">${l.ch != null && BY[l.vid].chapters?.[l.ch] ? `${h(BY[l.vid].chapters[l.ch][0])} · ${h(BY[l.vid].chapters[l.ch][1])}` : 'Whole lecture'}${!S.pytLinks?.[x.k] && !x.chk ? ' · <span class="pyt-auto">auto</span>' : x.chk && !S.pytLinks?.[x.k] ? ' · checked' : ''}</span></span><span class="faint">›</span></button>
+      ${lv ? `<button class="item pyt-lec" data-act="open-video" data-id="${l.vid}"><span class="rbadge" style="--h:${subjHue(lv.subject)}">${prog(l.vid).fr ? '✓' : '▶'}</span>
+        <span class="grow"><span class="t">${h(lv.title)}</span><span class="s">${l.ch != null && lv.chapters?.[l.ch] ? `${h(lv.chapters[l.ch][0])} · ${h(lv.chapters[l.ch][1])}` : 'Whole lecture'}${!S.pytLinks?.[x.k] && !x.chk ? ' · <span class="pyt-auto">auto</span>' : x.chk && !S.pytLinks?.[x.k] ? ' · checked' : ''}</span></span><span class="faint">›</span></button>
         ${edit ? '' : '<button class="link" data-act="pyt-edit" style="margin-top:6px">Change lecture</button>'}`
       : `<p class="small muted">Not linked to a lecture yet${x.guess && BY[x.guess] ? `. Suggested: <b>${h(BY[x.guess].title)}</b> <button class="link" data-act="pyt-confirm" data-k="${x.k}">Link it</button>` : ''}.</p>`}
       ${edit ? `<div class="pyt-editor">
@@ -257,11 +258,11 @@ export function todayCard(ids) {
 }
 
 export function videoSheet(vid) {
-  const f = forVideo(vid), v = BY[vid];
+  const f = forVideo(vid), v = BY[vid]; if (!v) return;
   const order = { M: 0, m: 1, L: 2 };
   openSheet(() => `<h3>PYTs in ${h(v.title)}</h3><div class="sub">${plural(f.tables.length, 'topic')} from the PYT lists · ${plural(f.recall.length, 'question')} asked 2021–25</div>
     ${f.tables.length ? `<ul class="card flush pyt-list">${f.tables.slice().sort((a, b) => order[a.imp] - order[b.imp]).map(tableRow).join('')}</ul>` : ''}
-    ${f.recall.length ? `<div class="field"><span class="lbl">What was asked</span>${f.recall.slice().sort((a, b) => (b.y || '').localeCompare(a.y || '')).map(qaHtml).join('')}</div>` : ''}
+    ${f.recall.length ? `<div class="field"><span class="lbl">What was asked</span>${f.recall.slice().sort((a, b) => String(b.y || '').localeCompare(String(a.y || ''))).map(qaHtml).join('')}</div>` : ''}
     ${!f.tables.length && !f.recall.length ? '<p class="muted">No PYTs linked to this lecture yet.</p>' : ''}`);
 }
 
@@ -276,7 +277,7 @@ export const actions = {
   'pyt-import': () => picker.click(),
   'pyt-open': el => openTopic(el.dataset.k),
   'pyt-video': el => videoSheet(el.dataset.id),
-  'pyt-confirm': el => { const x = find(el.dataset.k); (S.pytLinks ||= {})[x.k] = { vid: x.guess, ch: null }; save(); if (ctx) ctx.edit = false; toast(`Linked to ${BY[x.guess].title}`, () => { delete S.pytLinks[x.k]; save(); }); },
+  'pyt-confirm': el => { const x = find(el.dataset.k); if (!x || !BY[x.guess]) return; (S.pytLinks ||= {})[x.k] = { vid: x.guess, ch: null }; save(); if (ctx) ctx.edit = false; toast(`Linked to ${BY[x.guess].title}`, () => { delete S.pytLinks[x.k]; save(); }); },
   'pyt-save': () => {
     const vid = document.getElementById('pyt-vid')?.value, chv = document.getElementById('pyt-ch')?.value;
     if (!vid) { toast('Choose the lecture'); return; }
