@@ -189,6 +189,7 @@ export async function syncNow() {
     status.state = 'ok'; status.at = new Date();
     await syncPack(tk);
     await syncHealth(tk);
+    await syncScreen(tk);
   } catch (e) {
     status.state = 'error';
     status.error = /failed to fetch|load failed|network|HTTP 5|HTTP 0|timed out/i.test(e.message) || e.status === 0 || e.status >= 500 ? 'No connection. It will sync when you\'re back online.'
@@ -246,6 +247,16 @@ async function syncHealth(tk) {
     status.healthError = missingHealth(e) ? 'needs-sql' : /failed to fetch|load failed|network/i.test(e.message) ? '' : e.message;
     status.healthErrorText = `${e.status ? `HTTP ${e.status}: ` : ''}${e.message}`;
   }
+}
+// Screen Time from DayPulse (read only): iPhone + iPad minutes a day, which DayPulse collects from
+// App opened/closed automations and saves in its own synced row. Kept on this device only.
+export const screenDays = () => { try { return JSON.parse(localStorage.getItem('pg27.screen')) || {}; } catch { return {}; } };
+async function syncScreen(tk) {
+  try {
+    const rows = await call(`/rest/v1/daypulse_state?user_id=eq.${auth.uid}&select=screen:data->screenDays`, { token: tk });
+    const s = rows?.[0]?.screen;
+    if (s && typeof s === 'object') { const merged = { ...screenDays(), ...s }; localStorage.setItem('pg27.screen', JSON.stringify(merged)); }
+  } catch { /* DayPulse not set up: nothing to show */ }
 }
 // Look again now (Settings open, or "Check again"). Quietly at most every 20 seconds.
 let lastHealthCheck = 0, checking = false;

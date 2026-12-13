@@ -8,6 +8,7 @@ import { sectionH, closeSheet } from '../ui.js';
 import { analysis } from './past.js';
 import { blocksOn } from './dayview.js';
 import { ledger } from './duty.js';
+import { screenDays } from '../sync.js';
 
 // Memory model for the "what happens to recall" lines: each revision is timed for ~90% recall
 // on its due day, and recall keeps falling the longer it waits (an exponential forgetting
@@ -56,6 +57,11 @@ export function hoursCard(m) {
   if (waste > 0) lines.push(wasteM >= worAll ? `The whole first read of ${sn} is ${mins(m.total)} of video: <b>${mins(worAll)}</b> of watching at ${speedLabel(m)}. You wasted <b class="bad-t">${mins(wasteM)}</b>: all of ${sn}, with ${mins(wasteM - worAll)} to spare. You've watched ${done}.`
     : `Spent watching ${sn} at ${speedLabel(m)}, those ${mins(wasteM)} would have covered <b>${pctWor(worPct)} of ${sn}</b>. You've watched ${done}.`);
   if (m.target > 0 && wasteDay > 0) lines.push(`Today's ${mins(m.target)} of video takes ${mins(m.target / sp)} at your pace: <b>${Math.round(m.target / sp / wasteDay * 100)}%</b> of what you waste on an average finished day (${mins(wasteDay)}).`);
+  // Screen Time (iPhone + iPad, from DayPulse) inside the wasted hours, capped so it never exceeds them.
+  const SD = screenDays(); let scr = 0, scrDays = 0;
+  for (const [d, x] of Object.entries(SD)) if (d >= st.start && d <= today() && x?.total) { scr += +x.total; scrDays++; }
+  scr = Math.min(Math.round(scr), wasteM);
+  if (scr > 0) lines.push(`<b class="bad-t">${mins(scr)}</b> of the time you wasted was Screen Time on your iPhone and iPad (${Math.round(scr / Math.max(1, wasteM) * 100)}%, from DayPulse, ${scrDays} day${scrDays > 1 ? 's' : ''} tracked).`);
   const night = A.nightDays ? A.night / A.nightDays : null;
   if (night != null && night < 6.5 * 60) lines.push(`Sleep isn't where the time went: you averaged only <b class="bad-t">${mins(night)}</b> a night.`);
   return `${sectionH('Where your hours went', `since ${fmtDay(st.start)}`)}
@@ -66,6 +72,7 @@ export function hoursCard(m) {
     <div class="tl an-bar" style="margin:12px 0 10px">${seg('sleep', A.sleep)}${seg('duty', A.duty)}${seg('study', A.study)}${seg('other', waste)}${seg('unknown', A.unknown)}</div>
     <div class="bt-rows">
       ${row('other', 'Wasted', wasteM, pc[3], A.freeDays ? `${mins(wasteDay)} a finished day` : 'today so far')}
+      ${scr > 0 ? row('other', '↳ Screen Time', scr, Math.round(scr / H * 100), `iPhone + iPad, ${mins(scr / Math.max(1, scrDays))} a tracked day`) : ''}
       ${row('sleep', 'Slept', sleepM, pc[0], night != null ? `${mins(night)} a night, as in Health (${A.nightDays} finished nights)` : `${mins(A.sleep / days)} a day`)}
       ${row('duty', 'Duty', dutyM, pc[1], `${mins(A.duty / days)} a day`)}
       ${row('study', 'Studied', studyM, pc[2], `${mins(studyDay)} a day`)}
