@@ -305,7 +305,12 @@ onSave(() => {
 
 export function startSync() {
   // Listen even when signed out, so signing in later still syncs on every reopen.
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncNow(); });
+  // Put away with a change still waiting (a focus session or video timer just started): send it now,
+  // before iOS freezes the app, so DayPulse sees it straight away.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') syncNow();
+    else if (S.sync?.dirty) { clearTimeout(pushTimer); syncNow(); }
+  });
   window.addEventListener('online', syncNow);
   // While the app stays open, look for new Health data (and other devices' edits) every 15 minutes.
   setInterval(() => { if (document.visibilityState === 'visible') syncNow(); }, 15 * 60 * 1000);
