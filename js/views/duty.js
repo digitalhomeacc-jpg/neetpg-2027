@@ -3,6 +3,7 @@
 // draw. Free time ahead is in the week planner (Plan tab).
 import { S, VIDS, PASSES, shiftsOf, dutyOn, shiftMins, passMins, iso, save, h, mins, fmtDow } from '../core.js';
 import { openSheet, closeSheet, toast } from '../ui.js';
+import { hoursOf, absent } from './attend.js';
 
 /* ---------- where the day went: sleep, duty, study, everything else ---------- */
 const minOfDay = (isoTime, d) => { const t = new Date(isoTime); return iso(t) === d ? t.getHours() * 60 + t.getMinutes() : null; };
@@ -16,7 +17,10 @@ function studyOn(d) {
 }
 export function ledger(d, now = new Date()) {
   const upTo = d === iso(now) ? now.getHours() * 60 + now.getMinutes() : d > iso(now) ? 0 : 1440;
-  const hl = S.health[d] || {}, du = dutyOn(d), st = studyOn(d);
+  // Your answer in Attendance wins: no duty on a day you missed or took leave for, and only the
+  // hours you gave when you were there for part of the shift.
+  const hl = S.health[d] || {}, st = studyOn(d), hx = hoursOf(d), seg = hx && [hx.a, Math.min(1440, hx.a + hx.mins)];
+  const du = absent(d) ? { segs: [], untimed: 0, mins: 0, entered: true } : hx ? { segs: [seg], untimed: 0, mins: seg[1] - seg[0], entered: true } : dutyOn(d);
   const slot = new Uint8Array(1440); // 0 other, 1 sleep, 2 duty, 3 study
   const paint = (segs, c) => { for (const [a, b] of segs) for (let i = Math.max(0, Math.round(a)); i < Math.min(upTo, Math.round(b)); i++) if (!slot[i]) slot[i] = c; };
   // Study is drawn before duty, so studying on a quiet shift shows (and counts) as study.

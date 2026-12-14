@@ -1615,3 +1615,42 @@ button.wd { font: inherit; color: inherit; background: none; border: 0; padding:
 .poss-cmp-row b { display: block; font-size: 13.5px; color: var(--text); }
 .poss-cmp-row em { display: block; font-style: normal; font-size: 11.5px; color: var(--muted); margin-top: 1px; }
 .poss-cmp-req, .poss-cmp-fit { text-align: right; }
+
+/* Duty attendance (v106) */
+.card.att { display: block; width: 100%; text-align: left; }
+.card.att.done { display: flex; align-items: center; gap: 12px; padding-top: 12px; padding-bottom: 12px; }
+.card.att.warn { box-shadow: inset 0 0 0 1.5px var(--warn-soft); }
+.card.att.bad { background: linear-gradient(var(--bad-soft), var(--bad-soft)), var(--surface); box-shadow: inset 0 0 0 1.5px var(--bad-soft); }
+.card.att.done.good b { color: var(--accent); } .card.att.done.bad b { color: var(--bad); } .card.att.done.warn b { color: var(--warn); }
+.att-h { display: flex; align-items: center; gap: 12px; }
+.att-h .grow, .card.att.done .grow { min-width: 0; }
+.att-h b, .card.att.done b { display: block; font-size: 16px; line-height: 1.3; }
+.att .s { display: block; font-size: 13.5px; color: var(--muted); margin-top: 2px; line-height: 1.35; }
+.att-e { font-size: 26px; flex: none; }
+.att-b { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 8px; margin-top: 12px; }
+.att-b .btn { padding: 0 8px; font-size: 15px; min-width: 0; }
+.att-lim { background: var(--surface-2); border-radius: 14px; padding: 12px 14px; margin: 12px 0 4px; }
+.att-lim .att-n b { font: 750 28px/1 var(--round); } .att-lim .att-n span { color: var(--muted); }
+.att-lim.warn .att-n b { color: var(--warn); } .att-lim.bad .att-n b { color: var(--bad); }
+.att-bar { height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; margin: 10px 0 8px; }
+.att-bar i { display: block; height: 100%; border-radius: 99px; background: var(--accent); }
+.att-lim.warn .att-bar i { background: var(--warn); } .att-lim.bad .att-bar i { background: var(--bad); }
+.att-sec { font-size: 13px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; margin: 18px 2px 8px; }
+.att-g { display: grid; grid-auto-flow: column; grid-template-rows: repeat(7, 1fr); grid-template-columns: repeat(10, 1fr); gap: 4px; }
+.att-g i, .att-l i { aspect-ratio: 1; border-radius: 4px; display: block; background: transparent; }
+.att-g i.in, .att-l i.in { background: var(--accent); }
+.att-g i.leave, .att-l i.leave { background: var(--warn); }
+.att-g i.missed, .att-l i.missed { background: var(--bad); }
+.att-g i.open, .att-l i.open { box-shadow: inset 0 0 0 1.5px var(--bad); }
+.att-g i.p, .att-l i.p { box-shadow: inset 0 0 0 1.5px var(--line); background: var(--surface-2); }
+.att-g i.fut:not(.p) { opacity: .25; }
+.att-g i.t { outline: 1.5px solid var(--text); outline-offset: 1px; }
+.att-l { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 10px; font-size: 12px; color: var(--muted); }
+.att-l span { display: inline-flex; align-items: center; gap: 5px; } .att-l i { width: 10px; }
+.att-r .t { display: block; } .att-mini { display: flex; gap: 4px; } .att-mini .chip { padding: 0 9px; }
+.att-b.two { grid-template-columns: 1.6fr 1fr; } .att-b.one { grid-template-columns: 1fr; }
+.card.att.done .chip { flex: none; }
+.att-g i.in.part, .att-l i.in.part { background: color-mix(in srgb, var(--accent) 55%, transparent); }
+.att-rb { background: none; border: 0; padding: 0; margin: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; display: block; min-width: 0; }
+.att-rb .s, .att-r .grow .s { display: block; }
+.att-hrs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

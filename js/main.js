@@ -23,6 +23,7 @@ import * as ankiV from './views/anki.js';
 import * as ankiLibV from './views/ankilib.js';
 import * as helloV from './views/hello.js';
 import * as dutyV from './views/duty.js';
+import * as attendV from './views/attend.js';
 import * as revTimeV from './views/revtime.js';
 import * as pytV from './views/pyt.js';
 import * as updates from './update.js';
@@ -41,7 +42,7 @@ const MAIN_TABS = ['today', 'plan', 'videos', 'tests', 'hindsight'];
 const SUB = ['settings', 'history', 'times', 'pins', 'revisions', 'anki', 'ankilib', 'pyts', 'day', 'possibilities'];
 // Screens that were merged into others: an old saved tab (or back target) opens where they live now.
 const MOVED = { progress: 'hindsight', past: 'hindsight', backlog: 'hindsight', report: 'hindsight', duty: 'plan', pairs: 'tests', concepts: 'videos' };
-const MODULES = [todayV, planV, videosV, testsV, progressV, settingsV, videoS, reviseS, focusS, historyV, plannerS, welcomeV, timesV, watchS, healthS, pinsV, weekS, extrasV, revisionsV, backlogV, ankiV, ankiLibV, dutyV, revTimeV, pytV, pastV, dayV, possibilitiesV];
+const MODULES = [todayV, planV, videosV, testsV, progressV, settingsV, videoS, reviseS, focusS, historyV, plannerS, welcomeV, timesV, watchS, healthS, pinsV, weekS, extrasV, revisionsV, backlogV, ankiV, ankiLibV, dutyV, attendV, revTimeV, pytV, pastV, dayV, possibilitiesV];
 
 function quickActions() {
   return `<h3>Quick add</h3><div class="sub">Log what you just did.</div>

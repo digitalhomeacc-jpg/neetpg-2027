@@ -9,6 +9,8 @@ import * as sync from '../sync.js';
 import { APP_VERSION } from '../version.js';
 import { checkForUpdate } from '../update.js';
 import { healthSettings } from './health.js';
+import { summary as attSummary } from './attend.js';
+const attSub = () => { const s = attSummary(); return `${s.away} of ${s.limit} days away · ${s.by.in.length}/${s.past.length} attended`; };
 
 function syncCard() {
   if (!sync.configured()) {
@@ -165,6 +167,8 @@ export function view() {
   ${sectionH('Sync between devices')}
   <section class="card">${syncCard()}</section>
 
+  ${sectionH('Duty')}
+  <section class="card flush"><ul class="list"><li class="item"><span class="rbadge" style="--h:200">🩺</span><button class="open" data-act="att-open"><div class="t">Duty attendance</div><div class="s">${attSub()}</div></button></li></ul></section>
   ${sectionH('Apple Health & alarms')}
   <section class="card">${healthSettings()}</section>
 
