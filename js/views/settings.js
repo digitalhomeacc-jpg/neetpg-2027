@@ -10,7 +10,7 @@ import { APP_VERSION } from '../version.js';
 import { checkForUpdate } from '../update.js';
 import { healthSettings } from './health.js';
 import { summary as attSummary } from './attend.js';
-const attSub = () => { const s = attSummary(); return `${s.away} of ${s.limit} days away · ${s.by.in.length}/${s.past.length} attended`; };
+const attSub = () => { const s = attSummary(); return `${s.leaves}/${s.limit} leave${s.missed ? ` · ${s.missed} missed` : ''}${s.over ? ` (+${s.over}d)` : ''} · ${s.present}/${s.past.length} attended`; };
 
 function syncCard() {
   if (!sync.configured()) {
