@@ -28,6 +28,7 @@ import * as revTimeV from './views/revtime.js';
 import * as pytV from './views/pyt.js';
 import * as updates from './update.js';
 import * as pastV from './views/past.js';
+import * as bridge from './bridge.js';
 import * as dayV from './views/dayview.js';
 import * as possibilitiesV from './views/possibilities.js';
 import { quoteFor } from './quotes.js';
@@ -301,6 +302,13 @@ if (S.ui.focusOpen) S.ui.focusOpen = false;
 if (S.ui.watchOpen && !S.watch) S.ui.watchOpen = false;
 historyV.setGoalLabels(Object.fromEntries(phases().flatMap(p => p.goals)));
 healthS.ingestFromUrl();
+// Opened from DayPulse at a revision, a lecture, a study block or the mistakes.
+bridge.openFromUrl((k, id) => {
+  if (k === 'rev' && id) reviseS.openRevise(id);
+  else if (k === 'new' && id) videoS.openMark(id);
+  else if (k === 'blk') { const r = dayV.actions.day({ dataset: {} }); render(); if (typeof r === 'function') r(); }
+  else if (k === 'mis') { S.ui.tab = 'tests'; render(); }
+});
 historyV.startHistory();
 // Every launch starts on Today with a short welcome (not mid-way through some other screen).
 const fresh = !welcomeV.needed() && !/[?&]health=/.test(location.search) && helloV.startScreen();

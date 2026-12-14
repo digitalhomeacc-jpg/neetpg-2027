@@ -14,6 +14,7 @@ import { paceInfo, dayDiff, blockMode, afterMode, revCount, activeVid, exams, ro
 import { revTimeChips, upNextHtml } from './revtime.js';
 import { todayCard } from './pyt.js';
 import { dutyCard } from './attend.js';
+import { dpStrip } from '../bridge.js';
 
 // When your pace (paceInfo: video runtime watched for the first time a finished study day since
 // your start date, the same figure as Hindsight and Plan) won't make the deadline, offer fixes.
@@ -152,6 +153,7 @@ export function view() {
   ${watchPill()}
   ${focusPill()}
   ${dutyCard()}
+  ${dpStrip()}
   <div class="ipad-split">
   <div class="ipad-col sticky-col">
   <section class="card hero-card">

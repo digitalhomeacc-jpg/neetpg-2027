@@ -199,6 +199,10 @@ export function resetProgress() {
 }
 let saveVersion = 0;
 const saveHooks = [];
+// DayPulse (bridge.js): today's list worked out on every save, and DayPulse's alarms.
+let digestFn = null, extraAlarms = null;
+export const setDigest = fn => { digestFn = fn; };
+export const setExtraAlarms = fn => { extraAlarms = fn; };
 export const onSave = fn => saveHooks.push(fn);
 // Alarms for the Shortcut to create in the Clock app: duty shifts and study blocks that have an
 // alarm set, from now on. Worked out on every save, so they
@@ -219,6 +223,8 @@ export function alarmsOut(st = S) {
     for (const x of shiftsOf(st.duty?.[d])) if (x.alarm != null) push(d, x.from, x.alarm, `Duty ${x.from}–${x.to}${x.alarm ? ` (in ${x.alarm} min)` : ''}`, 'duty');
     for (const b of st.blocks?.[d] || []) if (b.alarm != null) push(d, b.from, b.alarm, `Study: ${ALARM_KIND[b.kind] || 'Study'} at ${b.from}${b.alarm ? ` (in ${b.alarm} min)` : ''}`, `b${b.id}`);
   }
+  // DayPulse's timed tasks (bridge.js), under their own ids.
+  try { for (const a of extraAlarms?.() || []) if (!out.some(x => x.id === a.id)) out.push({ id: a.id, at: a.at, local: a.local, label: a.label }); } catch { /* DayPulse's alarms are extra */ }
   // A test alarm from Settings, a few minutes ahead.
   if (st.testAlarm && Date.parse(st.testAlarm.at) > now) out.push({ id: `${iso(new Date(st.testAlarm.at))}|test|${st.testAlarm.at}`, at: st.testAlarm.at, local: (() => { const a = new Date(st.testAlarm.at); return `${iso(a)} ${pad(a.getHours())}:${pad(a.getMinutes())}`; })(), label: 'PG 2027 test alarm' });
   return out.sort((a, b) => a.at.localeCompare(b.at));
@@ -228,6 +234,7 @@ export function save() {
   applyRuntimes();
   applyPlan();
   try { S.alarmsOut = alarmsOut(); } catch { /* never block saving */ }
+  try { if (digestFn) S.digest = digestFn(); } catch (e) { console.warn(e); }
   try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* private mode: keep going in memory */ }
   for (const fn of saveHooks) { try { fn(); } catch { /* a hook must never break saving */ } }
 }

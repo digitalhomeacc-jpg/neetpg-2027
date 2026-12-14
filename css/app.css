@@ -1654,3 +1654,10 @@ button.wd { font: inherit; color: inherit; background: none; border: 0; padding:
 .att-rb { background: none; border: 0; padding: 0; margin: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; display: block; min-width: 0; }
 .att-rb .s, .att-r .grow .s { display: block; }
 .att-hrs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+/* DayPulse line on Today (bridge.js): a card, not a link */
+a.dp-strip { display: flex; align-items: center; gap: 12px; text-decoration: none; color: inherit; -webkit-tap-highlight-color: transparent; }
+a.dp-strip .grow { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+a.dp-strip .t { font-weight: 650; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+a.dp-strip .s { font-size: 13px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+a.dp-strip:active { transform: scale(.985); }
