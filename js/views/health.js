@@ -125,7 +125,7 @@ export function sleepByDay(ss, se, at) {
     days[d] = { mins: segs.reduce((t, [a, b]) => t + b - a, 0), night, complete, segs, upTo: d === runDay ? Math.round((at - d0) / 60000) : 1440,
       bed: inNight.length ? Math.max(inNight[0][0], n0) : null, wake: inNight.length ? Math.min(inNight[inNight.length - 1][1], n1) : null, parts: inNight.length };
   }
-  return { days, first };
+  return { days, first, span: (at - merged[0][0]) / 864e5 }; // span: how many days back the Shortcut looked
 }
 // Apply what a Shortcut sent: sleep segments (ss/se) or a single total (sleep), plus HRV and RHR.
 // Returns a line for the toast.
@@ -163,6 +163,7 @@ export function applyHealth(q, at = Date.now()) {
       const floor = addDays([S.settings.start || r.first, r.first].sort()[0], -31);
       for (const d of Object.keys(S.health)) if (S.health[d]?.src === 'health' && (d > runDay || d < floor)) delete S.health[d];
     }
+    if (!r.err) rec.span = Math.round(r.span * 10) / 10;
     if (hrv != null) rec.hrv = hrv;
     if (rhr != null) rec.rhr = rhr;
     S.health[runDay] = rec; save();
@@ -204,6 +205,18 @@ export function ingestFromUrl() {
 }
 
 function hm(x) { const t = Math.round(x * 60); return `${Math.floor(t / 60)}h ${String(t % 60).padStart(2, '0')}m`; }
+// Signs the Health Shortcut is set up so the nights can't match the Health app (DayPulse runs the
+// same check): it looks back under 3 days, or the last 5+ Watch nights each came as one unbroken
+// block (a Watch night almost always has short wakes, so awake or in-bed time is being counted).
+export function shortcutCheck() {
+  const ds = Object.keys(S.health).filter(d => S.health[d]?.src === 'health').sort().reverse();
+  const span = ds.map(d => S.health[d].span).find(x => x != null);
+  const ns = ds.filter(d => S.health[d].sleep != null && S.health[d].parts != null).slice(0, 7).map(d => S.health[d]);
+  const out = [];
+  if (ns.length >= 5 && ns.every(n => n.parts === 1)) out.push('Your last nights each arrived as one unbroken block, so awake time is probably counted as sleep. In the Health Shortcut, <b>Find Health Samples</b> needs two filters: <b>Value is not In Bed</b> and <b>Value is not Awake</b>.');
+  if (span != null && span < 3) out.push(`The Health Shortcut looks back only ${Math.max(1, Math.round(span))} ${Math.round(span) === 1 ? 'day' : 'days'}. Set <b>Find Health Samples</b> → Start Date <b>is in the last 14 days</b>, so a night either app missed is filled in next run.`);
+  return out;
+}
 // Sleep the Watch sent for last night is exact: the check-in then asks only about energy, so a
 // rounded tap (5h–9h) can never replace it.
 const watchSlept = x => x.src === 'health' && x.sleep != null && !x.err;
@@ -215,6 +228,7 @@ export function checkinCard() {
   return `<section class="card checkin">
     <div class="ci-q">How did you sleep?${x.src === 'health' ? ` <span class="pill accent">from Health${x.sleep ? `: ${hm(x.sleep)}` : ''}</span>` : ''}</div>
     ${x.src === 'health' && x.err ? `<p class="small warn-t" style="margin:4px 0 8px">The Shortcut ran, but sleep wasn't saved: ${h(x.err)}${x.raw != null && !/it sent/.test(x.err) ? ` (it sent "${h(x.raw)}")` : ''}. Pick your hours below, and see Settings → Apple Health.</p>` : ''}
+    ${watchSlept(x) && shortcutCheck().length ? `<p class="small warn-t" style="margin:4px 0 0">⚠️ Sleep may not match the Health app: see Settings → Apple Health.</p>` : ''}
     ${watchSlept(x) ? `<p class="small muted" style="margin:4px 0 0">From your Watch${x.bed ? `: ${new Date(x.bed).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })} → ${new Date(x.wake).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}` : ''}. It updates by itself.</p>`
       : `<div class="chips">${[5, 6, 7, 8, 9].map(n => `<button class="chip" data-act="ci-sleep" data-v="${n}" aria-pressed="${!!x.sleep && Math.min(9, Math.max(5, Math.round(x.sleep))) === n}">${n === 5 ? '≤5h' : n === 9 ? '9h+' : `${n}h`}</button>`).join('')}</div>`}
     <div class="ci-q" style="margin-top:12px">Energy right now?</div>
@@ -299,6 +313,7 @@ export function healthSettings() {
   else if (!st.healthKey) top = `<p class="small" style="margin:0 0 10px">Your iPhone sends sleep (with exact times) to your account in the background, every time the Shortcut runs. The app picks it up whenever it's open, and every 15 minutes while it stays open.</p>
       <button class="btn primary block" data-act="hk-setup">Turn on automatic Health</button>`;
   else top = `<p class="small" style="margin:0 0 10px">${st.health?.at ? `Last delivery: <b>${new Date(st.health.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</b>.` : 'Waiting for the first delivery from your Shortcut.'} Copy these three into the Shortcut (they're yours: don't share the key).</p>
+      ${shortcutCheck().map(t => `<p class="small warn-t" style="margin:0 0 10px">⚠️ ${t}</p>`).join('')}
       ${nightsList()}
       ${field('URL', rpc, 'url')}${field('k (your key)', st.healthKey, 'key')}
       <p class="hint">Shared your Shortcut with someone? It carried your key. <button class="linkish" data-act="hk-newkey">Make a new key</button>, then paste it into the <code>k</code> field of both Get Contents of URL actions. Friends use the key from their own app.</p>

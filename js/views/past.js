@@ -161,7 +161,7 @@ function realityCard(P, A) {
 // Day page. Duty is edited from the Day page.
 function dayLedger(d) {
   const L = ledger(d), fig = (cls, v, k) => `<span class="dv-f ${cls}"><i></i><b class="num">${v}</b> ${k}</span>`;
-  return `<div class="pd-ledger">${bar(L)}<div class="dv-figs">${L.sleepKnown ? fig('sleep', mins(L.sleep), 'slept') : ''}${fig('duty', mins(L.duty), 'duty')}${fig('study', mins(L.study), 'studied')}${L.sleepKnown ? fig('other', mins(L.other), 'other') : '<span class="faint">sleep not recorded</span>'}</div></div>`;
+  return `<div class="pd-ledger">${bar(L)}<div class="dv-figs">${L.sleepKnown ? fig('sleep', mins(L.night ?? L.sleep), "night's sleep") : ''}${fig('duty', mins(L.duty), 'duty')}${fig('study', mins(L.study), 'studied')}${L.sleepKnown ? fig('other', mins(L.other), 'other') : '<span class="faint">sleep not recorded</span>'}</div></div>`;
 }
 
 // The full record since day 1, kept below the fold.
