@@ -151,7 +151,7 @@ export function applyHealth(q, at = Date.now()) {
         // Same total as the last delivery that covered this night? Count the agreement.
         const was = S.health[d]?.src === 'health' && S.health[d].sleep != null ? Math.round(S.health[d].sleep * 60) : null;
         o.agree = was === x.night ? (o.agree || 1) + 1 : 1;
-        o.bed = x.bed; o.wake = x.wake; o.parts = x.parts;
+        o.bed = x.bed; o.wake = x.wake; o.parts = x.parts; o.hat = at; // hat: when this delivery came (DayPulse keeps the newest)
         // sleep = that night in hours, to the minute (as Health shows it); slp = where it fell on
         // this calendar day, for the day's timeline.
         if (x.night || d !== runDay) o.sleep = x.night / 60; else delete o.sleep;
@@ -204,6 +204,9 @@ export function ingestFromUrl() {
 }
 
 function hm(x) { const t = Math.round(x * 60); return `${Math.floor(t / 60)}h ${String(t % 60).padStart(2, '0')}m`; }
+// Sleep the Watch sent for last night is exact: the check-in then asks only about energy, so a
+// rounded tap (5h–9h) can never replace it.
+const watchSlept = x => x.src === 'health' && x.sleep != null && !x.err;
 export function checkinCard() {
   const t = today(), x = S.health[t] || {};
   if (x.energy && x.sleep != null && !S.ui.editCheckin) {
@@ -212,7 +215,8 @@ export function checkinCard() {
   return `<section class="card checkin">
     <div class="ci-q">How did you sleep?${x.src === 'health' ? ` <span class="pill accent">from Health${x.sleep ? `: ${hm(x.sleep)}` : ''}</span>` : ''}</div>
     ${x.src === 'health' && x.err ? `<p class="small warn-t" style="margin:4px 0 8px">The Shortcut ran, but sleep wasn't saved: ${h(x.err)}${x.raw != null && !/it sent/.test(x.err) ? ` (it sent "${h(x.raw)}")` : ''}. Pick your hours below, and see Settings → Apple Health.</p>` : ''}
-    <div class="chips">${[5, 6, 7, 8, 9].map(n => `<button class="chip" data-act="ci-sleep" data-v="${n}" aria-pressed="${!!x.sleep && Math.min(9, Math.max(5, Math.round(x.sleep))) === n}">${n === 5 ? '≤5h' : n === 9 ? '9h+' : `${n}h`}</button>`).join('')}</div>
+    ${watchSlept(x) ? `<p class="small muted" style="margin:4px 0 0">From your Watch${x.bed ? `: ${new Date(x.bed).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })} → ${new Date(x.wake).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}` : ''}. It updates by itself.</p>`
+      : `<div class="chips">${[5, 6, 7, 8, 9].map(n => `<button class="chip" data-act="ci-sleep" data-v="${n}" aria-pressed="${!!x.sleep && Math.min(9, Math.max(5, Math.round(x.sleep))) === n}">${n === 5 ? '≤5h' : n === 9 ? '9h+' : `${n}h`}</button>`).join('')}</div>`}
     <div class="ci-q" style="margin-top:12px">Energy right now?</div>
     <div class="chips energy">${ENERGY.map(([n, e]) => `<button class="chip" data-act="ci-energy" data-v="${n}" aria-pressed="${x.energy === n}">${e}</button>`).join('')}</div>
   </section>`;
@@ -317,7 +321,7 @@ export function healthSettings() {
 }
 
 export const actions = {
-  'ci-sleep': el => { const t = today(); const x = { ...(S.health[t] || {}), sleep: +el.dataset.v, src: S.health[t]?.src || 'checkin' }; delete x.err; S.health[t] = x; save(); },
+  'ci-sleep': el => { const t = today(); if (watchSlept(S.health[t] || {})) return; const x = { ...(S.health[t] || {}), sleep: +el.dataset.v, src: 'checkin' }; delete x.err; S.health[t] = x; save(); },
   'ci-energy': el => { const t = today(); S.health[t] = { ...(S.health[t] || {}), energy: +el.dataset.v }; S.ui.editCheckin = false; save(); },
   'ci-edit': () => { S.ui.editCheckin = true; },
   'health-copy': () => copy(`${location.origin + location.pathname}?health=1&ss=STARTS&se=ENDS`, 'Link copied. Paste it into the Shortcut’s Text action.'),
