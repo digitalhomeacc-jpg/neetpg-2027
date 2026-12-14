@@ -33,19 +33,27 @@ export const dutyMinsOf = d => { const a = attendOf(d); return !a ? null : a.s !
 const hoursText = d => { const x = hoursOf(d); return x ? `${ampm(x.a)}–${ampm(hhmm(x.to))}` : null; };
 // From the internship start (Settings), else the first planned duty.
 export const internStart = () => S.settings.internStart || Object.keys(S.duty || {}).filter(planned).sort()[0] || today();
+// Where the day-by-day count starts: "Tracking from" when you began with an opening balance,
+// else the internship start. Days before it never ask for an answer.
+export const trackFrom = () => [S.settings.attendFrom, internStart()].filter(Boolean).sort().pop();
+// Days away before tracking began, as you entered them (leave, missed).
+export const before = () => { const l = Math.max(0, Math.round(+S.settings.leave0 || 0)), m = Math.max(0, Math.round(+S.settings.missed0 || 0)); return { leave: l, missed: m, n: l + m, from: S.settings.attendFrom || null }; };
+// The scheduled last day: what you set, else a year from the start.
+export const internEnd = () => { if (S.settings.internEnd) return S.settings.internEnd; const st = S.settings.internStart; if (!st) return null; const [y, m, d] = st.split('-'); return addDays(`${+y + 1}-${m}-${d}`, -1); };
 export function summary(t = today()) {
-  const from = internStart(), days = Object.keys(S.duty || {}).filter(d => d >= from && d <= t && planned(d)).sort();
+  const from = trackFrom(), days = Object.keys(S.duty || {}).filter(d => d >= from && d <= t && planned(d)).sort();
   const past = days.filter(d => d < t || attendOf(d));
   const by = { in: [], leave: [], missed: [], open: [] };
   for (const d of past) { const a = attendOf(d); (a ? by[a.s] : by.open).push(d); }
-  const away = by.leave.length + by.missed.length, limit = LIMIT();
+  const b0 = before(), away = by.leave.length + by.missed.length + b0.n, limit = LIMIT();
   let streak = 0; for (const d of past.slice().reverse()) { const a = attendOf(d); if (a?.s === 'in') streak++; else if (a || d < t) break; }
   const month = t.slice(0, 7), mp = past.filter(d => d.startsWith(month)), ma = mp.filter(attendOf);
-  return { from, past, by, away, limit, left: Math.max(0, limit - away), over: Math.max(0, away - limit), streak,
+  const over = Math.max(0, away - limit), end0 = internEnd(), end = end0 ? addDays(end0, over) : null, by0 = S.settings.finishBy || null;
+  return { from, past, by, away, limit, left: Math.max(0, limit - away), over, streak, before: b0, end0, end, finishBy: by0, spare: end && by0 ? Math.round((parse(by0) - parse(end)) / 864e5) : null,
     month: { planned: mp.length, in: mp.filter(d => attendOf(d)?.s === 'in').length, done: ma.reduce((s, d) => s + dutyMinsOf(d), 0), plan: ma.reduce((s, d) => s + planMins(d), 0) } };
 }
 // Past planned days with no answer yet, newest first (last 21 days).
-const openDays = (t = today()) => Object.keys(S.duty || {}).filter(d => d < t && d >= addDays(t, -21) && d >= internStart() && planned(d) && !attendOf(d)).sort().reverse();
+const openDays = (t = today()) => Object.keys(S.duty || {}).filter(d => d < t && d >= addDays(t, -21) && d >= trackFrom() && planned(d) && !attendOf(d)).sort().reverse();
 
 function mark(d, s, extra = {}, quiet = false) {
   const was = S.attend?.[d];
@@ -98,8 +106,8 @@ export function dutyCard() {
 function grid(t) {
   const mon = addDays(t, -((parse(t).getDay() + 6) % 7)), from = addDays(mon, -63), cells = [];
   for (let i = 0; i < 70; i++) {
-    const d = addDays(from, i), a = attendOf(d), p = planned(d);
-    const c = d > t ? (p ? 'fut p' : 'fut') : a ? `${a.s}${hoursOf(d) ? ' part' : ''}` : p ? (d < t ? 'open' : 'p') : '';
+    const d = addDays(from, i), a = attendOf(d), p = planned(d), pre = d < trackFrom();
+    const c = d > t ? (p ? 'fut p' : 'fut') : a ? `${a.s}${hoursOf(d) ? ' part' : ''}` : pre ? 'pre' : p ? (d < t ? 'open' : 'p') : '';
     cells.push(`<i class="${c}${d === t ? ' t' : ''}" title="${fmtDow(d)}${p ? ` · ${shiftText(d)}` : ''}"></i>`);
   }
   return `<div class="att-g">${cells.join('')}</div><div class="att-l"><span><i class="in"></i>On duty</span><span><i class="in part"></i>Part</span><span><i class="leave"></i>Leave</span><span><i class="missed"></i>Missed</span><span><i class="open"></i>No answer</span><span><i class="p"></i>Planned</span></div>`;
@@ -110,10 +118,13 @@ function sheet() {
   const why = {}; for (const d of sm.by.missed) { const w = S.attend[d]?.why; if (w) why[w] = (why[w] || 0) + 1; }
   const pct = sm.past.length ? Math.round(sm.by.in.length / sm.past.length * 100) : null;
   const bar = Math.min(1, sm.limit ? sm.away / sm.limit : 1);
-  return `<h3>Duty attendance</h3><div class="sub">Since ${fmtDay(sm.from)} · ${plural(sm.past.length, 'planned day')}</div>
+  const b0 = sm.before, fresh = !S.settings.attendFrom;
+  return `<h3>Duty attendance</h3><div class="sub">Since ${fmtDay(sm.from)} · ${plural(sm.past.length, 'planned day')}${b0.n ? ` · plus ${plural(b0.n, 'day')} away before` : ''}</div>
+    ${fresh ? `<div class="att-fresh"><b>Missed days before today?</b><span class="small">Start the count from the 1st of this month and enter what came before as one number. Old days won't be asked about.</span><button class="btn primary block" data-act="att-fresh">Start from ${fmtDay(t.slice(0, 8) + '01')}</button><button class="link small" data-act="att-all">No, count every day since ${fmtDay(internStart())}</button></div>` : ''}
     <div class="att-lim ${sm.over ? 'bad' : sm.left <= 3 ? 'warn' : ''}"><div class="att-n"><b class="num">${sm.away}</b><span> of ${sm.limit} days away</span></div>
-      <div class="att-bar"><i style="width:${(bar * 100).toFixed(1)}%"></i></div>
-      <div class="small">${sm.over ? `<b>${plural(sm.over, 'day')} over.</b> Your internship extends by ${plural(sm.over, 'day')}, repeated in that posting.` : `${plural(sm.left, 'day')} left before your internship gets extended.`}</div></div>
+      <div class="att-bar"><i style="width:${(bar * 100).toFixed(1)}%"></i>${b0.n && sm.limit ? `<i class="b0" style="width:${(Math.min(1, b0.n / sm.limit) * 100).toFixed(1)}%"></i>` : ''}</div>
+      <div class="small">${b0.n ? `${b0.n} before ${fmtDay(b0.from || sm.from)} (${b0.leave} leave, ${b0.missed} missed) + ${sm.away - b0.n} since. ` : ''}${sm.over ? `<b>${plural(sm.over, 'day')} over.</b> Your internship extends by ${plural(sm.over, 'day')}, repeated in that posting.` : `${plural(sm.left, 'day')} left before your internship gets extended.`}</div>
+      ${sm.end ? `<div class="att-end ${sm.spare != null && sm.spare < 0 ? 'bad' : sm.over ? 'warn' : 'good'}">🎓 Internship ends <b>${fmtDay(sm.end)}</b>${sm.over ? ` <span class="small">(was ${fmtDay(sm.end0)})</span>` : ''}${sm.spare != null ? `<span class="small">${sm.spare >= 0 ? `${plural(sm.spare, 'day')} to spare before ${fmtDay(sm.finishBy)}` : `<b>${plural(-sm.spare, 'day')} past ${fmtDay(sm.finishBy)}</b>`}</span>` : ''}</div>` : ''}</div>
     <div class="stats"><div class="stat ${pct >= 90 ? 'good' : pct != null && pct < 75 ? 'bad' : ''}"><div class="v num">${pct == null ? '–' : `${pct}%`}</div><div class="k">attended</div></div>
       <div class="stat ${sm.streak >= 5 ? 'good' : ''}"><div class="v num">${sm.streak}</div><div class="k">in a row</div></div>
       <div class="stat"><div class="v num">${sm.month.in}/${sm.month.planned}</div><div class="k">this month</div></div></div>
@@ -122,8 +133,14 @@ function sheet() {
     ${open.length ? `<div class="att-sec">No answer yet</div><ul class="list">${open.map(d => row(d, true)).join('')}</ul>` : ''}
     ${recent.length ? `<div class="att-sec">Recent duty days</div><ul class="list">${recent.filter(d => !open.includes(d)).map(d => row(d)).join('')}</ul>` : '<p class="small muted">Plan duty on the Plan tab and each shift shows up here.</p>'}
     ${Object.keys(why).length ? `<div class="att-sec">Why you missed</div><p class="small">${Object.entries(why).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${h(WHY.find(w => w[0] === k)?.[1] || k)} <b>${n}</b>`).join(' · ')}</p>` : ''}
+    <div class="att-sec">Before you started tracking</div>
+    <label class="field"><span class="lbl">Tracking from</span><input class="inp" type="date" data-chg="att-track" value="${h(S.settings.attendFrom || '')}"></label>
+    <div class="att-hrs"><label class="field"><span class="lbl">Leave before that</span><input class="inp num" type="number" min="0" max="120" inputmode="numeric" data-chg="att-leave0" value="${b0.leave || ''}" placeholder="0"></label><label class="field"><span class="lbl">Missed before that</span><input class="inp num" type="number" min="0" max="120" inputmode="numeric" data-chg="att-missed0" value="${b0.missed || ''}" placeholder="0"></label></div>
+    <p class="small muted">Your opening balance: days away before the tracking date, counted once. From that date on, every planned shift asks for an answer.</p>
     <div class="att-sec">Your internship</div>
     <label class="field"><span class="lbl">Started on</span><input class="inp" type="date" data-chg="att-start" value="${h(S.settings.internStart || '')}"></label>
+    <label class="field"><span class="lbl">Ends on (as scheduled)</span><input class="inp" type="date" data-chg="att-end" value="${h(S.settings.internEnd || internEnd() || '')}"></label>
+    <label class="field"><span class="lbl">Must finish by (e.g. the NEET PG cut-off, optional)</span><input class="inp" type="date" data-chg="att-by" value="${h(S.settings.finishBy || '')}"></label>
     <label class="field"><span class="lbl">Leave allowed (days, whole internship)</span><input class="inp num" type="number" min="0" max="60" inputmode="numeric" data-chg="att-limit" value="${sm.limit}"></label>
     <p class="small muted">NMC's internship rules (CRMI Regulations 2021): up to 15 days of leave across the whole internship, with prior permission, and not all of it in one short posting. Medical leave counts toward it. Each day beyond extends the internship by that many days, in that posting, and stipend may stop for the extra days. Check your college's own rules too.</p>`;
 }
@@ -163,6 +180,8 @@ const reopen = () => (back ? openSheet(sheet) : closeSheet());
 const inSheet = () => !!document.querySelector('#sheet-root .sheet');
 export const actions = {
   'att-open': () => openSheet(sheet),
+  'att-all': () => { S.settings.attendFrom = internStart(); save(); openSheet(sheet); },
+  'att-fresh': () => { S.settings.attendFrom = today().slice(0, 8) + '01'; save(); openSheet(sheet); setTimeout(() => document.querySelector('[data-chg="att-missed0"]')?.focus(), 400); toast('Counting from the 1st. Enter the days away before that below.'); },
   'att-in': el => { mark(el.dataset.d, 'in'); if (inSheet()) openSheet(sheet); },
   'att-part': el => { const d = el.dataset.d; hoursFor = d; back = inSheet(); if (attendOf(d)?.s !== 'in') mark(d, 'in', {}, true); openSheet(hoursSheet); },
   'att-hours': el => { hoursFor = el.dataset.d; back = inSheet(); openSheet(hoursSheet); },
@@ -178,6 +197,10 @@ export const actions = {
 export function onChange(e) {
   const el = e.target, k = el?.dataset?.chg;
   if (k === 'att-start') { if (el.value) S.settings.internStart = el.value; else delete S.settings.internStart; save(); return 'sheet'; }
+  if (k === 'att-track') { if (el.value) S.settings.attendFrom = el.value; else delete S.settings.attendFrom; save(); return 'sheet'; }
+  if (k === 'att-leave0' || k === 'att-missed0') { const n = Math.round(+el.value || 0); if (n >= 0 && n <= 365) { S.settings[k === 'att-leave0' ? 'leave0' : 'missed0'] = n; if (!S.settings.attendFrom && n) S.settings.attendFrom = today().slice(0, 8) + '01'; save(); } return 'sheet'; }
+  if (k === 'att-end') { if (el.value) S.settings.internEnd = el.value; else delete S.settings.internEnd; save(); return 'sheet'; }
+  if (k === 'att-by') { if (el.value) S.settings.finishBy = el.value; else delete S.settings.finishBy; save(); return 'sheet'; }
   if (k === 'att-limit') { const n = Math.round(+el.value); if (n >= 0 && n <= 60) { S.settings.leaveLimit = n; save(); } return 'sheet'; }
   if ((k === 'att-from' || k === 'att-to') && hoursFor && /^\d\d:\d\d$/.test(el.value)) {
     const root = el.closest('.sheet'), f = root.querySelector('[data-chg="att-from"]').value, t = root.querySelector('[data-chg="att-to"]').value;

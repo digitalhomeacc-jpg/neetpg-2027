@@ -1661,3 +1661,13 @@ a.dp-strip .grow { display: flex; flex-direction: column; min-width: 0; flex: 1;
 a.dp-strip .t { font-weight: 650; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 a.dp-strip .s { font-size: 13px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 a.dp-strip:active { transform: scale(.985); }
+/* v108: opening balance and the projected end */
+.att-bar { position: relative; }
+.att-bar i.b0 { position: absolute; left: 0; top: 0; background: repeating-linear-gradient(135deg, rgba(255, 255, 255, .28) 0 4px, transparent 4px 8px); border-radius: 99px 0 0 99px; }
+.att-end { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; font-size: 15px; }
+.att-end .small { color: var(--muted); }
+.att-end.bad b { color: var(--bad); } .att-end.warn b { color: var(--warn); } .att-end.good b { color: var(--good, var(--accent)); }
+.att-fresh { display: grid; gap: 6px; background: var(--surface-2); border-radius: 14px; padding: 12px 14px; margin: 10px 0 4px; }
+.att-fresh .small { color: var(--muted); }
+.att-fresh .btn { margin-top: 4px; }
+.att-g i.pre { background: transparent; opacity: .35; }
