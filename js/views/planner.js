@@ -92,9 +92,9 @@ function body() {
     <button class="btn primary block" data-act="pl-done" style="margin-top:12px">Done</button>`;
 }
 
-export function openPlanner(date) {
+export function openPlanner(date, subject = '') {
   const t = today();
-  ctx = { date: date || addDays(t, new Date().getHours() >= 17 ? 1 : 0), subject: '', q: '' };
+  ctx = { date: date || addDays(t, new Date().getHours() >= 17 ? 1 : 0), subject, q: '' };
   openSheet(body);
 }
 

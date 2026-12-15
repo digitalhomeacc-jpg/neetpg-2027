@@ -36,9 +36,9 @@ function insights(tests) {
     // Each wrong answer costs 5: the 4 you'd have got, plus the 1 taken away.
     const rows = Object.entries(agg).map(([sj, a]) => ({ sj, lost: a.w * 5, acc: a.c + a.w ? a.c / (a.c + a.w) : 0 })).sort((a, b) => b.lost - a.lost);
     const max = Math.max(1, ...rows.map(r => r.lost));
-    out += `${sectionH('Where your marks go', `last ${withSubj.length} test${withSubj.length > 1 ? 's' : ''} with a breakdown`)}
+    out += `${sectionH('Where your marks go', `<button class="link" data-act="subjects">All subjects ›</button>`)}
     <section class="card">${rows.slice(0, 8).map(r => `<div class="hbar wide"><span class="hl">${subjDot(r.sj)}${h(r.sj)}</span><span class="hb"><i style="width:${(r.lost / max) * 100}%"></i></span><span class="hn num">−${r.lost}</span><span class="ha num">${pct(r.acc)}</span></div>`).join('')}
-      <p class="hint">Marks lost to wrong answers (5 each: the 4 you'd have got plus the 1 deducted), and accuracy. Fix the top two first.</p></section>`;
+      <p class="hint">Marks lost to wrong answers (5 each: the 4 you'd have got plus the 1 deducted), and accuracy, from your last ${plural(withSubj.length, 'test')} with a subject breakdown. Fix the top two first.</p></section>`;
   }
   const g = tests.filter(t => t.g > 0 && t.gr != null);
   const timed = tests.filter(t => t.time > 0);
@@ -237,7 +237,7 @@ export const actions = {
     S.tests = S.tests.filter(x => x.id !== tctx.id); save(); closeSheet();
     toast('Test deleted', () => { S.tests.push(gone); save(); });
   },
-  'new-mistake': el => openMistake(el.dataset.test ? { test: el.dataset.test } : {}),
+  'new-mistake': el => openMistake({ ...(el.dataset.test ? { test: el.dataset.test } : {}), ...(el.dataset.subj ? { subject: el.dataset.subj } : {}) }),
   'edit-mistake': el => { mctx = { ...S.mistakes.find(x => x.id === el.dataset.id) }; openSheet(mistakeBody); },
   'm-reason': el => { mctx = { ...readMistake(), reason: el.dataset.v }; },
   'save-mistake': () => {

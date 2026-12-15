@@ -168,6 +168,8 @@ function defaults() {
     pytLinks: {},  // PYT key -> {vid, ch} you linked (null = you unlinked it)
     runtimes: {},  // video id -> runtime in minutes you corrected (from Marrow or CoreBTR)
     badges: {},    // achievement id -> date unlocked
+    recall: {},    // recall card id ('p:' pin / 'm:' mistake) -> { due, iv, n, l, last }
+    closes: {},    // date -> { b: [what got in the way], note, at }: Close the day
     ui: { tab: 'today', subject: null, q: '', whatif: null, phase: null },
   };
 }
@@ -182,7 +184,7 @@ export function mergeState(raw) {
     settings,
     ui: { ...base.ui, ...raw.ui },
     tests: raw.tests || [], mistakes: raw.mistakes || [], days: raw.days || {}, goals: raw.goals || {},
-    sessions: raw.sessions || [], badges: raw.badges || {}, plan: raw.plan || {}, notes: raw.notes || {}, pins: raw.pins || [], health: raw.health || {}, reflect: raw.reflect || {}, pairs: raw.pairs || [], rehearsals: raw.rehearsals || [], runtimes: raw.runtimes || {}, duty: raw.duty || {}, attend: raw.attend || {}, revTime: raw.revTime || {}, pytLinks: raw.pytLinks || {}, mastery: raw.mastery || {}, blocks: raw.blocks || {},
+    sessions: raw.sessions || [], badges: raw.badges || {}, plan: raw.plan || {}, notes: raw.notes || {}, pins: raw.pins || [], health: raw.health || {}, reflect: raw.reflect || {}, pairs: raw.pairs || [], rehearsals: raw.rehearsals || [], runtimes: raw.runtimes || {}, duty: raw.duty || {}, attend: raw.attend || {}, revTime: raw.revTime || {}, pytLinks: raw.pytLinks || {}, mastery: raw.mastery || {}, blocks: raw.blocks || {}, recall: raw.recall || {}, closes: raw.closes || {},
   };
 }
 function load() {

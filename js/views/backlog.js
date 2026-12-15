@@ -9,6 +9,7 @@ import { analysis } from './past.js';
 import { blocksOn } from './dayview.js';
 import { ledger } from './duty.js';
 import { screenDays } from '../sync.js';
+import { blockerLines } from './close.js';
 
 // Memory model for the "what happens to recall" lines: each revision is timed for ~90% recall
 // on its due day, and recall keeps falling the longer it waits (an exponential forgetting
@@ -241,6 +242,7 @@ export function backlogParts() {
   <section class="card">
     <ul class="conseq">
       ${worst && worst.avg < 0.8 ? `<li><b>${DOW_LONG[worst.i]}s are your weakest day</b>: about ${pct(worst.avg)} of target on average over the last 8 weeks. Plan a lighter subject that day, or move a duty off it.</li>` : '<li>No weak weekday yet. Patterns show after a few weeks of data.</li>'}
+      ${blockerLines().join('')}
       <li>Best streak so far: <b>${best} day${best === 1 ? '' : 's'}</b>${m.streak ? `; current ${m.streak}` : ''}.</li>
       ${overRatio ? `<li>Your revisions take <b>${pct(overRatio)}</b> of their time limits. ${overRatio > 1.15 ? 'In the recall step, revise only what you got wrong, not the whole video.' : 'Well inside the limits: good.'}</li>` : ''}
     </ul>

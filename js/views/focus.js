@@ -1,7 +1,7 @@
 // Full-screen focus timer for study that isn't a video: Anki, Q-bank, PYQs, notes.
 // The running session lives in state (timestamps), so it survives closing the app.
-import { S, save, today, uid, FOCUS_KINDS, h, mins } from '../core.js';
-import { toast, patchDOM, ICON } from '../ui.js';
+import { S, save, today, uid, FOCUS_KINDS, SUBJECTS, h, mins, subjDot } from '../core.js';
+import { toast, patchDOM, ICON, closeSheet } from '../ui.js';
 
 const KIND = Object.fromEntries(FOCUS_KINDS);
 const LENGTHS = [[25, '25 min'], [50, '50 min'], ['sp', '50/10 sprints'], [0, 'Open']];
@@ -9,7 +9,12 @@ const ASKQ = k => k === 'qbank' || k === 'pyq';
 const BREAK = 10;
 export const sprintsToday = () => S.sessions.filter(x => x.sp && x.d === today()).length;
 let ticker = null;
-let pick = { kind: 'anki', goal: 50 };
+let pick = { kind: 'anki', goal: 50, subj: null };
+// Subjects for the question count: the session's own first, then the ones you used last, then the rest.
+function subjOrder(cur) {
+  const recent = [...S.sessions].reverse().map(x => x.subj).filter(Boolean);
+  return [...new Set([cur, ...recent, ...SUBJECTS].filter(Boolean))];
+}
 
 const el = () => document.getElementById('focus-root');
 export const running = () => S.focus && S.focus.startedAt != null;
@@ -32,7 +37,8 @@ function html() {
     return `<div class="focus">
       <div class="f-kind">${h(KIND[f.kind])} · ${mins(a.m)}</div>
       <div class="large-title" style="text-align:center;margin:0"><h1>How many questions?</h1></div>
-      <div class="f-qs"><label><span>Questions done</span><input id="f-q" type="number" inputmode="numeric" min="0" max="999" placeholder="e.g. 40"></label><label><span>Right</span><input id="f-c" type="number" inputmode="numeric" min="0" max="999" placeholder="optional"></label></div>
+      <div class="f-qs"><label><span>Questions done</span><input id="f-q" type="number" inputmode="numeric" min="0" max="999" placeholder="e.g. 40" value="${a.qv ?? ''}"></label><label><span>Right</span><input id="f-c" type="number" inputmode="numeric" min="0" max="999" placeholder="optional" value="${a.cv ?? ''}"></label></div>
+      <div class="f-subj"><span>Subject</span><div class="chips scroll-x">${[['', 'Mixed'], ...subjOrder(a.subj).map(x => [x, x])].map(([v, l]) => `<button class="chip" data-act="focus-subj" data-v="${h(v)}" aria-pressed="${(a.subj || '') === v}">${v ? subjDot(v) : ''}${h(l)}</button>`).join('')}</div></div>
       <p class="f-hint">${S.settings.qGoal ? `Today so far: ${qToday().q} of ${S.settings.qGoal}.` : 'Counts toward your questions for the day.'}</p>
       <div class="f-actions"><button class="btn" data-act="focus-q-skip">Skip</button><button class="btn primary" data-act="focus-q-save">Save</button></div>
     </div>`;
@@ -55,7 +61,7 @@ function html() {
       <div class="large-title" style="text-align:center;margin:0"><h1>What are you doing?</h1></div>
       <div class="f-chips">${FOCUS_KINDS.map(([k, l]) => `<button class="chip" data-act="focus-kind" data-v="${k}" aria-pressed="${pick.kind === k}">${l}</button>`).join('')}</div>
       <div class="f-chips">${LENGTHS.map(([g, l]) => `<button class="chip" data-act="focus-len" data-v="${g}" aria-pressed="${pick.goal === g}">${l}</button>`).join('')}</div>
-      <p class="f-hint">Time logged here counts toward your day and your streak. Videos and revisions are timed on their own screens.</p>
+      <p class="f-hint">${pick.subj && ASKQ(pick.kind) ? `${subjDot(pick.subj)}${h(pick.subj)} questions. ` : ''}Time logged here counts toward your day and your streak. Videos and revisions are timed on their own screens.</p>
       <div class="f-actions"><button class="btn primary" data-act="focus-start">Start</button></div>
     </div>`;
   }
@@ -102,16 +108,18 @@ function tick() {
 function endSession(next) {
   const m = Math.round(elapsed() / 60), f = S.focus;
   if (m < 1) { toast('Under a minute, so nothing was logged'); S.focus = null; save(); closeFocus(); return; }
-  const a = { m, next, d: f.d || today(), kind: f.kind, sp: f.sprint && m >= 45 ? 1 : 0 };
+  const a = { m, next, d: f.d || today(), kind: f.kind, sp: f.sprint && m >= 45 ? 1 : 0, ...(f.subj ? { subj: f.subj } : {}) };
   if (ASKQ(f.kind)) { f.running = false; f.elapsed = elapsed(); f.ask = a; save(); renderFocus(); return; }
   logSession(a, {});
 }
 function logSession(a, extra) {
-  const f = S.focus;
-  S.sessions.push({ id: uid(), d: a.d, t: new Date().toISOString(), m: a.m, kind: a.kind, ...(a.sp ? { sp: 1 } : {}), ...extra });
+  const f = S.focus, id = uid();
+  // Questions count toward a subject only when you said which one (Mixed = none).
+  const subj = extra.q && a.subj ? { subj: a.subj } : {};
+  S.sessions.push({ id, d: a.d, t: new Date().toISOString(), m: a.m, kind: a.kind, ...(a.sp ? { sp: 1 } : {}), ...extra, ...subj });
   const n = (f?.n || 0) + (a.sp ? 1 : 0);
-  toast(`Logged ${mins(a.m)} of ${KIND[a.kind]}${extra.q ? ` · ${extra.q} questions${extra.c != null ? `, ${extra.c} right` : ''}` : ''}${a.sp ? ` · sprint ${n}` : ''}`);
-  if (a.next === 'break') { S.focus = { kind: a.kind, sprint: 1, n, brk: Date.now(), d: today() }; save(); renderFocus(); return; }
+  toast(`Logged ${mins(a.m)} of ${KIND[a.kind]}${extra.q ? ` · ${extra.q} questions${extra.c != null ? `, ${extra.c} right` : ''}${a.subj ? ` · ${a.subj}` : ''}` : ''}${a.sp ? ` · sprint ${n}` : ''}`, () => { S.sessions = S.sessions.filter(x => x.id !== id); save(); });
+  if (a.next === 'break') { S.focus = { kind: a.kind, sprint: 1, n, brk: Date.now(), d: today(), ...(a.subj ? { subj: a.subj } : {}) }; save(); renderFocus(); return; }
   S.focus = null; save(); closeFocus();
 }
 // Questions done today (Q-bank and PYQ sessions with a count), and how many right.
@@ -164,11 +172,12 @@ export function focusPill() {
 export const actions = {
   'focus-open': () => openFocus(),
   // From a planned block on Today: open Focus set to that block's kind.
-  'focus-as': e => { if (FOCUS_KINDS.some(([k]) => k === e.dataset.v)) pick.kind = e.dataset.v; openFocus(); },
+  'focus-as': e => { closeSheet(); if (!running() && !onBreak()) { if (FOCUS_KINDS.some(([k]) => k === e.dataset.v)) pick.kind = e.dataset.v; pick.subj = e.dataset.subj || null; } openFocus(); },
   'focus-close': () => closeFocus(),
   'focus-kind': e => { pick.kind = e.dataset.v; renderFocus(); },
+  'focus-subj': e => { const a = S.focus?.ask; if (!a) return; a.qv = document.getElementById('f-q')?.value || ''; a.cv = document.getElementById('f-c')?.value || ''; a.subj = e.dataset.v || null; save(); renderFocus(); },
   'focus-len': e => { pick.goal = +e.dataset.v; renderFocus(); },
-  'focus-start': () => { const sp = pick.goal === 'sp'; S.focus = { kind: pick.kind, goal: sp ? 50 : pick.goal, ...(sp ? { sprint: 1, n: 0 } : {}), startedAt: Date.now(), elapsed: 0, running: true, d: today() }; save(); renderFocus(); },
+  'focus-start': () => { const sp = pick.goal === 'sp'; S.focus = { kind: pick.kind, goal: sp ? 50 : pick.goal, ...(sp ? { sprint: 1, n: 0 } : {}), ...(pick.subj && ASKQ(pick.kind) ? { subj: pick.subj } : {}), startedAt: Date.now(), elapsed: 0, running: true, d: today() }; pick.subj = null; save(); renderFocus(); },
   'focus-toggle': () => {
     const f = S.focus;
     if (f.running) { f.elapsed = elapsed(); f.running = false; } else { f.startedAt = Date.now(); f.running = true; }
@@ -182,7 +191,7 @@ export const actions = {
     logSession(S.focus.ask, { q, ...(c != null ? { c } : {}) });
   },
   'focus-q-skip': () => logSession(S.focus.ask, {}),
-  'focus-next': () => { const f = S.focus; S.focus = { kind: f.kind, goal: 50, sprint: 1, n: f.n, startedAt: Date.now(), elapsed: 0, running: true, d: today() }; save(); renderFocus(); },
+  'focus-next': () => { const f = S.focus; S.focus = { kind: f.kind, goal: 50, sprint: 1, n: f.n, ...(f.subj ? { subj: f.subj } : {}), startedAt: Date.now(), elapsed: 0, running: true, d: today() }; save(); renderFocus(); },
   'focus-stop': () => { S.focus = null; save(); closeFocus(); },
   'focus-discard': () => { if (confirm('Discard this session without logging it?')) { S.focus = null; save(); closeFocus(); } },
 };

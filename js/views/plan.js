@@ -196,7 +196,7 @@ export function view() {
 
   ${roadmapCard(m, t)}
 
-  ${tools([['possibilities', '🧭', 'Possibilities'], ['revisions', '🔁', 'Revisions', 'data-v="r1"'], ['log-rev', '✍️', 'Log revision'], ['ics', '📅', 'Calendar'], ['rehearsals', '🎯', 'GT rehearsal'], ['final-preview', '🏁', 'Final 7 days']])}
+  ${tools([['possibilities', '🧭', 'Possibilities'], ['subjects', '📊', 'Subjects'], ['revisions', '🔁', 'Revisions', 'data-v="r1"'], ['log-rev', '✍️', 'Log revision'], ['ics', '📅', 'Calendar'], ['rehearsals', '🎯', 'GT rehearsal'], ['final-preview', '🏁', 'Final 7 days']])}
 
   ${more('plan-detail', 'Phases, goals & What-if simulator', `
   ${sectionH('Phases', 'tap to see goals')}

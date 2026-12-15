@@ -15,6 +15,8 @@ import { revTimeChips, upNextHtml } from './revtime.js';
 import { todayCard } from './pyt.js';
 import { dutyCard } from './attend.js';
 import { dpStrip } from '../bridge.js';
+import { recallCard } from './recall.js';
+import { closeCard } from './close.js';
 
 // When your pace (paceInfo: video runtime watched for the first time a finished study day since
 // your start date, the same figure as Hindsight and Plan) won't make the deadline, offer fixes.
@@ -194,6 +196,8 @@ export function view() {
     </div>`;
   })()}
 
+  ${closeCard()}
+  ${recallCard()}
   ${checkinCard()}
   ${backupNudge()}
   ${catchUp(m, st)}

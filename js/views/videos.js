@@ -2,6 +2,7 @@ import { S, VIDS, SUBJECTS, frSource, srcLong, prog, save, h, hrs, pctOf, subjDo
 import { videoItem, sectionH, seg } from '../ui.js';
 import { libraryCard } from './pyt.js';
 import { libraryCard as ankiCard } from './anki.js';
+import { cards as recallCards, due as recallDue } from './recall.js';
 
 const libFilter = () => {
   const src = frSource();
@@ -39,7 +40,9 @@ export function results() {
   }
 
   const pinsCard = S.pins.length ? `<button class="card tomorrow" data-act="pins"><span class="rbadge" style="--h:45">📌</span><span class="grow"><span class="t">High-yield</span><span class="s">${S.pins.length} pinned fact${S.pins.length > 1 ? 's' : ''}, by subject</span></span><span class="faint">›</span></button>` : '';
-  const hubCards = `${libraryCard()}${ankiCard()}${pinsCard}`;
+  const rcAll = recallCards().length, rcDue = recallDue().length;
+  const recallTile = rcAll ? `<button class="card tomorrow" data-act="recall"><span class="rbadge" style="--h:265">🧠</span><span class="grow"><span class="t">Recall</span><span class="s">${rcDue ? `${rcDue} due` : 'Nothing due'} · ${rcAll} card${rcAll > 1 ? 's' : ''}</span></span><span class="faint">›</span></button>` : '';
+  const hubCards = `${libraryCard()}${ankiCard()}${recallTile}${pinsCard}`;
   const hub = hubCards ? `<div class="lib-hub">${hubCards}</div>` : '';
   const head = src === 'both' ? ({ all: 'Marrow WOR + CoreBTR', wor: 'Marrow WOR', btr: 'CoreBTR' }[pick] || 'Marrow WOR + CoreBTR') : srcLong();
   const filterBar = src === 'both' ? `<div style="margin:6px 0 10px">${seg('lib-src', [['all', 'All'], ['wor', 'WOR'], ['btr', 'CoreBTR']], pick)}</div>` : '';

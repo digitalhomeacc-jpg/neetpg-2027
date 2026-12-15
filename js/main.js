@@ -31,6 +31,9 @@ import * as pastV from './views/past.js';
 import * as bridge from './bridge.js';
 import * as dayV from './views/dayview.js';
 import * as possibilitiesV from './views/possibilities.js';
+import * as recallV from './views/recall.js';
+import * as subjectsV from './views/subjects.js';
+import * as closeV from './views/close.js';
 import { quoteFor } from './quotes.js';
 import { writeSummary } from './notify.js';
 import { startSync } from './sync.js';
@@ -38,12 +41,12 @@ import * as historyV from './history.js';
 import { phases } from './core.js';
 
 // The five tabs, and the screens you reach from them (with a back button).
-const VIEWS = { today: todayV, plan: planV, videos: videosV, tests: testsV, hindsight: pastV, settings: settingsV, history: historyV, times: timesV, pins: pinsV, revisions: revisionsV, anki: ankiV, ankilib: ankiLibV, pyts: pytV, day: dayV, possibilities: possibilitiesV };
+const VIEWS = { today: todayV, plan: planV, videos: videosV, tests: testsV, hindsight: pastV, settings: settingsV, history: historyV, times: timesV, pins: pinsV, revisions: revisionsV, anki: ankiV, ankilib: ankiLibV, pyts: pytV, day: dayV, possibilities: possibilitiesV, recall: recallV, subjects: subjectsV };
 const MAIN_TABS = ['today', 'plan', 'videos', 'tests', 'hindsight'];
-const SUB = ['settings', 'history', 'times', 'pins', 'revisions', 'anki', 'ankilib', 'pyts', 'day', 'possibilities'];
+const SUB = ['settings', 'history', 'times', 'pins', 'revisions', 'anki', 'ankilib', 'pyts', 'day', 'possibilities', 'recall', 'subjects'];
 // Screens that were merged into others: an old saved tab (or back target) opens where they live now.
 const MOVED = { progress: 'hindsight', past: 'hindsight', backlog: 'hindsight', report: 'hindsight', duty: 'plan', pairs: 'tests', concepts: 'videos' };
-const MODULES = [todayV, planV, videosV, testsV, progressV, settingsV, videoS, reviseS, focusS, historyV, plannerS, welcomeV, timesV, watchS, healthS, pinsV, weekS, extrasV, revisionsV, backlogV, ankiV, ankiLibV, dutyV, attendV, revTimeV, pytV, pastV, dayV, possibilitiesV];
+const MODULES = [todayV, planV, videosV, testsV, progressV, settingsV, videoS, reviseS, focusS, historyV, plannerS, welcomeV, timesV, watchS, healthS, pinsV, weekS, extrasV, revisionsV, backlogV, ankiV, ankiLibV, dutyV, attendV, revTimeV, pytV, pastV, dayV, possibilitiesV, recallV, subjectsV, closeV];
 
 function quickActions() {
   return `<h3>Quick add</h3><div class="sub">Log what you just did.</div>
@@ -51,6 +54,8 @@ function quickActions() {
       <li class="item"><span class="rbadge" style="--h:160">${ICON.timer}</span><button class="open" data-act="qa-focus"><div class="t">Start a focus session</div><div class="s">Time Anki, Q-bank, PYQs or notes</div></button></li>
       <li class="item"><span class="rbadge" style="--h:215">${ICON.test}</span><button class="open" data-act="qa-test"><div class="t">Log a test</div><div class="s">Grand test, subject test or PYQ set</div></button></li>
       <li class="item"><span class="rbadge" style="--h:0">${ICON.bug}</span><button class="open" data-act="qa-mistake"><div class="t">Log a mistake</div><div class="s">Pulls that video's next revision forward</div></button></li>
+      <li class="item"><span class="rbadge" style="--h:265">🧠</span><button class="open" data-act="qa-recall"><div class="t">Recall</div><div class="s">Your pins and missed points, on a spaced schedule</div></button></li>
+      <li class="item"><span class="rbadge" style="--h:120">📊</span><button class="open" data-act="qa-subjects"><div class="t">Subjects</div><div class="s">Weakest first: accuracy, first read, mistakes</div></button></li>
       <li class="item"><span class="rbadge" style="--h:45">📌</span><button class="open" data-act="qa-pins"><div class="t">High-yield sheet</div><div class="s">Facts you've pinned, by subject</div></button></li>
       <li class="item"><span class="rbadge" style="--h:160">✍️</span><button class="open" data-act="log-rev"><div class="t">Log a revision</div><div class="s">Record a subject or topic revised from notes on any day</div></button></li>
       <li class="item"><span class="rbadge" style="--h:160">🔁</span><button class="open" data-act="revisions" data-v="r1"><div class="t">Revisions</div><div class="s">Note revisions with dates, limits and time taken</div></button></li>
@@ -76,6 +81,8 @@ const ACTIONS = Object.assign({
     if (S.ui.tab === 'anki') { S.ui.tab = S.ui.ankiBack || 'hindsight'; return 'pop'; }
     if (S.ui.tab === 'day') { S.ui.tab = S.ui.dayBack || 'today'; return 'pop'; }
     if (S.ui.tab === 'possibilities') { S.ui.tab = S.ui.possBack || 'plan'; return 'pop'; }
+    if (S.ui.tab === 'recall') { S.ui.rc = null; S.ui.tab = S.ui.recallBack || 'today'; return 'pop'; }
+    if (S.ui.tab === 'subjects') { S.ui.tab = S.ui.subjBack || 'tests'; return 'pop'; }
     if (S.ui.tab === 'history') {
       if (S.ui.histKey && S.ui.histFromList) { S.ui.histKey = null; return 'pop'; }
       S.ui.histKey = null; S.ui.tab = S.ui.histBack || 'settings'; return 'pop';
@@ -89,6 +96,8 @@ const ACTIONS = Object.assign({
   'qa-mistake': el => testsV.actions['new-mistake'](el),
   'qa-anki': () => { closeSheet(); return ankiV.actions.anki(); },
   'qa-pins': () => { closeSheet(); return pinsV.actions.pins(); },
+  'qa-recall': () => { closeSheet(); return recallV.actions.recall(); },
+  'qa-subjects': () => { closeSheet(); return subjectsV.actions.subjects(); },
   'qa-history': () => { closeSheet(); return historyV.actions.history(); },
   'qa-search': () => { closeSheet(); S.ui.tab = 'videos'; S.ui.subject = null; return () => document.getElementById('q')?.focus(); },
 }, ...MODULES.map(m => m.actions || {}));
