@@ -309,6 +309,9 @@ bridge.openFromUrl((k, id) => {
   else if (k === 'blk') { const r = dayV.actions.day({ dataset: {} }); render(); if (typeof r === 'function') r(); }
   else if (k === 'mis') { S.ui.tab = 'tests'; render(); }
   else if (k === 'att') attendV.actions['att-open']();
+  // From DayPulse's study screen: a Q-bank or PYQ session (or 50/10 sprints), and today's revisions.
+  else if (k === 'focus') focusS.openWith(id);
+  else if (k === 'revs') { revisionsV.actions.revisions({ dataset: {} }); render({ enter: true }); }
 });
 historyV.startHistory();
 // Every launch starts on Today with a short welcome (not mid-way through some other screen).

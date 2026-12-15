@@ -3,7 +3,7 @@ import {
   h, mins, sp, fmtDay, fmtDayLong, fmtDayYear, fmtDayFar, subjDot, subjHue, ankiQuery, vTags, ANKI, ankiOf, REASONS, plural, srcName,
 } from '../core.js';
 import { ring, miniRing, videoItem, sectionH, ICON, more } from '../ui.js';
-import { focusPill } from './focus.js';
+import { focusPill, qToday, sprintsToday } from './focus.js';
 import { watchPill } from './watch.js';
 import { checkinCard } from './health.js';
 import { rehearsalCard, finalCard } from './extras.js';
@@ -176,7 +176,8 @@ export function view() {
     </div>
     <div class="stats">
       <button class="stat ${behindCls}" data-act="past"><div class="v num">${m.remaining > 0 ? behindTxt : 'Done'}</div><div class="k">${m.remaining <= 0 ? `${srcName()} watched` : m.behind > 0 ? 'behind schedule' : m.behind < 0 ? 'ahead of schedule' : 'on schedule'}</div></button>
-      <div class="stat"><div class="v num">${mins(m.otherToday).replace(' min', 'm')}</div><div class="k">Anki & Qs today</div></div>
+      ${(Q => st.qGoal || Q.q ? `<button class="stat${st.qGoal && Q.q >= st.qGoal ? ' good' : ''}" data-act="focus-open" aria-label="Questions today"><div class="v num">${Q.q}${st.qGoal ? `<small>/${st.qGoal}</small>` : ''}</div><div class="k">questions${Q.acc != null ? ` · ${Math.round(Q.acc * 100)}% right` : ''}${sprintsToday() ? ` · ${plural(sprintsToday(), 'sprint')}` : ''}</div></button>`
+        : `<div class="stat"><div class="v num">${mins(m.otherToday).replace(' min', 'm')}</div><div class="k">Anki & Qs today</div></div>`)(qToday())}
       <div class="stat ${m.streak ? 'good' : ''}"><div class="v num">${ICON.flame}${m.streak}</div><div class="k">day streak</div></div>
     </div>
   </section>

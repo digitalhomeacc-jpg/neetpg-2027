@@ -1671,3 +1671,7 @@ a.dp-strip:active { transform: scale(.985); }
 .att-fresh .small { color: var(--muted); }
 .att-fresh .btn { margin-top: 4px; }
 .att-g i.pre { background: transparent; opacity: .35; }
+/* v112: question count after a Q-bank / PYQ session */
+.focus .f-qs { display: flex; gap: 12px; width: 100%; max-width: 320px; }
+.focus .f-qs label { flex: 1; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+.focus .f-qs input { font: 600 22px/1.2 inherit; text-align: center; padding: 12px; border-radius: 14px; border: 1px solid var(--line, rgba(255,255,255,.12)); background: var(--surface-2, rgba(255,255,255,.06)); color: inherit; width: 100%; }

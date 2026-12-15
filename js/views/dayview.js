@@ -34,7 +34,7 @@ export function actual(d) {
   if (d === iso(now)) {
     const n = now.getHours() * 60 + now.getMinutes();
     if (S.watch?.phase === 'run' && S.watch.first) { const a = minOf(new Date(S.watch.first).toISOString(), d); if (a != null) timed.push({ a, b: Math.max(a + 1, n), label: BY[S.watch.id]?.title || 'Lecture', sub: 'Watching now', live: true, kind: 'lectures' }); }
-    if (S.focus?.startedAt) { const a = minOf(new Date(S.focus.startedAt).toISOString(), d); if (a != null) timed.push({ a, b: Math.max(a + 1, n), label: KIND[S.focus.kind] || 'Focus', sub: 'Focus now', live: true, kind: S.focus.kind }); }
+    if (S.focus?.startedAt && !S.focus.ask) { const a = minOf(new Date(S.focus.startedAt).toISOString(), d); if (a != null) timed.push({ a, b: Math.max(a + 1, n), label: KIND[S.focus.kind] || 'Focus', sub: 'Focus now', live: true, kind: S.focus.kind }); }
   }
   return { timed: timed.sort((x, y) => x.a - y.a), untimed };
 }

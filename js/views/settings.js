@@ -127,6 +127,8 @@ export function view() {
       <button class="btn small-btn" data-act="exam-add">＋ Add an exam</button>
       <p class="hint">Countdowns show the next exam by name and move on to the following one once it's past.</p></div>
     <div class="field"><span class="lbl">Rest days</span><div class="days">${DOW.map((d, i) => `<button data-act="rest" data-v="${i}" aria-pressed="${st.rest.includes(i)}" aria-label="${DOW_LONG[i]}">${d}</button>`).join('')}</div></div>
+    <div class="field"><span class="lbl">Questions a day</span>${seg('qgoal', [[0, 'Off'], [50, '50'], [100, '100'], [150, '150'], [200, '200']], st.qGoal || 0)}
+      <p class="hint">Q-bank and PYQ sessions ask how many you did when you finish. Today and DayPulse show the day against this.</p></div>
     <div class="field"><span class="lbl">Usual watching speed</span>${seg('speed', SPEEDS.map(s => [s, sp(s)]), st.speed)}
       <p class="hint">Pre-selected when you mark a video.</p>
       ${(() => { const m = metrics(); return m.avgSpeed && m.wMins >= 120 ? `<span class="lbl" style="margin-top:12px">Plan your hours with</span>${seg('planby', [['real', `Real pace ${sp(Math.round(m.avgSpeed * 100) / 100)}`], ['set', `Set speed ${sp(st.speed)}`]], st.planBy === 'set' ? 'set' : 'real')}
@@ -277,6 +279,7 @@ export const actions = {
     toast(DB.videos.length ? 'Using built-in CoreBTR list' : 'Custom CoreBTR list cleared');
   },
   'speed': el => { S.settings.speed = +el.dataset.v; save(); },
+  'qgoal': el => { S.settings.qGoal = +el.dataset.v || 0; save(); },
   'check-update': async el => { el.textContent = 'Checking…'; const r = await checkForUpdate(true); if (r === 'latest') { el.textContent = 'Check for updates'; toast(`You're on the latest version (${APP_VERSION.v})`); } else if (r === 'offline') { el.textContent = 'Check for updates'; toast('No connection. Try again when you\'re online.'); } },
   'exam-year': el => { const x = S.settings.exams[+el.dataset.i]; x.date = `${+x.date.slice(0, 4) + 1}${x.date.slice(4)}`; save(); toast(`${x.name || 'Exam'} moved to ${x.date.slice(0, 4)}`); },
   'exam-add': () => { (S.settings.exams ||= []).push({ name: '', date: '' }); save(); },

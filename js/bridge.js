@@ -4,7 +4,8 @@
 // • In: what you ticked in DayPulse (pgDone) is marked here on the next sync, once; unticked there,
 //   it's taken back here if it's still the entry DayPulse wrote. DayPulse's timed tasks join the
 //   alarms your alarm Shortcut hands to the Clock app. And a line about your day (brief).
-import { S, VIDS, BY, PASSES, prog, passMins, metrics, forecast, today, addDays, save, h, setDigest, setExtraAlarms } from './core.js';
+import { S, VIDS, BY, PASSES, prog, passMins, metrics, forecast, today, addDays, save, h, setDigest, setExtraAlarms, testScore } from './core.js';
+import { qToday, sprintsToday } from './views/focus.js';
 import { blocksOn, actual } from './views/dayview.js';
 import { toast } from './ui.js';
 
@@ -28,7 +29,18 @@ export function digestOf() {
   for (const b of blocksOn(t)) { const got = Math.max(0, Math.min(b.mins, pool[b.kind] || 0)); pool[b.kind] = (pool[b.kind] || 0) - got; push({ k: `blk:${b.id}`, t: KIND[b.kind] || 'Study', s: `Study block · ${b.mins} min`, m: b.mins, kind: 'blk', at: b.from, got: Math.round(got) }); }
   const mis = (S.mistakes || []).filter(x => !x.done).length;
   if (mis) push({ k: 'mis', t: `Revisit ${mis} mistake${mis > 1 ? 's' : ''}`, s: 'From your tests', m: Math.min(60, mis * 5), kind: 'mis' });
-  return { d: t, at: new Date().toISOString(), goal: Math.round(m.goal || 0), done: Math.round(m.doneToday || 0), items: items.slice(0, 40) };
+  // For DayPulse's study screen: questions against the goal, sprints, the test trend and where the
+  // marks go (each wrong answer costs 5: the 4 not won plus the 1 taken), and revisions due.
+  const Q = qToday(t), qWeek = [...Array(7)].map((_, i) => qToday(addDays(t, i - 6)).q);
+  const tests = [...(S.tests || [])].sort((a, b) => a.date.localeCompare(b.date)).slice(-12).map(x => ({ d: x.date, f: Math.round(testScore(x).frac * 1000) / 1000, ty: x.type || '' }));
+  const agg = {};
+  for (const x of [...(S.tests || [])].sort((a, b) => b.date.localeCompare(a.date)).filter(x => x.subj && Object.keys(x.subj).length).slice(0, 5))
+    for (const [sj, [c, w]] of Object.entries(x.subj)) { const a = (agg[sj] ||= { c: 0, w: 0 }); a.c += +c || 0; a.w += +w || 0; }
+  const weak = Object.entries(agg).map(([sj, a]) => ({ sj, lost: a.w * 5, acc: a.c + a.w ? Math.round(a.c / (a.c + a.w) * 100) / 100 : null })).filter(x => x.lost > 0).sort((a, b) => b.lost - a.lost).slice(0, 3);
+  const due = (m.due || []).filter(x => x.r.overdue >= 0);
+  return { d: t, at: new Date().toISOString(), goal: Math.round(m.goal || 0), done: Math.round(m.doneToday || 0), items: items.slice(0, 40),
+    q: { n: Q.q, c: Q.acc, goal: +S.settings.qGoal || 0, week: qWeek }, sp: sprintsToday(), tests, weak,
+    due: { n: due.length, over: due.filter(x => x.r.overdue > 0).length, m: Math.round(due.reduce((a, x) => a + (+x.r.budget || 0), 0)) } };
 }
 setDigest(digestOf);
 

@@ -4,12 +4,17 @@ import { S, save, today, uid, FOCUS_KINDS, h, mins } from '../core.js';
 import { toast, patchDOM, ICON } from '../ui.js';
 
 const KIND = Object.fromEntries(FOCUS_KINDS);
-const LENGTHS = [[25, '25 min'], [50, '50 min'], [0, 'Open']];
+const LENGTHS = [[25, '25 min'], [50, '50 min'], ['sp', '50/10 sprints'], [0, 'Open']];
+const ASKQ = k => k === 'qbank' || k === 'pyq';
+const BREAK = 10;
+export const sprintsToday = () => S.sessions.filter(x => x.sp && x.d === today()).length;
 let ticker = null;
 let pick = { kind: 'anki', goal: 50 };
 
 const el = () => document.getElementById('focus-root');
 export const running = () => S.focus && S.focus.startedAt != null;
+const onBreak = () => S.focus && S.focus.brk != null;
+const asking = () => S.focus && S.focus.ask;
 const elapsed = () => { const f = S.focus; return f ? f.elapsed + (f.running ? (Date.now() - f.startedAt) / 1000 : 0) : 0; };
 const clock = sec => { const s = Math.max(0, Math.floor(sec)); const hh = Math.floor(s / 3600), mm = Math.floor(s / 60) % 60, ss = s % 60; return hh ? `${hh}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}` : `${mm}:${String(ss).padStart(2, '0')}`; };
 
@@ -21,6 +26,28 @@ function ringSvg(frac) {
 
 function html() {
   const f = S.focus;
+  // Q-bank and PYQs: how many questions, and how many right. It feeds the daily question goal.
+  if (asking()) {
+    const a = f.ask;
+    return `<div class="focus">
+      <div class="f-kind">${h(KIND[f.kind])} · ${mins(a.m)}</div>
+      <div class="large-title" style="text-align:center;margin:0"><h1>How many questions?</h1></div>
+      <div class="f-qs"><label><span>Questions done</span><input id="f-q" type="number" inputmode="numeric" min="0" max="999" placeholder="e.g. 40"></label><label><span>Right</span><input id="f-c" type="number" inputmode="numeric" min="0" max="999" placeholder="optional"></label></div>
+      <p class="f-hint">${S.settings.qGoal ? `Today so far: ${qToday().q} of ${S.settings.qGoal}.` : 'Counts toward your questions for the day.'}</p>
+      <div class="f-actions"><button class="btn" data-act="focus-q-skip">Skip</button><button class="btn primary" data-act="focus-q-save">Save</button></div>
+    </div>`;
+  }
+  if (onBreak()) {
+    const e = (Date.now() - f.brk) / 1000, left = BREAK * 60 - e;
+    return `<div class="focus">
+      <button class="icon-btn fx" data-act="focus-close" aria-label="Minimise">${ICON.down}</button>
+      <div class="f-kind">Break · sprint ${f.n} done</div>
+      <div class="ring">${ringSvg(Math.min(1, e / (BREAK * 60)))}
+        <div class="label"><div class="big num" id="f-clock">${left > 0 ? clock(left) : `+${clock(-left)}`}</div><div class="of">${left > 0 ? 'of a 10 min break' : 'break over'}</div></div></div>
+      <p class="f-hint">Stand up, water, look far away. Not the phone: a scroll turns 10 minutes into 40.</p>
+      <div class="f-actions"><button class="btn" data-act="focus-stop">Done for now</button><button class="btn primary" data-act="focus-next">Next sprint</button></div>
+    </div>`;
+  }
   if (!running()) {
     return `<div class="focus enter">
       <button class="icon-btn fx" data-act="focus-close" aria-label="Close">${ICON.x}</button>
@@ -36,18 +63,26 @@ function html() {
   const big = goal ? (e <= goal ? clock(goal - e) : `+${clock(e - goal)}`) : clock(e);
   return `<div class="focus">
     <button class="icon-btn fx" data-act="focus-close" aria-label="Minimise">${ICON.down}</button>
-    <div class="f-kind">${h(KIND[f.kind])}${f.running ? '' : ' · paused'}</div>
+    <div class="f-kind">${h(KIND[f.kind])}${f.sprint ? ` · sprint ${(f.n || 0) + 1}` : ''}${f.running ? '' : ' · paused'}</div>
     <div class="ring">${ringSvg(goal ? e / goal : (e % 3600) / 3600)}
       <div class="label"><div class="big num" id="f-clock">${big}</div><div class="of">${goal ? `of ${mins(f.goal)}` : 'open session'}</div></div></div>
     <div class="f-actions">
       <button class="btn" data-act="focus-toggle">${f.running ? 'Pause' : 'Resume'}</button>
       <button class="btn primary" data-act="focus-finish">Finish</button>
-    </div>
+    </div>${f.sprint && e >= goal ? '<button class="btn primary" data-act="focus-break" style="margin-top:10px">Break · 10 min</button>' : ''}
     <button class="btn ghost danger" data-act="focus-discard">Discard</button>
   </div>`;
 }
 
 function tick() {
+  if (onBreak()) {
+    const f = S.focus, e = (Date.now() - f.brk) / 1000, left = BREAK * 60 - e, c = document.getElementById('f-clock');
+    if (c) c.textContent = left > 0 ? clock(left) : `+${clock(-left)}`;
+    const bar = document.getElementById('f-bar'); if (bar) bar.style.strokeDashoffset = 2 * Math.PI * 48 * (1 - Math.min(1, e / (BREAK * 60)));
+    if (left <= 0 && !f.alerted) { f.alerted = true; save(); renderFocus(); toast('Break over. Next sprint?');
+      navigator.serviceWorker?.ready.then(r => r.showNotification('Break over', { body: `Sprint ${f.n + 1} is next: 50 minutes.`, tag: 'pg27-focus', icon: 'icons/icon-192.png' })).catch(() => {}); }
+    return;
+  }
   if (!running()) return;
   const f = S.focus, e = elapsed(), goal = f.goal * 60;
   const c = document.getElementById('f-clock');
@@ -58,11 +93,40 @@ function tick() {
   if (pill) pill.textContent = clock(e);
   if (goal && !f.alerted && e >= goal) {
     f.alerted = true; save();
-    toast(`${mins(f.goal)} done. Finish, or keep going.`);
+    toast(f.sprint ? '50 minutes: take your 10-minute break.' : `${mins(f.goal)} done. Finish, or keep going.`); renderFocus();
     navigator.serviceWorker?.ready.then(r => r.showNotification('Focus session done', { body: `${mins(f.goal)} of ${KIND[f.kind]}. Nice work.`, tag: 'pg27-focus', icon: 'icons/icon-192.png' })).catch(() => {});
   }
 }
 
+// Finished (or breaking after a sprint): Q-bank and PYQs ask for the count first.
+function endSession(next) {
+  const m = Math.round(elapsed() / 60), f = S.focus;
+  if (m < 1) { toast('Under a minute, so nothing was logged'); S.focus = null; save(); closeFocus(); return; }
+  const a = { m, next, d: f.d || today(), kind: f.kind, sp: f.sprint && m >= 45 ? 1 : 0 };
+  if (ASKQ(f.kind)) { f.running = false; f.elapsed = elapsed(); f.ask = a; save(); renderFocus(); return; }
+  logSession(a, {});
+}
+function logSession(a, extra) {
+  const f = S.focus;
+  S.sessions.push({ id: uid(), d: a.d, t: new Date().toISOString(), m: a.m, kind: a.kind, ...(a.sp ? { sp: 1 } : {}), ...extra });
+  const n = (f?.n || 0) + (a.sp ? 1 : 0);
+  toast(`Logged ${mins(a.m)} of ${KIND[a.kind]}${extra.q ? ` · ${extra.q} questions${extra.c != null ? `, ${extra.c} right` : ''}` : ''}${a.sp ? ` · sprint ${n}` : ''}`);
+  if (a.next === 'break') { S.focus = { kind: a.kind, sprint: 1, n, brk: Date.now(), d: today() }; save(); renderFocus(); return; }
+  S.focus = null; save(); closeFocus();
+}
+// Questions done today (Q-bank and PYQ sessions with a count), and how many right.
+export function qToday(d = today()) {
+  let q = 0, c = 0, cq = 0;
+  for (const x of S.sessions) if (x.d === d && x.q) { q += x.q; if (x.c != null) { c += x.c; cq += x.q; } }
+  return { q, c, acc: cq ? c / cq : null };
+}
+
+// "qbank", "pyq-sp": the chooser opens set to that kind (and 50/10 sprints).
+export function openWith(id = '') {
+  const [k, len] = String(id).split('-');
+  if (!running() && !onBreak() && FOCUS_KINDS.some(([x]) => x === k)) pick = { kind: k, goal: len === 'sp' ? 'sp' : pick.goal };
+  openFocus();
+}
 export function openFocus() {
   S.ui.focusOpen = true;
   el().innerHTML = html().replace('class="focus"', 'class="focus enter"');
@@ -92,6 +156,7 @@ function closeFocus() {
 clearInterval(ticker); ticker = setInterval(tick, 500);
 
 export function focusPill() {
+  if (onBreak()) return `<button class="focus-pill" data-act="focus-open"><span class="grow">Break · sprint ${S.focus.n} done</span><span class="num">☕</span></button>`;
   if (!running()) return '';
   return `<button class="focus-pill" data-act="focus-open"><span class="pulse"></span><span class="grow">${h(KIND[S.focus.kind])} session${S.focus.running ? '' : ' (paused)'}</span><span class="num" id="focus-pill-time">${clock(elapsed())}</span></button>`;
 }
@@ -101,17 +166,21 @@ export const actions = {
   'focus-close': () => closeFocus(),
   'focus-kind': e => { pick.kind = e.dataset.v; renderFocus(); },
   'focus-len': e => { pick.goal = +e.dataset.v; renderFocus(); },
-  'focus-start': () => { S.focus = { kind: pick.kind, goal: pick.goal, startedAt: Date.now(), elapsed: 0, running: true, d: today() }; save(); renderFocus(); },
+  'focus-start': () => { const sp = pick.goal === 'sp'; S.focus = { kind: pick.kind, goal: sp ? 50 : pick.goal, ...(sp ? { sprint: 1, n: 0 } : {}), startedAt: Date.now(), elapsed: 0, running: true, d: today() }; save(); renderFocus(); },
   'focus-toggle': () => {
     const f = S.focus;
     if (f.running) { f.elapsed = elapsed(); f.running = false; } else { f.startedAt = Date.now(); f.running = true; }
     save(); renderFocus();
   },
-  'focus-finish': () => {
-    const m = Math.round(elapsed() / 60);
-    if (m >= 1) { S.sessions.push({ id: uid(), d: S.focus.d || today(), t: new Date().toISOString(), m, kind: S.focus.kind }); toast(`Logged ${mins(m)} of ${KIND[S.focus.kind]}`); }
-    else toast('Under a minute, so nothing was logged');
-    S.focus = null; save(); closeFocus();
+  'focus-finish': () => endSession('end'),
+  'focus-break': () => endSession('break'),
+  'focus-q-save': () => {
+    const q = Math.max(0, Math.min(999, Math.round(+document.getElementById('f-q')?.value || 0))), cv = document.getElementById('f-c')?.value, c = cv === '' || cv == null ? null : Math.max(0, Math.min(q, Math.round(+cv || 0)));
+    if (!q) return toast('Type how many questions, or Skip.');
+    logSession(S.focus.ask, { q, ...(c != null ? { c } : {}) });
   },
+  'focus-q-skip': () => logSession(S.focus.ask, {}),
+  'focus-next': () => { const f = S.focus; S.focus = { kind: f.kind, goal: 50, sprint: 1, n: f.n, startedAt: Date.now(), elapsed: 0, running: true, d: today() }; save(); renderFocus(); },
+  'focus-stop': () => { S.focus = null; save(); closeFocus(); },
   'focus-discard': () => { if (confirm('Discard this session without logging it?')) { S.focus = null; save(); closeFocus(); } },
 };
