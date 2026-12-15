@@ -3,9 +3,10 @@
 // revision, Study now and Focus session at its real time, a running timer live). Sleep from
 // Apple Health and duty shifts are drawn behind both. The summary compares plan with reality,
 // including how much of your study happened at the times you planned it.
-import { S, VIDS, BY, PASSES, PLABEL, FOCUS_KINDS, prog, passMins, dutyOn, dayHours, dayNeed, needAtStart, speedLabel, addDays, today, iso, save, uid, h, mins, fmtDow, fmtDayLong, metrics } from '../core.js';
-import { sectionH, openSheet, closeSheet, toast } from '../ui.js';
+import { S, VIDS, BY, PASSES, PLABEL, FOCUS_KINDS, prog, passMins, dutyOn, dayHours, dayNeed, needAtStart, speedLabel, addDays, today, iso, save, uid, h, mins, fmtDow, fmtDayLong, metrics, forecast, sp } from '../core.js';
+import { sectionH, openSheet, closeSheet, toast, seg } from '../ui.js';
 import { ledger, bar } from './duty.js';
+import { attendOf, absent, hoursOf } from './attend.js';
 
 const PX = 1.1;                       // pixels per minute on the timeline
 const KIND = Object.fromEntries([['lectures', 'New lectures'], ['revision', 'Revision'], ...FOCUS_KINDS]);
@@ -132,6 +133,32 @@ export function view() {
   // it began (as on the week strip and in Hindsight).
   const need = d === t ? m.goal : future ? dayNeed(d).need : needAtStart(d);
   const lecturesPlanned = (S.plan[d] || []).filter(id => BY[id]);
+  const flowMode = (S.ui.dvMode || 'flow') === 'flow';
+  const modeSeg = `<div class="dv-mode">${seg('dv-mode', [['flow', 'Flow'], ['timeline', 'Timeline']], flowMode ? 'flow' : 'timeline')}</div>`;
+  const pills = `<div class="dv-acts">
+    <button class="dv-pill primary" data-act="dv-new" data-at="${d === t ? Math.ceil((new Date().getHours() * 60 + new Date().getMinutes()) / 30) * 30 : 19 * 60}">＋ Study block</button>
+    <button class="dv-pill" data-act="du-edit" data-d="${d}">${S.duty[d] != null ? 'Duty' : '＋ Duty'}</button>
+    <button class="dv-pill" data-act="dv-copy" data-d="${d}">Copy ${fmtDow(addDays(d, -1)).split(' ')[0]}</button>
+    ${d !== t ? `<button class="dv-pill" data-act="dv-go" data-d="${t}">Today</button>` : ''}
+  </div>`;
+  const untimed = act.untimed.length ? `${sectionH('Logged without a time', 'counted, not drawn')}<ul class="card flush list">${act.untimed.map(x => `<li class="item"><span class="rbadge" style="--h:${x.kind === 'lectures' ? 160 : 260}">${x.k ? (x.k === 'fr' ? 'FW' : x.k.toUpperCase()) : 'F'}</span><div class="grow"><div class="t">${h(x.label)}</div><div class="s">${x.sub} · ${mins(x.m)}</div></div><button class="btn small-btn" ${x.sid ? `data-act="pd-edit-s" data-id="${x.sid}"` : `data-act="pd-edit-p" data-id="${x.id}" data-k="${x.k}"`}>Edit</button></li>`).join('')}</ul>` : '';
+  if (flowMode) return {
+    title: d === t ? 'Your day' : fmtDow(d),
+    meta: d === t ? fmtDayLong(d) : past ? 'Looking back' : 'Planning ahead',
+    html: `${dayStrip(d)}
+  <div class="ipad-split">
+  <div class="ipad-col sticky-col">
+  ${flowHead(d, L, act, m)}
+  ${modeSeg}
+  ${pills}
+  ${untimed}
+  </div>
+  <div class="ipad-col">
+  ${flowList(d, act, m)}
+  <p class="hint center" style="margin-top:12px">Tap a block to change it. Study you time with <b>Study now</b> or Focus lands in the block it happened in, so each block says whether it was done.</p>
+  </div>
+  </div>`,
+  };
   return {
     title: d === t ? 'Your day' : fmtDow(d),
     meta: d === t ? fmtDayLong(d) : past ? 'Looking back' : 'Planning ahead',
@@ -139,13 +166,9 @@ export function view() {
   <div class="ipad-split">
   <div class="ipad-col sticky-col">
   ${summary(d, L, act, { plannedMin, studied, on, need, future, past, lecturesPlanned })}
-  <div class="dv-acts">
-    <button class="dv-pill primary" data-act="dv-new" data-at="${d === t ? Math.ceil((new Date().getHours() * 60 + new Date().getMinutes()) / 30) * 30 : 19 * 60}">＋ Study block</button>
-    <button class="dv-pill" data-act="du-edit" data-d="${d}">${S.duty[d] != null ? 'Duty' : '＋ Duty'}</button>
-    <button class="dv-pill" data-act="dv-copy" data-d="${d}">Copy ${fmtDow(addDays(d, -1)).split(' ')[0]}</button>
-    ${d !== t ? `<button class="dv-pill" data-act="dv-go" data-d="${t}">Today</button>` : ''}
-  </div>
-  ${act.untimed.length ? `${sectionH('Logged without a time', 'counted, not drawn')}<ul class="card flush list">${act.untimed.map(x => `<li class="item"><span class="rbadge" style="--h:${x.kind === 'lectures' ? 160 : 260}">${x.k ? (x.k === 'fr' ? 'FW' : x.k.toUpperCase()) : 'F'}</span><div class="grow"><div class="t">${h(x.label)}</div><div class="s">${x.sub} · ${mins(x.m)}</div></div><button class="btn small-btn" ${x.sid ? `data-act="pd-edit-s" data-id="${x.sid}"` : `data-act="pd-edit-p" data-id="${x.id}" data-k="${x.k}"`}>Edit</button></li>`).join('')}</ul>` : ''}
+  ${modeSeg}
+  ${pills}
+  ${untimed}
   <p class="hint center" style="margin-top:12px">Tap an empty hour to plan it. Lectures and revisions you time with <b>Study now</b>, and Focus sessions, appear in “Done” at the real times.</p>
   </div>
   <div class="ipad-col">
@@ -153,6 +176,201 @@ export function view() {
   </div>
   </div>`,
   };
+}
+
+/* ---------- Flow: the day top to bottom ---------- */
+// The day as a list, like a to-do with times: duty, each study block as a coloured pill as tall as
+// it is long, study that happened outside any block, and the free time between them (tap to plan
+// it). Each block says how it went from what you actually timed inside it: done, partly, missed,
+// on now or still to come. A red "now" line sits where you are. On now: Start. Missed today: Move
+// to the next free time. Not enough planned for what the day needs: Plan it for me.
+const ICONK = { lectures: '🎬', revision: '🔁', anki: '🃏', qbank: '❓', pyq: '📜', notes: '📝', other: '📚' };
+const colK = k => k === 'lectures' ? 'var(--accent)' : k === 'revision' ? 'hsl(265 45% 56%)' : 'hsl(205 55% 48%)';
+const pillH = len => Math.round(Math.max(40, Math.min(140, 22 + len * 0.9)));
+const r5 = m => Math.ceil(m / 5) * 5;
+const nowMin = () => { const n = new Date(); return n.getHours() * 60 + n.getMinutes(); };
+// Where "now" is on day d: minutes today, past the end for an earlier day, before the start for a later one.
+const nowOn = d => d === today() ? nowMin() : d < today() ? 1e5 : -1;
+
+// Duty that takes up the day's hours: none on a day you missed or took leave; only the hours you
+// gave when you were there for part of the shift.
+function dutySegs(d) {
+  if (absent(d)) return [];
+  const hx = hoursOf(d);
+  return hx ? [[hx.a, Math.min(1440, hx.a + hx.mins)]] : dutyOn(d).segs;
+}
+// First start at or after `from` (5-minute steps) where len minutes fit before `until`, `pad`
+// minutes clear of duty and of every other block.
+function freeAt(d, len, from, until = 1440, skip = null, pad = 10) {
+  const B = [...dutySegs(d), ...blocksOn(d).filter(b => b.id !== skip).map(b => [toMin(b.from), toMin(b.from) + b.mins])];
+  for (let s = r5(Math.max(0, from)); s + len <= until; s += 5) if (!B.some(([a, b]) => s < b + pad && a < s + len + pad)) return s;
+  return null;
+}
+// How a block went, from the study timed inside it (any kind counts).
+function blockState(b, did, M) {
+  const a = toMin(b.from), e = Math.min(1440, a + b.mins);
+  let got = 0; for (let i = a; i < e; i++) got += did[i];
+  if (M < a) return { s: 'plan', a, e, got };
+  if (M < e) return { s: 'live', a, e, got, left: e - M, idle: got ? 0 : M - a };
+  return { s: got >= b.mins * 0.8 ? 'done' : got >= Math.min(10, b.mins / 2) ? 'part' : 'miss', a, e, got };
+}
+// What's left of the day's need, as time at your pace: new videos ÷ speed + revisions due.
+function needLeft(d, m) {
+  if (d === today()) { const sp = m.planSpeed || 1, fresh = Math.max(0, m.target - m.frToday); return { watch: Math.round(fresh / sp), rev: Math.round(m.dueMins), fresh }; }
+  const N = dayNeed(d); return { watch: N.watch, rev: N.rev, fresh: N.fresh };
+}
+// Block minutes still ahead on d, by kind (lectures / revision / other).
+function ahead(d, M) {
+  const o = { lectures: 0, revision: 0, other: 0 };
+  for (const b of blocksOn(d)) { const a = toMin(b.from), left = Math.max(0, a + b.mins - Math.max(a, M)); o[b.kind in o ? b.kind : 'other'] += left; }
+  return o;
+}
+// What Start means for a block: the next lecture timer, the next revision due, or a Focus session.
+function startOf(b, nextId, dueId) {
+  const lec = (b.ids || []).find(id => BY[id] && !prog(id).fr) || nextId;
+  const act = b.kind === 'lectures' ? (lec ? `data-act="study-now" data-id="${lec}"` : '')
+    : b.kind === 'revision' ? (dueId ? `data-act="revise" data-id="${dueId}"` : 'data-act="log-rev"')
+    : `data-act="focus-as" data-v="${h(b.kind)}"`;
+  const what = b.kind === 'lectures' && lec ? h(BY[lec].title) : b.kind === 'revision' ? (dueId ? `R · ${h(BY[dueId]?.title || '')}` : 'from your notes') : `${mins(b.mins)} session`;
+  return { act, what, lbl: b.kind === 'revision' && !dueId ? 'Log' : 'Start' };
+}
+const nextLecture = m => { const fc = forecast(m); return (fc[0]?.date === m.t ? fc[0].items[0]?.v.id : null) || (S.plan[m.t] || []).find(id => BY[id] && !prog(id).fr) || null; };
+
+// "1h 8m of new videos (about 39 min at 1.75×) + 45 min of revisions": runtime, then watching time.
+const needTxt = N => [N.fresh && `${mins(N.fresh)} of new videos (about ${mins(N.watch)} at ${sp(metrics().planSpeed || 1)})`, N.rev && `${mins(N.rev)} of revisions`].filter(Boolean).join(' + ');
+function flowHead(d, L, act, m) {
+  const t = today(), M = nowOn(d), blocks = blocksOn(d), did = didMap(act);
+  const st = blocks.map(b => blockState(b, did, M)), cnt = s => st.filter(x => x.s === s).length;
+  const planned = blocks.reduce((a, b) => a + b.mins, 0);
+  const fig = (v, k, cls = '') => `<div class="fh-f ${cls}"><b class="num">${v}</b><span>${k}</span></div>`;
+  let figs, say = '', btn = '';
+  if (d < t) {
+    const on = onPlan(d, act), timed = timedMins(act);
+    figs = fig(mins(L.study), 'studied', 'study') + fig(planned ? mins(planned) : '—', 'planned') + fig(timed && planned ? `${Math.round(on / timed * 100)}%` : '—', 'at planned times');
+    say = blocks.length ? [cnt('done') && `✓ ${cnt('done')} done`, cnt('part') && `◐ ${cnt('part')} partly`, cnt('miss') && `✗ ${cnt('miss')} missed`].filter(Boolean).join(' · ') : 'No study blocks were planned this day.';
+  } else {
+    const N = needLeft(d, m), want = N.watch + N.rev, A = ahead(d, M), have = A.lectures + A.revision;
+    const short = Math.max(0, N.watch - A.lectures) + Math.max(0, N.rev - A.revision);
+    figs = d === t
+      ? fig(mins(L.study), 'studied', 'study') + fig(want ? mins(want) : 'Done', want ? 'left to study' : 'today’s need', want ? '' : 'good') + fig(mins(A.lectures + A.revision + A.other), 'planned ahead')
+      : fig(want ? mins(want) : '—', 'to study') + fig(planned ? mins(planned) : 'None', 'planned') + fig(mins(dayHours(d).free), 'free to study');
+    if (!want) say = d === t ? '✓ Today’s new videos and revisions are covered. Anything extra lowers the days ahead.' : 'Nothing needed that day.';
+    else if (short < 10) say = `✓ The blocks ${d === t ? 'still ahead' : 'planned'} cover ${d === t ? 'what’s left' : 'what it needs'}: ${needTxt(N)}.`;
+    else {
+      say = `<b>${mins(short)} not planned yet.</b> ${d === t ? 'Left today' : 'It needs'}: ${needTxt(N)}${have ? `; study blocks ${d === t ? 'ahead' : 'planned'} cover ${mins(have)}` : ''}.`;
+      btn = `<button class="btn small-btn primary" data-act="dv-auto" data-d="${d}">Plan it for me</button>`;
+    }
+    if (d === t && blocks.length && (cnt('done') || cnt('part') || cnt('miss'))) say += ` <span class="faint">So far: ${[cnt('done') && `${cnt('done')} done`, cnt('part') && `${cnt('part')} partly`, cnt('miss') && `${cnt('miss')} missed`].filter(Boolean).join(', ')}.</span>`;
+  }
+  return `<section class="card dv-sum fh">${d <= t ? bar(L) : ''}<div class="fh-figs">${figs}</div><div class="fh-say"><p>${say}</p>${btn}</div></section>`;
+}
+
+function flowList(d, act, m) {
+  const t = today(), M = nowOn(d), isT = d === t, did = didMap(act), blocks = blocksOn(d);
+  // A lecture timer (counting down to start, running or paused) or a Focus session: no second Start.
+  const running = isT && (S.watch ? (S.watch.phase === 'run' ? 'run' : S.watch.phase === 'ready' ? 'ready' : 'open') : S.focus?.startedAt && !S.focus.ask ? 'run' : '');
+  const nextId = isT ? nextLecture(m) : null, dueId = isT ? m.due[0]?.v.id : null;
+  const items = [];
+  // Waking up, from Apple Health or the check-in, when it was on this day.
+  const wk = S.health[d]?.wake; if (wk && iso(new Date(wk)) === d) { const x = new Date(wk); items.push({ at: x.getHours() * 60 + x.getMinutes(), len: 0, type: 'wake' }); }
+  const a0 = attendOf(d), off = absent(d), hx = hoursOf(d);
+  for (const [a, b] of dutyOn(d).segs) items.push({ at: a, len: b - a, type: 'duty', off, part: hx });
+  for (const b of blocks) items.push({ at: toMin(b.from), len: b.mins, type: 'blk', b, st: blockState(b, did, M) });
+  // Study outside every block: at least half of it fell outside the planned times.
+  const inBlk = x => blocks.reduce((n, b) => n + Math.max(0, Math.min(x.b, toMin(b.from) + b.mins) - Math.max(x.a, toMin(b.from))), 0);
+  for (const x of act.timed) if (inBlk(x) < (x.b - x.a) / 2) items.push({ at: x.a, len: Math.max(1, x.b - x.a), type: 'did', x });
+  items.sort((p, q) => p.at - q.at || (p.type === 'wake' ? -1 : 0));
+  const out = []; let end = null, nowPut = !isT;
+  const nowRow = txt => `<div class="pf-now" id="dv-now"><span class="pf-tm num">${clock(M)}</span><i></i><span class="pf-nt">Now${txt ? ` · ${txt}` : ''}</span></div>`;
+  const gapRow = (a, len, word = 'free') => `<button class="pf-gap" data-act="dv-new" data-at="${Math.min(1410, r5(a))}"><span class="pf-tm num">${clock(a % 1440)}</span><i></i><span class="pf-gt">${mins(len)} ${word} <b>＋</b></span></button>`;
+  const nextName = x => x.type === 'blk' ? KIND[x.b.kind] || 'Study' : x.type === 'duty' ? 'Duty' : '';
+  for (const x of items) {
+    if (x.type !== 'wake' && end != null && x.at - end >= 30) {
+      if (!nowPut && M >= end && M < x.at) { nowPut = true; out.push(nowRow(`${mins(x.at - M)} free till ${clock(x.at)}`)); }
+      else out.push(gapRow(end, x.at - end));
+    }
+    const cur = isT && M >= x.at && M < x.at + x.len && x.type !== 'did' && !(x.type === 'duty' && x.off);
+    if (!nowPut && (M < x.at || cur)) { nowPut = true; if (!cur) out.push(nowRow(nextName(x) ? `next: ${nextName(x)} in ${mins(x.at - M)}` : '')); }
+    out.push(x.type === 'wake' ? `<div class="pf-i pf-wake"><div class="pf-tm num">${clock(x.at)}</div><div class="pf-p dot"><span>☀️</span></div><div class="pf-b"><div class="pf-n"><b>Up</b><small>from ${S.health[d]?.src === 'health' ? 'Apple Health' : 'your check-in'}</small></div></div></div>`
+      : x.type === 'duty' ? dutyItem(d, x, M, cur, a0)
+      : x.type === 'did' ? didItem(x.x)
+      : blockItem(d, x, M, running, nextId, dueId));
+    if (x.type !== 'wake' && !(x.type === 'duty' && x.off)) end = Math.max(end ?? 0, x.at + x.len);
+  }
+  if (!nowPut) out.push(nowRow(blocks.length ? 'nothing else planned' : ''));
+  const from = isT ? Math.max(end ?? 0, M) : end;
+  if (d >= t && from != null && 1440 - from >= 30) out.push(gapRow(from, 1440 - from, 'free till midnight'));
+  const list = out.join('');
+  return `<section class="card pf-card">${items.length ? `<div class="pf-list">${list}</div>`
+    : `<div class="pf-empty"><p>${d < t ? 'Nothing planned or timed this day.' : `Nothing on the clock ${isT ? 'today' : 'that day'} yet.`}</p>${d >= t ? `<div class="btns"><button class="btn primary small-btn" data-act="dv-auto" data-d="${d}">Plan it for me</button><button class="btn small-btn" data-act="dv-new" data-at="${isT ? Math.min(1410, r5(M + 10)) : 19 * 60}">＋ Study block</button></div>` : ''}${isT ? `<div class="pf-list">${list}</div>` : ''}</div>`}</section>`;
+}
+
+const SLAB = { done: ['✓ done', 'good-t'], part: ['◐ partly', 'warn-t'], miss: ['✗ missed', 'bad-t'], live: ['', ''], plan: ['', ''] };
+function blockItem(d, x, M, running, nextId, dueId) {
+  const b = x.b, st = x.st, [lab, vc] = SLAB[st.s], isT = d === today();
+  const lec = (b.ids || []).filter(id => BY[id]);
+  let sub = `${clock(st.a)}–${clock(st.e)} · ${mins(b.mins)}`;
+  if (st.s === 'done' || st.s === 'part') sub += ` · <span class="${vc}">${lab} ${mins(st.got)}</span>`;
+  else if (st.s === 'miss') sub += ` · <span class="${vc}">${lab}</span>`;
+  if (b.alarm != null) sub += ' · ⏰';
+  if (b.note) sub += ` · ${h(b.note)}`;
+  const lecs = lec.length ? `<div class="pf-lec">${lec.slice(0, 4).map(id => `<span class="${prog(id).fr ? 'on' : ''}">${prog(id).fr ? '✓' : '○'} ${h(BY[id].title)}</span>`).join('')}${lec.length > 4 ? `<span class="faint">+${lec.length - 4} more</span>` : ''}</div>` : '';
+  let box = '';
+  if (st.s === 'live') {
+    const S2 = startOf(b, nextId, dueId);
+    const head = running ? `<b class="good-t">${running === 'run' ? '● Studying now' : running === 'ready' ? '● Starting…' : '⏸ Timer open'}</b> · ${mins(st.left)} left` : st.idle >= 10 ? `<b class="warn-t">${mins(st.idle)} in, not started</b> · ${mins(st.left)} left` : `<b class="pf-acc">Now</b> · ${st.got ? `${mins(st.got)} done · ` : ''}${mins(st.left)} left`;
+    box = `<div class="pf-c"><p class="small">${head}${!running && S2.act ? ` · <span class="faint">${S2.what}</span>` : ''}</p>${!running && S2.act ? `<div class="pf-bt"><button class="btn small-btn primary" ${S2.act}>${S2.lbl}</button></div>` : ''}</div>`;
+  } else if (st.s === 'miss' && isT) {
+    box = `<div class="pf-c"><p class="small">Nothing timed in it. Its ${mins(b.mins)} can still happen later.</p><div class="pf-bt"><button class="btn small-btn" data-act="dv-move" data-id="${b.id}">Move to the next free time</button></div></div>`;
+  } else if (st.s === 'plan' && isT && !running && st.a - M <= 15) {
+    const S2 = startOf(b, nextId, dueId);
+    if (S2.act) box = `<div class="pf-c"><p class="small">Starts in ${mins(st.a - M)} · <span class="faint">${S2.what}</span></p><div class="pf-bt"><button class="btn small-btn primary" ${S2.act}>Start early</button></div></div>`;
+  }
+  const cls = `pf-i pf-blk s-${st.s}${st.s === 'live' ? ' pf-cur' : ''}`;
+  return `<div class="${cls}"><div class="pf-tm num">${clock(st.a)}<small>${clock(st.e)}</small></div><div class="pf-p" style="--c:${colK(b.kind)};height:${pillH(b.mins)}px"><span>${ICONK[b.kind] || '📚'}</span>${st.s === 'live' && running === 'run' ? '<i class="pf-pulse"></i>' : ''}</div>
+    <div class="pf-b"><button class="pf-n" data-act="dv-edit" data-id="${b.id}"><b>${h(KIND[b.kind] || 'Study')}</b><small>${sub}</small></button>${lecs}${box}</div></div>`;
+}
+function didItem(x) {
+  const edit = x.live ? '' : x.sid ? `data-act="pd-edit-s" data-id="${x.sid}"` : `data-act="pd-edit-p" data-id="${x.id}" data-k="${x.k}"`;
+  return `<div class="pf-i pf-did${x.live ? ' pf-cur' : ''}"><div class="pf-tm num">${clock(x.a)}<small>${clock(x.b)}</small></div><div class="pf-p dot" style="--c:${colK(x.kind)}"><span>${x.live ? '●' : '✓'}</span></div>
+    <div class="pf-b"><button class="pf-n" ${edit}><b>${h(x.label)}</b><small>${h(x.sub)} · ${mins(x.b - x.a)} · ${x.live ? 'going now' : 'not in a block'}</small></button></div></div>`;
+}
+function dutyItem(d, x, M, cur, a0) {
+  const t = today(), end = x.at + x.len;
+  let sub = `${clock(x.at)}–${clock(end % 1440)}`, box = '';
+  if (a0?.s === 'missed') sub += ' · <span class="bad-t">✗ missed</span> · its hours are free';
+  else if (a0?.s === 'leave') sub += ' · on leave · its hours are free';
+  else if (a0?.s === 'in') sub += ` · <span class="good-t">✓ on duty</span>${x.part ? ` · there ${clock(x.part.a)}–${clock((x.part.a + x.part.mins) % 1440)}` : ''}`;
+  else if (d < t || (d === t && M >= x.at)) box = `<div class="pf-c"><p class="small">${d === t && M < end ? `<b class="pf-acc">Now</b> · ${mins(end - M)} left. ` : ''}Were you there?</p><div class="pf-bt"><button class="btn small-btn primary" data-act="att-in" data-d="${d}">Yes, on duty</button><button class="btn small-btn" data-act="att-no" data-d="${d}">No</button></div></div>`;
+  return `<div class="pf-i pf-duty${x.off ? ' off' : ''}${cur ? ' pf-cur' : ''}"><div class="pf-tm num">${clock(x.at)}<small>${clock(end % 1440)}</small></div><div class="pf-p" style="--c:${x.off ? 'var(--faint)' : 'var(--bad)'};height:${pillH(Math.min(x.len, 120))}px"><span>🩺</span></div>
+    <div class="pf-b"><button class="pf-n" data-act="du-edit" data-d="${d}"><b>Duty</b><small>${sub}</small></button>${box}</div></div>`;
+}
+
+// Blocks for what's not planned yet, in the free time left (from now today, from 7 am on a later
+// day, until 11:30 pm; after duty first): new videos first in up-to-90-minute blocks with the day's planned lectures,
+// then revisions in up-to-60-minute blocks, 15 minutes apart and clear of duty.
+const UNTIL = 23 * 60 + 30;
+function autoPlan(d, m) {
+  const t = today(), M = nowOn(d), N = needLeft(d, m), A = ahead(d, M);
+  let w = Math.max(0, N.watch - A.lectures), r = Math.max(0, N.rev - A.revision);
+  const taken = new Set(blocksOn(d).flatMap(x => x.ids || []));
+  const pool = (S.plan[d] || []).filter(id => BY[id] && !prog(id).fr && !taken.has(id));
+  // After duty first (30 minutes to get back), then any earlier free time.
+  const start = d === t ? Math.max(M + 10, 7 * 60) : 7 * 60, du = dutySegs(d).filter(([, b]) => b < UNTIL);
+  const after = du.length ? Math.max(start, du[du.length - 1][1] + 30) : start;
+  const out = [];
+  const place = (kind, len) => {
+    const s = freeAt(d, len, after, UNTIL, null, 15) ?? (after > start ? freeAt(d, len, start, UNTIL, null, 15) : null); if (s == null) return null;
+    const b = { id: uid(), from: hhmm(s), mins: len, kind, auto: 1 }; (S.blocks ||= {})[d] = [...(S.blocks[d] || []), b]; return b;
+  };
+  while (w >= 10) {
+    const len = Math.max(30, r5(Math.min(90, w))), b = place('lectures', len); if (!b) break;
+    const ids = []; let fill = 0; while (pool.length && fill + BY[pool[0]].mins / speed() <= len + 5) { fill += BY[pool[0]].mins / speed(); ids.push(pool.shift()); }
+    if (ids.length) b.ids = ids;
+    out.push(b); w -= len;
+  }
+  while (r >= 10) { const len = Math.max(30, r5(Math.min(60, r))), b = place('revision', len); if (!b) break; out.push(b); r -= len; }
+  return { out, left: Math.max(0, w) + Math.max(0, r) };
 }
 
 /* ---------- planning blocks ---------- */
@@ -185,6 +403,28 @@ const overlaps = (d, b) => blocksOn(d).find(x => x.id !== b.id && toMin(x.from) 
 export const actions = {
   day: el => { closeSheet(); if (S.ui.tab !== 'day') S.ui.dayBack = S.ui.tab; S.ui.tab = 'day'; S.ui.dvDay = el?.dataset?.d || today(); return () => setTimeout(scrollToFocus, 30); },
   'dv-go': el => { S.ui.dvDay = el.dataset.d; return () => setTimeout(scrollToFocus, 30); },
+  'dv-mode': el => { S.ui.dvMode = el.dataset.v; return () => setTimeout(scrollToFocus, 30); },
+  'dv-move': el => {
+    const d = S.ui.dvDay || today(), list = S.blocks?.[d] || [], b = list.find(x => x.id === el.dataset.id); if (!b) return;
+    const was = { d, list: JSON.parse(JSON.stringify(list)) }, tmr = addDays(d, 1);
+    let s = d === today() ? freeAt(d, b.mins, nowMin() + 5, 1440, b.id) : null, to = d;
+    if (s == null) { to = tmr; s = freeAt(tmr, b.mins, toMin(b.from), 1440, null) ?? freeAt(tmr, b.mins, 7 * 60, 1440, null); }
+    if (s == null) { toast(`No free ${mins(b.mins)} left today or tomorrow`); return; }
+    const wasT = S.blocks[tmr] ? JSON.parse(JSON.stringify(S.blocks[tmr])) : null;
+    S.blocks[d] = list.filter(x => x.id !== b.id);
+    (S.blocks[to] ||= []).push({ ...b, from: hhmm(s) });
+    if (!S.blocks[d].length) delete S.blocks[d];
+    save();
+    toast(`${KIND[b.kind]} moved to ${to === d ? '' : 'tomorrow '}${clock(s)}–${clock(s + b.mins)}`, () => { S.blocks[d] = was.list; if (wasT) S.blocks[tmr] = wasT; else delete S.blocks[tmr]; save(); });
+  },
+  'dv-auto': el => {
+    const d = el.dataset.d || S.ui.dvDay || today(), was = S.blocks?.[d] ? JSON.parse(JSON.stringify(S.blocks[d])) : null;
+    const r = autoPlan(d, metrics());
+    if (!r.out.length) { toast(r.left ? `No free time left${d === today() ? ' today' : ''} before 11:30 pm` : 'Already planned'); return; }
+    save();
+    const tot = r.out.reduce((a, b) => a + b.mins, 0);
+    toast(`${r.out.length} block${r.out.length > 1 ? 's' : ''} planned · ${mins(tot)}${r.left ? ` · ${mins(r.left)} didn't fit before 11:30 pm` : ''}`, () => { if (was) S.blocks[d] = was; else delete S.blocks[d]; save(); });
+  },
   'dv-new': el => {
     const at = Math.min(1410, el.dataset.at != null && el.dataset.at !== '' ? +el.dataset.at : 19 * 60), d = S.ui.dvDay || today();
     // Start with the day's planned lectures that no other block has taken, sized to fit them.
@@ -240,8 +480,9 @@ function startLecture(id) {
 }
 function scrollToFocus() {
   const d = S.ui.dvDay || today(), now = document.getElementById('dv-now');
-  const first = document.querySelector('.dv-blk');
-  const target = now || first;
+  const first = document.querySelector('.dv-blk, .pf-i');
+  const target = document.querySelector('.pf-cur') || now || first;
+  if (target && document.querySelector('.pf-list')) { const r = target.getBoundingClientRect(); if (r.top > innerHeight - 180) window.scrollTo({ top: r.top + scrollY - 240, behavior: 'auto' }); return; }
   if (!target) { const tl = document.querySelector('.dv-tl'); if (tl) window.scrollTo({ top: tl.getBoundingClientRect().top + scrollY + 7 * 60 * PX - 120 }); return; }
   window.scrollTo({ top: target.getBoundingClientRect().top + scrollY - 220, behavior: 'auto' });
 }
@@ -256,15 +497,10 @@ export function nowStrip(nextId, dueId) {
   if (!b) return '';
   const a = toMin(b.from), e = Math.min(1440, a + b.mins), live = a <= nowM;
   // What "Start" means for this block.
-  const lec = (b.ids || []).find(id => BY[id] && !prog(id).fr) || nextId;
-  const act = b.kind === 'lectures' ? (lec ? `data-act="study-now" data-id="${lec}"` : '')
-    : b.kind === 'revision' ? (dueId ? `data-act="revise" data-id="${dueId}"` : 'data-act="log-rev"')
-    : `data-act="focus-as" data-v="${h(b.kind)}"`;
-  const what = b.kind === 'lectures' && lec ? h(BY[lec].title) : b.kind === 'revision' ? (dueId ? `R · ${h(BY[dueId]?.title || '')}` : 'from your notes') : `${mins(b.mins)} session`;
+  const { act, what, lbl } = startOf(b, nextId, dueId);
   // In a block with no study timed since it began: say how late you are.
   let late = 0;
   if (live) { const act2 = actual(t); late = act2.timed.some(x => x.b > a && x.a <= nowM) ? 0 : nowM - a; }
-  const lbl = b.kind === 'revision' && !dueId ? 'Log' : 'Start';
   return `<div class="now-strip${live ? ' live' : ''}${late >= 10 ? ' late' : ''}">
     <button class="ns-main" data-act="day"><span class="ns-k">${live ? (late >= 10 ? `Now · ${mins(late)} in, not started` : `Now · until ${clock(e)}`) : `Next at ${clock(a)} · in ${mins(a - nowM)}`}</span>
       <span class="ns-t">${h(KIND[b.kind] || 'Study')} <span class="faint">· ${what}</span></span></button>
