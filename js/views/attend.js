@@ -77,7 +77,7 @@ function setHours(d, from, to) {
 const yesBtns = (d, live) => `<div class="att-b${live ? ' two' : ''}"><button class="btn primary" data-act="att-in" data-d="${d}">✅ ${live ? 'Yes, on duty' : 'Full shift'}</button>${live ? '' : `<button class="btn" data-act="att-part" data-d="${d}">Part of it</button>`}<button class="btn danger" data-act="att-no" data-d="${d}">No</button></div>`;
 export function dutyCard() {
   const t = today(), n = new Date(), nm = n.getHours() * 60 + n.getMinutes(), open = openDays(t);
-  const sm = summary(t), lim = `<span class="pill ${sm.over ? 'bad' : sm.left <= 3 ? 'warn' : ''}">${sm.away}/${sm.limit} days away</span>`;
+  const sm = summary(t), endT = sm.end ? ` · 🎓 ends ${fmtDay(sm.end)}${sm.over ? ` (+${sm.over})` : ''}` : '', lim = `<span class="pill ${sm.over ? 'bad' : sm.left <= 3 ? 'warn' : ''}">${sm.away}/${sm.limit} days away</span>`;
   // A shift from yesterday or before with no answer: ask once, first.
   if (open.length) {
     const d = open[0];
@@ -97,7 +97,7 @@ export function dutyCard() {
   }
   const before = st != null && nm < st, over = en != null && nm >= en, late = st != null && !over && nm >= st + 15;
   const head = st == null ? `Duty today · ${h(shiftText(t))}. Were you on duty?` : before ? `Duty today ${h(shiftText(t))} · in ${mins(st - nm)}` : over ? `Duty ${h(shiftText(t))} is over. Were you on duty today?` : `Duty started at ${ampm(st)}${nm > st ? `, ${mins(nm - st)} ago` : ''}. Are you on duty?`;
-  const sub = before ? `Once it starts I'll ask whether you went.` : sm.streak > 1 ? `🔥 ${sm.streak} in a row. Keep it going.` : `Every shift needs an answer, so the count stays true.`;
+  const sub = (before ? `Once it starts I'll ask whether you went.` : sm.streak > 1 ? `🔥 ${sm.streak} in a row. Keep it going.` : `Every shift needs an answer, so the count stays true.`) + endT;
   return `<section class="card att ${late || over ? 'bad' : ''}" data-act="att-open"><div class="att-h"><span class="att-e">🩺</span><span class="grow"><b>${head}</b><span class="s">${sub}</span></span>${lim}</div>
     ${before ? `<div class="att-b one"><button class="btn" data-act="att-no" data-d="${t}">Not going?</button></div>` : yesBtns(t, !over && st != null)}</section>`;
 }
@@ -127,7 +127,7 @@ function sheet() {
       ${sm.end ? `<div class="att-end ${sm.spare != null && sm.spare < 0 ? 'bad' : sm.over ? 'warn' : 'good'}">🎓 Internship ends <b>${fmtDay(sm.end)}</b>${sm.over ? ` <span class="small">(was ${fmtDay(sm.end0)})</span>` : ''}${sm.spare != null ? `<span class="small">${sm.spare >= 0 ? `${plural(sm.spare, 'day')} to spare before ${fmtDay(sm.finishBy)}` : `<b>${plural(-sm.spare, 'day')} past ${fmtDay(sm.finishBy)}</b>`}</span>` : ''}</div>` : ''}</div>
     <div class="stats"><div class="stat ${pct >= 90 ? 'good' : pct != null && pct < 75 ? 'bad' : ''}"><div class="v num">${pct == null ? '–' : `${pct}%`}</div><div class="k">attended</div></div>
       <div class="stat ${sm.streak >= 5 ? 'good' : ''}"><div class="v num">${sm.streak}</div><div class="k">in a row</div></div>
-      <div class="stat"><div class="v num">${sm.month.in}/${sm.month.planned}</div><div class="k">this month</div></div></div>
+      <div class="stat ${sm.month.planned ? (sm.month.in / sm.month.planned >= 0.9 ? 'good' : sm.month.in / sm.month.planned < 0.75 ? 'bad' : '') : ''}"><div class="v num">${sm.month.planned ? `${Math.round(sm.month.in / sm.month.planned * 100)}%` : '–'}</div><div class="k">this month · ${sm.month.in}/${sm.month.planned}</div></div></div>
     ${sm.month.plan ? `<p class="small">This month: <b>${mins(sm.month.done)}</b> on duty of ${mins(sm.month.plan)} planned, by your answers.</p>` : ''}
     <div class="att-sec">Last 10 weeks</div>${grid(t)}
     ${open.length ? `<div class="att-sec">No answer yet</div><ul class="list">${open.map(d => row(d, true)).join('')}</ul>` : ''}
