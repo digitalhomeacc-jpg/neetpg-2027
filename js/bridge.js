@@ -77,7 +77,7 @@ export function dpStrip() {
     <span class="grow"><span class="t">DayPulse · Floor ${b.floor?.[0] ?? 0}/${b.floor?.[1] ?? 0}${b.n ? ` · ${b.done}/${b.n} to-dos` : ''}</span><span class="s">${h(nx)}</span></span><span class="faint">↗</span></a>`;
 }
 
-// Opened from DayPulse at an item: ?open=rev:<video>:r1 · new:<video> · blk:<id> · mis.
+// Opened from DayPulse at an item: ?open=rev:<video>:r1 · new:<video> · blk:<id> · mis · att.
 export function openFromUrl(go) {
   const op = new URLSearchParams(location.search).get('open'); if (!op) return;
   history.replaceState(null, '', location.pathname);
