@@ -782,8 +782,16 @@ export function sleepGuess(t = today()) {
 // counts on tomorrow once you're awake), and meals/travel/rest (prorated to what's left today).
 // Sleep and meals only take what duty leaves, so the parts always add up to `total`; `lost` is the
 // sleep and meals a long duty leaves no room for. A day with no duty entered counts as off duty.
+// Duty as it went: none on a day you missed or took leave, only the hours you were there when you
+// set them (left early, came late), else the planned shifts.
+export function dutyNetOn(d) {
+  const a = S.attend?.[d];
+  if (a?.s === 'missed' || a?.s === 'leave') return { segs: [], untimed: 0, mins: 0, entered: true, off: a.s };
+  if (a?.s === 'in' && a.from && a.to) { const f = hhmm(a.from), n = ((hhmm(a.to) - f + 1440) % 1440) || 1440, seg = [f, Math.min(1440, f + n)]; return { segs: [seg], untimed: 0, mins: seg[1] - seg[0], entered: true, part: true }; }
+  return dutyOn(d);
+}
 export function dayHours(d, g = sleepGuess(), now = new Date()) {
-  const du = dutyOn(d), dutyFull = Math.min(1440, Math.round(du.mins)), essSet = Math.round((S.settings.essentials ?? 3) * 60);
+  const du = dutyNetOn(d), dutyFull = Math.min(1440, Math.round(du.mins)), essSet = Math.round((S.settings.essentials ?? 3) * 60);
   if (d !== iso(now)) {
     const sleep = Math.min(g.mins, 1440 - dutyFull), ess = Math.min(essSet, 1440 - dutyFull - sleep);
     return { d, total: 1440, live: false, entered: du.entered, duty: dutyFull, dutyFull, sleep, ess, free: 1440 - dutyFull - sleep - ess, lost: g.mins - sleep + essSet - ess };

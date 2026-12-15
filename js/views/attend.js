@@ -96,9 +96,9 @@ export function dutyCard() {
   if (!planned(t)) return '';
   const a = attendOf(t), st = startOf(t), en = endOf(t);
   if (a?.s === 'in') {
-    const x = hoursOf(t);
+    const x = hoursOf(t), st = startOf(t), en = endOf(t);
     return `<section class="card att done good" data-act="att-open"><span class="att-e">✅</span><span class="grow"><b>On duty · ${h(hoursText(t) || shiftText(t))}</b><span class="s">${x ? `${mins(x.mins)} of ${mins(planMins(t))}` : 'Full shift'}${sm.streak > 1 ? ` · 🔥 ${sm.streak} duty days in a row` : ''}</span></span>
-      <button class="chip" data-act="att-hours" data-d="${t}">${x ? 'Edit hours' : 'Set hours'}</button></section>`;
+      ${st != null && en != null && nm >= st && nm < en && !(x && hhmm(x.to) <= nm) ? `<button class="chip" data-act="att-off" data-d="${t}">🏠 Off duty now</button>` : ''}<button class="chip" data-act="att-hours" data-d="${t}">${x ? 'Edit hours' : 'Set hours'}</button></section>`;
   }
   if (a) {
     const [em, name, cls] = STATES[a.s];
@@ -210,6 +210,17 @@ export const actions = {
   'att-fresh': () => { const was = S.settings.attendFrom; S.settings.attendFrom = today().slice(0, 8) + '01'; save(); openSheet(sheet); setTimeout(() => document.querySelector('[data-chg="att-missed0"]')?.focus(), 400); toast('Counting from the 1st. Enter leaves and missed days before that below.', () => { S.settings.attendFrom = was; save(); if (inSheet()) openSheet(sheet); }); },
   'att-in': el => { mark(el.dataset.d, 'in'); if (inSheet()) openSheet(sheet); },
   'att-part': el => { const d = el.dataset.d; hoursFor = d; back = inSheet(); partWas = { d, a: S.attend?.[d] ? JSON.parse(JSON.stringify(S.attend[d])) : null }; if (attendOf(d)?.s !== 'in') mark(d, 'in', {}, true); openSheet(hoursSheet); },
+  // Left early (or the work ran out) while marked present: on duty from the shift's start (or the
+  // time you set) until now, and the rest of the shift counts as free time again.
+  'att-off': el => {
+    const d = el.dataset.d || today(), st = startOf(d), n = new Date(), nm = n.getHours() * 60 + n.getMinutes();
+    if (st == null || nm <= st) { toast('The shift hasn\'t started yet'); return; }
+    const was = S.attend?.[d] ? JSON.parse(JSON.stringify(S.attend[d])) : null;
+    if (attendOf(d)?.s !== 'in') mark(d, 'in', {}, true);
+    const A = S.attend[d]; A.from = A.from || pad(st); A.to = pad(nm); save();
+    const x = hoursOf(d), freed = Math.max(0, planMins(d) - x.mins);
+    toast(`🏠 Off duty at ${ampm(nm)} · ${mins(x.mins)} on duty${freed ? ` · ${mins(freed)} of the shift is yours again` : ''}`, () => { if (was) S.attend[d] = was; else delete S.attend[d]; save(); });
+  },
   'att-hours': el => { const d = el.dataset.d; hoursFor = d; back = inSheet(); partWas = { d, a: S.attend?.[d] ? JSON.parse(JSON.stringify(S.attend[d])) : null }; openSheet(hoursSheet); },
   'att-full': el => { const a = S.attend?.[el.dataset.d]; if (a) { delete a.from; delete a.to; save(); } openSheet(hoursSheet); },
   'att-done': () => {

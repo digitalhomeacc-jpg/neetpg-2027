@@ -3,7 +3,7 @@
 // revision, Study now and Focus session at its real time, a running timer live). Sleep from
 // Apple Health and duty shifts are drawn behind both. The summary compares plan with reality,
 // including how much of your study happened at the times you planned it.
-import { S, VIDS, BY, PASSES, PLABEL, FOCUS_KINDS, prog, passMins, dutyOn, dayHours, dayNeed, needAtStart, speedLabel, addDays, today, iso, save, uid, h, mins, fmtDow, fmtDayLong, metrics, forecast, sp } from '../core.js';
+import { S, VIDS, BY, PASSES, PLABEL, FOCUS_KINDS, prog, passMins, dutyOn, dayHours, dayNeed, needAtStart, speedLabel, addDays, today, iso, save, uid, h, mins, fmtDow, fmtDayLong, metrics, forecast, sp, dutyNetOn } from '../core.js';
 import { sectionH, openSheet, closeSheet, toast, seg } from '../ui.js';
 import { ledger, bar } from './duty.js';
 import { attendOf, absent, hoursOf } from './attend.js';
@@ -61,7 +61,7 @@ function dayStrip(d) {
 }
 
 function timeline(d) {
-  const L = ledger(d), act = actual(d), hl = S.health[d] || {}, du = dutyOn(d), t = today();
+  const L = ledger(d), act = actual(d), hl = S.health[d] || {}, du = dutyNetOn(d), t = today();
   const y = m => (m * PX).toFixed(1), H = (b, a) => Math.max(14, (b - a) * PX).toFixed(1);
   const bands = [
     ...(hl.slp || []).map(([a, b]) => `<div class="dv-band sleep" style="top:${y(a)}px;height:${H(b, a)}px"><span>Sleep ${mins(b - a)}</span></div>`),
@@ -274,7 +274,8 @@ function flowList(d, act, m) {
   // Waking up, from Apple Health or the check-in, when it was on this day.
   const wk = S.health[d]?.wake; if (wk && iso(new Date(wk)) === d) { const x = new Date(wk); items.push({ at: x.getHours() * 60 + x.getMinutes(), len: 0, type: 'wake' }); }
   const a0 = attendOf(d), off = absent(d), hx = hoursOf(d);
-  for (const [a, b] of dutyOn(d).segs) items.push({ at: a, len: b - a, type: 'duty', off, part: hx });
+  // Off duty early (or came late): the row is the hours you were there; the planned shift is named in it.
+  for (const [a, b] of hx ? [[hx.a, Math.min(1440, hx.a + hx.mins)]] : dutyOn(d).segs) items.push({ at: a, len: b - a, type: 'duty', off, part: hx });
   for (const b of blocks) items.push({ at: toMin(b.from), len: b.mins, type: 'blk', b, st: blockState(b, did, M) });
   // Study outside every block: at least half of it fell outside the planned times.
   const inBlk = x => blocks.reduce((n, b) => n + Math.max(0, Math.min(x.b, toMin(b.from) + b.mins) - Math.max(x.a, toMin(b.from))), 0);
@@ -340,8 +341,12 @@ function dutyItem(d, x, M, cur, a0) {
   let sub = `${clock(x.at)}–${clock(end % 1440)}`, box = '';
   if (a0?.s === 'missed') sub += ' · <span class="bad-t">✗ missed</span> · its hours are free';
   else if (a0?.s === 'leave') sub += ' · on leave · its hours are free';
-  else if (a0?.s === 'in') sub += ` · <span class="good-t">✓ on duty</span>${x.part ? ` · there ${clock(x.part.a)}–${clock((x.part.a + x.part.mins) % 1440)}` : ''}`;
-  else if (d < t || (d === t && M >= x.at)) box = `<div class="pf-c"><p class="small">${d === t && M < end ? `<b class="pf-acc">Now</b> · ${mins(end - M)} left. ` : ''}Were you there?</p><div class="pf-bt"><button class="btn small-btn primary" data-act="att-in" data-d="${d}">Yes, on duty</button><button class="btn small-btn" data-act="att-no" data-d="${d}">No</button></div></div>`;
+  else if (a0?.s === 'in') {
+    const pl = dutyOn(d), pa = pl.segs[0]?.[0], pb = pl.segs[pl.segs.length - 1]?.[1], early = x.part && pb != null ? pb - (x.part.a + x.part.mins) : 0;
+    sub += ` · <span class="good-t">✓ on duty</span>${x.part && pa != null ? ` · shift ${clock(pa)}–${clock(pb % 1440)}${early > 0 ? ` · left ${mins(early)} early` : ''}` : ''}`;
+    if (d === t && cur && !x.part) box = `<div class="pf-c"><p class="small"><b class="pf-acc">Now</b> · ${mins(end - M)} left. Work over?</p><div class="pf-bt"><button class="btn small-btn" data-act="att-off" data-d="${d}">🏠 Off duty now</button></div></div>`;
+  }
+  else if (d < t || (d === t && M >= x.at)) box = `<div class="pf-c"><p class="small">${d === t && M < end ? `<b class="pf-acc">Now</b> · ${mins(end - M)} left. ` : ''}Were you there?</p><div class="pf-bt"><button class="btn small-btn primary" data-act="att-in" data-d="${d}">Yes, on duty</button>${d === t && M < end ? `<button class="btn small-btn" data-act="att-off" data-d="${d}">Yes, off now</button>` : `<button class="btn small-btn" data-act="att-part" data-d="${d}">Part of it</button>`}<button class="btn small-btn" data-act="att-no" data-d="${d}">No</button></div></div>`;
   return `<div class="pf-i pf-duty${x.off ? ' off' : ''}${cur ? ' pf-cur' : ''}"><div class="pf-tm num">${clock(x.at)}<small>${clock(end % 1440)}</small></div><div class="pf-p" style="--c:${x.off ? 'var(--faint)' : 'var(--bad)'};height:${pillH(Math.min(x.len, 120))}px"><span>🩺</span></div>
     <div class="pf-b"><button class="pf-n" data-act="du-edit" data-d="${d}"><b>Duty</b><small>${sub}</small></button>${box}</div></div>`;
 }
