@@ -6,7 +6,7 @@
 //   alarms your alarm Shortcut hands to the Clock app. And a line about your day (brief).
 import { S, VIDS, BY, PASSES, prog, passMins, metrics, forecast, today, addDays, save, h, setDigest, setExtraAlarms, testScore } from './core.js';
 import { qToday, sprintsToday } from './views/focus.js';
-import { blocksOn, actual } from './views/dayview.js';
+import { blocksOn, actual, blockTitle, blockWhat } from './views/dayview.js';
 import { toast } from './ui.js';
 
 const KIND = { lectures: 'New lectures', revision: 'Revision', anki: 'Anki', qbank: 'Q-bank', pyq: 'PYQs', notes: 'Notes', other: 'Study' };
@@ -38,7 +38,16 @@ export function digestOf() {
     for (const [sj, [c, w]] of Object.entries(x.subj)) { const a = (agg[sj] ||= { c: 0, w: 0 }); a.c += +c || 0; a.w += +w || 0; }
   const weak = Object.entries(agg).map(([sj, a]) => ({ sj, lost: a.w * 5, acc: a.c + a.w ? Math.round(a.c / (a.c + a.w) * 100) / 100 : null })).filter(x => x.lost > 0).sort((a, b) => b.lost - a.lost).slice(0, 3);
   const due = (m.due || []).filter(x => x.r.overdue >= 0);
-  return { d: t, at: new Date().toISOString(), goal: Math.round(m.goal || 0), done: Math.round(m.doneToday || 0), items: items.slice(0, 40),
+  // DayPulse's Flow shows your study blocks where they are, today and tomorrow (what's in each and
+  // how much got done); and what you ticked or ordered here from DayPulse's day goes back to it.
+  const flow = {};
+  for (const d of [t, addDays(t, 1)]) {
+    const a = actual(d), pl = {};
+    for (const x of [...a.timed, ...a.untimed]) if (!x.live) pl[x.kind] = (pl[x.kind] || 0) + (+x.m || (x.b - x.a) || 0);
+    flow[d] = blocksOn(d).map(b => { const got = Math.max(0, Math.min(b.mins, pl[b.kind] || 0)); pl[b.kind] = (pl[b.kind] || 0) - got; return { id: b.id, kind: b.kind, t: blockTitle(b), from: b.from, m: b.mins, got: Math.round(got), what: blockWhat(b) }; });
+  }
+  const dpTicks = (S.dpTicks || []).filter(x => x.d >= addDays(t, -2));
+  return { d: t, at: new Date().toISOString(), goal: Math.round(m.goal || 0), done: Math.round(m.doneToday || 0), items: items.slice(0, 40), flow, dpTicks,
     q: { n: Q.q, c: Q.acc, goal: +S.settings.qGoal || 0, week: qWeek }, sp: sprintsToday(), tests, weak,
     due: { n: due.length, over: due.filter(x => x.r.overdue > 0).length, m: Math.round(due.reduce((a, x) => a + (+x.r.budget || 0), 0)) } };
 }
@@ -77,6 +86,7 @@ export function ingestDp(row) {
   if (!row) return;
   if (Array.isArray(row.alarms)) { const was = JSON.stringify(read('pg27.dpalarms') || []); write('pg27.dpalarms', row.alarms); if (was !== JSON.stringify(row.alarms)) save(); }
   if (row.brief?.d) write('pg27.dpbrief', row.brief);
+  if (Array.isArray(row.flow)) { const was = JSON.stringify(read('pg27.dpflow') || []); write('pg27.dpflow', row.flow); if (was !== JSON.stringify(row.flow)) document.dispatchEvent(new Event('pg27:render')); }
   applyDp(row.pgDone);
 }
 
@@ -96,3 +106,4 @@ export function openFromUrl(go) {
   const [k, id] = op.split(':');
   setTimeout(() => go(k, id), 350);
 }
+

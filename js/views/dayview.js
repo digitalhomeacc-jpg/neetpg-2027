@@ -15,6 +15,27 @@ const hhmm = m => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(
 const clock = m => { const hh = Math.floor(m / 60) % 24, mm = m % 60; return `${hh % 12 || 12}${mm ? `:${String(mm).padStart(2, '0')}` : ''}${hh < 12 ? 'a' : 'p'}`; };
 const minOf = (t, d) => { const x = new Date(t); return iso(x) === d ? x.getHours() * 60 + x.getMinutes() : null; };
 export const blocksOn = d => (S.blocks?.[d] || []).slice().sort((a, b) => toMin(a.from) - toMin(b.from));
+// What a block is, in words: its kind (and subject), and what's in it.
+export const blockTitle = b => `${KIND[b.kind] || 'Study'}${b.subj ? ` · ${b.subj}` : ''}`;
+export const blockWhat = b => [...(b.ids || []).filter(id => BY[id]).slice(0, 3).map(id => BY[id].title), b.note].filter(Boolean).join(' · ').slice(0, 140);
+
+/* ---------- DayPulse's day, in this Flow ---------- */
+// What DayPulse's Flow has (routines, brush, shower, gym, dinner, anything at a time), sent with its
+// synced row. A tick or "ordered" made here shows at once and goes back through the digest
+// (S.dpTicks); it wins until DayPulse has taken it in (x.pt).
+const readJ = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+export function dpFlow(d) {
+  const L = (readJ('pg27.dpflow') || []).filter(x => x?.d === d && x.k), T = S.dpTicks || [];
+  return L.map(x => {
+    const mine = T.filter(y => y.d === d && y.k === x.k).sort((a, b) => a.at - b.at), last = mine.filter(y => y.f !== 'ord').pop(), ord = mine.find(y => y.f === 'ord');
+    return { ...x, done: last && last.at > (+x.pt || 0) ? last.f === 'done' : !!x.done, od: +x.od || (ord ? ord.at : 0) };
+  });
+}
+function dpTick(d, k, f) {
+  const old = addDays(today(), -3); S.dpTicks = [...(S.dpTicks || []).filter(x => x.d >= old), { d, k, f, at: Date.now() }].slice(-200); save();
+}
+// Busy minutes from DayPulse's timed tasks (so study blocks are planned around dinner and the gym).
+const dpSegs = d => dpFlow(d).filter(x => x.at).map(x => [toMin(x.at), toMin(x.at) + Math.max(10, +x.m || 30)]);
 
 // What happened on day d, with clock times where they were saved.
 export function actual(d) {
@@ -202,7 +223,7 @@ function dutySegs(d) {
 // First start at or after `from` (5-minute steps) where len minutes fit before `until`, `pad`
 // minutes clear of duty and of every other block.
 function freeAt(d, len, from, until = 1440, skip = null, pad = 10) {
-  const B = [...dutySegs(d), ...blocksOn(d).filter(b => b.id !== skip).map(b => [toMin(b.from), toMin(b.from) + b.mins])];
+  const B = [...dutySegs(d), ...dpSegs(d), ...blocksOn(d).filter(b => b.id !== skip).map(b => [toMin(b.from), toMin(b.from) + b.mins])];
   for (let s = r5(Math.max(0, from)); s + len <= until; s += 5) if (!B.some(([a, b]) => s < b + pad && a < s + len + pad)) return s;
   return null;
 }
@@ -277,6 +298,8 @@ function flowList(d, act, m) {
   // Off duty early (or came late): the row is the hours you were there; the planned shift is named in it.
   for (const [a, b] of hx ? [[hx.a, Math.min(1440, hx.a + hx.mins)]] : dutyOn(d).segs) items.push({ at: a, len: b - a, type: 'duty', off, part: hx });
   for (const b of blocks) items.push({ at: toMin(b.from), len: b.mins, type: 'blk', b, st: blockState(b, did, M) });
+  const DPF = dpFlow(d), dpWake = DPF.filter(x => !x.at);
+  for (const x of DPF.filter(y => y.at)) items.push({ at: toMin(x.at), len: Math.max(10, +x.m || 30), type: 'dp', x });
   // Study outside every block: at least half of it fell outside the planned times.
   const inBlk = x => blocks.reduce((n, b) => n + Math.max(0, Math.min(x.b, toMin(b.from) + b.mins) - Math.max(x.a, toMin(b.from))), 0);
   for (const x of act.timed) if (inBlk(x) < (x.b - x.a) / 2) items.push({ at: x.a, len: Math.max(1, x.b - x.a), type: 'did', x });
@@ -284,7 +307,8 @@ function flowList(d, act, m) {
   const out = []; let end = null, nowPut = !isT;
   const nowRow = txt => `<div class="pf-now" id="dv-now"><span class="pf-tm num">${clock(M)}</span><i></i><span class="pf-nt">Now${txt ? ` · ${txt}` : ''}</span></div>`;
   const gapRow = (a, len, word = 'free') => `<button class="pf-gap" data-act="dv-new" data-at="${Math.min(1410, r5(a))}"><span class="pf-tm num">${clock(a % 1440)}</span><i></i><span class="pf-gt">${mins(len)} ${word} <b>＋</b></span></button>`;
-  const nextName = x => x.type === 'blk' ? KIND[x.b.kind] || 'Study' : x.type === 'duty' ? 'Duty' : '';
+  const nextName = x => x.type === 'blk' ? blockTitle(x.b) : x.type === 'duty' ? 'Duty' : x.type === 'dp' ? h(x.x.n) : '';
+  if (dpWake.length) out.push(`<div class="pf-sec">When you're up · from DayPulse</div>${dpWake.map(x => dpItem(d, { x, at: null, len: Math.max(10, +x.m || 30) }, M)).join('')}`);
   for (const x of items) {
     if (x.type !== 'wake' && end != null && x.at - end >= 30) {
       if (!nowPut && M >= end && M < x.at) { nowPut = true; out.push(nowRow(`${mins(x.at - M)} free till ${clock(x.at)}`)); }
@@ -295,6 +319,7 @@ function flowList(d, act, m) {
     out.push(x.type === 'wake' ? `<div class="pf-i pf-wake"><div class="pf-tm num">${clock(x.at)}</div><div class="pf-p dot"><span>☀️</span></div><div class="pf-b"><div class="pf-n"><b>Up</b><small>from ${S.health[d]?.src === 'health' ? 'Apple Health' : 'your check-in'}</small></div></div></div>`
       : x.type === 'duty' ? dutyItem(d, x, M, cur, a0)
       : x.type === 'did' ? didItem(x.x)
+      : x.type === 'dp' ? dpItem(d, x, M, cur)
       : blockItem(d, x, M, running, nextId, dueId));
     if (x.type !== 'wake' && !(x.type === 'duty' && x.off)) end = Math.max(end ?? 0, x.at + x.len);
   }
@@ -302,7 +327,7 @@ function flowList(d, act, m) {
   const from = isT ? Math.max(end ?? 0, M) : end;
   if (d >= t && from != null && 1440 - from >= 30) out.push(gapRow(from, 1440 - from, 'free till midnight'));
   const list = out.join('');
-  return `<section class="card pf-card">${items.length ? `<div class="pf-list">${list}</div>`
+  return `<section class="card pf-card">${items.length || dpWake.length ? `<div class="pf-list">${list}</div>`
     : `<div class="pf-empty"><p>${d < t ? 'Nothing planned or timed this day.' : `Nothing on the clock ${isT ? 'today' : 'that day'} yet.`}</p>${d >= t ? `<div class="btns"><button class="btn primary small-btn" data-act="dv-auto" data-d="${d}">Plan it for me</button><button class="btn small-btn" data-act="dv-new" data-at="${isT ? Math.min(1410, r5(M + 10)) : 19 * 60}">＋ Study block</button></div>` : ''}${isT ? `<div class="pf-list">${list}</div>` : ''}</div>`}</section>`;
 }
 
@@ -330,6 +355,31 @@ function blockItem(d, x, M, running, nextId, dueId) {
   const cls = `pf-i pf-blk s-${st.s}${st.s === 'live' ? ' pf-cur' : ''}`;
   return `<div class="${cls}"><div class="pf-tm num">${clock(st.a)}<small>${clock(st.e)}</small></div><div class="pf-p" style="--c:${colK(b.kind)};height:${pillH(b.mins)}px"><span>${ICONK[b.kind] || '📚'}</span>${st.s === 'live' && running === 'run' ? '<i class="pf-pulse"></i>' : ''}</div>
     <div class="pf-b"><button class="pf-n" data-act="dv-edit" data-id="${b.id}"><b>${h(KIND[b.kind] || 'Study')}</b><small>${sub}</small></button>${lecs}${box}</div></div>`;
+}
+// One of DayPulse's tasks: its colour, planned against how it went, tick it here, order food here.
+function dpItem(d, it, M, cur) {
+  const x = it.x, a = it.at, len = it.len, isT = d === today(), t = today();
+  const late = a != null && x.st != null ? x.st - a : null;
+  const past = a != null && (d < t || (isT && M >= a + len));
+  let sub = a != null ? `${clock(a)}–${clock((a + len) % 1440)} · ${mins(len)}` : `${x.m ? mins(+x.m) : 'First thing'}`;
+  if (x.done) sub += ` · <span class="good-t">✓ done${x.took ? ` · took ${mins(x.took)}${x.m ? (Math.abs(x.took - x.m) < 3 ? ' (on plan)' : x.took > x.m ? ` (+${mins(x.took - x.m)})` : ` (−${mins(x.m - x.took)})`) : ''}` : ''}</span>`;
+  else if (x.took) sub += ` · ${mins(x.took)} so far`;
+  if (late != null && late > 10) sub += ` · <span class="warn-t">started ${mins(late)} late</span>`;
+  else if (late != null && late >= -5) sub += ' · <span class="good-t">on time</span>';
+  else if (past && !x.done) sub += ' · <span class="faint">not ticked</span>';
+  let box = '';
+  if (x.o && a != null && !x.done) {
+    if (x.od) sub += ` · <span class="good-t">🛵 ordered</span>`;
+    else {
+      sub += ` · 🛵 order by ${clock((a - x.o + 1440) % 1440)}`;
+      if (isT && M >= a - x.o - 5 && M < a + 30) { const eta = Math.max(a, M + x.o); box = `<div class="pf-c"><p class="small"><b class="pf-acc">🛵 Time to order</b> · ${eta > a + 4 ? `ordered now, here around ${clock(eta % 1440)}` : `about ${mins(x.o)} to come`}</p><div class="pf-bt"><button class="btn small-btn primary" data-act="dp-ord" data-d="${d}" data-k="${h(x.k)}">Ordered</button></div></div>`; }
+    }
+  }
+  const isCur = isT && cur && a != null && M >= a && M < a + len && !x.done;
+  const st = x.done ? 's-done' : past ? 's-miss' : isCur ? 's-live' : 's-plan';
+  return `<div class="pf-i pf-dp ${st}${isCur ? ' pf-cur' : ''}"><div class="pf-tm num">${a != null ? `${clock(a)}<small>${clock((a + len) % 1440)}</small>` : '☀️'}</div><div class="pf-p" style="--c:${/^#[0-9a-f]{3,8}$/i.test(x.c || '') ? x.c : 'hsl(170 45% 42%)'};height:${pillH(len)}px"><span>${h(x.i || '•')}</span></div>
+    <div class="pf-b"><a class="pf-n" href="../daypulse/"><b>${x.star ? '★ ' : ''}${h(x.n)}</b><small>${sub} · <span class="faint">DayPulse</span></small></a>${box}</div>
+    <button class="pf-ck${x.done ? ' on' : ''}" data-act="dp-tick" data-d="${d}" data-k="${h(x.k)}" aria-label="${x.done ? 'Not done' : 'Done'}: ${h(x.n)}">✓</button></div>`;
 }
 function didItem(x) {
   const edit = x.live ? '' : x.sid ? `data-act="pd-edit-s" data-id="${x.sid}"` : `data-act="pd-edit-p" data-id="${x.id}" data-k="${x.k}"`;
@@ -468,6 +518,16 @@ export const actions = {
     const id = (b.ids || []).find(x => !prog(x).fr);
     if (b.kind === 'lectures' && id) { startLecture(id); return; }
     import('./focus.js').then(f => f.openFocus());
+  },
+  'dp-tick': el => {
+    const d = el.dataset.d, k = el.dataset.k, x = dpFlow(d).find(y => y.k === k); if (!x) return;
+    const was = JSON.stringify(S.dpTicks || []); dpTick(d, k, x.done ? 'undo' : 'done');
+    toast(`${x.done ? `${x.n}: not done` : `✓ ${x.n}`} · DayPulse gets it on its next sync`, () => { S.dpTicks = JSON.parse(was); save(); });
+  },
+  'dp-ord': el => {
+    const d = el.dataset.d, k = el.dataset.k, x = dpFlow(d).find(y => y.k === k); if (!x) return;
+    const was = JSON.stringify(S.dpTicks || []); dpTick(d, k, 'ord');
+    toast(`🛵 Ordered · ${x.n}`, () => { S.dpTicks = JSON.parse(was); save(); });
   },
   'dv-copy': el => {
     const d = el.dataset.d, from = addDays(d, -1), src = blocksOn(from);

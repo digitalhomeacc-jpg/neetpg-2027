@@ -253,7 +253,7 @@ async function syncHealth(tk) {
 export const screenDays = () => { try { return JSON.parse(localStorage.getItem('pg27.screen')) || {}; } catch { return {}; } };
 async function syncScreen(tk) {
   try {
-    const rows = await call(`/rest/v1/daypulse_state?user_id=eq.${auth.uid}&select=screen:data->screenDays,pgDone:data->pgDone,alarms:data->alarmsOut,brief:data->brief`, { token: tk });
+    const rows = await call(`/rest/v1/daypulse_state?user_id=eq.${auth.uid}&select=screen:data->screenDays,pgDone:data->pgDone,alarms:data->alarmsOut,brief:data->brief,flow:data->flowOut`, { token: tk });
     const s = rows?.[0]?.screen;
     if (s && typeof s === 'object') { const merged = { ...screenDays(), ...s }; localStorage.setItem('pg27.screen', JSON.stringify(merged)); }
     if (rows?.[0]) { const { ingestDp } = await import('./bridge.js'); ingestDp(rows[0]); }
