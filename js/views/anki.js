@@ -143,8 +143,8 @@ export function libraryCard() {
   if (!ANKI?.summary) return '';
   const A = ANKI.summary.all, reach = usePg() ? A.placed : A.searchNow;
   return `<button class="card tomorrow pyt-entry" data-act="anki"><span class="rbadge" style="--h:200">🗂️</span>
-    <span class="grow"><span class="t">Anki · ${n(A.cards)} cards</span>
-      <span class="s">${n(A.frozen)} frozen · ${n(A.deckOnly)} without tags · ${n(A.unsure)} not placed · ${pctOf(reach, A.cards)} searchable</span></span><span class="faint">›</span></button>`;
+    <span class="grow"><span class="t">Anki</span>
+      <span class="s">${n(A.cards)} cards · ${pctOf(reach, A.cards)} searchable · ${n(A.unsure)} not placed</span></span><span class="faint">›</span></button>`;
 }
 
 export function view() {

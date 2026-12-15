@@ -60,7 +60,7 @@ function body() {
         ${tp.length ? `<ul class="topics">${tp.map(t => `<li>${h(t)}</li>`).join('')}</ul>` : '<p class="small muted">No topic list for this entry yet.</p>'}</div>
       ${S.notes[v.id] ? `<div class="field"><span class="lbl">Your notes</span><div class="dump">${h(S.notes[v.id])}</div></div>` : ''}
       <div class="field"><span class="lbl">Missed something important?</span>${pinBox(v.id)}</div>
-      ${ms.length ? `<div class="field"><span class="lbl">Your open mistakes here</span><ul class="topics bad">${ms.map(x => `<li>${h(x.note || 'No note')} <span class="faint">· ${reasonName[x.reason]}</span></li>`).join('')}</ul></div>` : ''}
+      ${ms.length ? `<div class="field"><span class="lbl">Your open mistakes here</span><ul class="topics bad">${ms.map(x => `<li>${h(x.note || 'No note')} ${reasonName[x.reason] ? `<span class="faint">· ${reasonName[x.reason]}</span>` : ''}</li>`).join('')}</ul></div>` : ''}
       <div class="field"><span class="lbl">How much did you recall?</span>
         <div class="rate">${RATINGS.map(([q, l]) => `<button data-act="rv-rate" data-v="${q}" class="q${q}"><b>${l}</b><span>${['Next one sooner', 'A bit sooner', 'On schedule', 'Later'][q - 1]}</span></button>`).join('')}</div></div>`;
   }

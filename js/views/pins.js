@@ -37,7 +37,7 @@ export const actions = {
     S.pins.unshift({ id: uid(), video: el.dataset.id, text, d: today(), done: false }); save();
     toast('Pinned to your high-yield sheet');
   },
-  'pin-done': el => { const p = S.pins.find(x => x.id === el.dataset.id); if (p) { p.done = !p.done; save(); } },
+  'pin-done': el => { const p = S.pins.find(x => x.id === el.dataset.id); if (p) { p.done = !p.done; save(); toast(p.done ? 'Marked learned' : 'Back to learning', () => { p.done = !p.done; save(); }); } },
   'pin-del': el => { const p = S.pins.find(x => x.id === el.dataset.id); S.pins = S.pins.filter(x => x.id !== el.dataset.id); save(); toast('Pin deleted', () => { S.pins.unshift(p); save(); }); },
   'pin-hide': () => { S.ui.pinHide = !S.ui.pinHide; },
 };

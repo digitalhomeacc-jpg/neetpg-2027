@@ -71,7 +71,7 @@ export function view() {
   const testRows = tests.map(t => {
     const sc = testScore(t), hit = sc.frac >= TARGET_PCT;
     return `<li class="item"><button class="open" data-act="edit-test" data-id="${t.id}">
-      <div class="t">${h(t.name)}</div><div class="s num">${typeName[t.type]} · ${fmtDay(t.date)} · ${t.c} right, ${t.w} wrong, ${sc.skipped} skipped${t.rank ? ` · AIR ${h(t.rank)}` : ''}${t.time ? ` · ${Math.round(t.time * 60 / t.n)} s/question` : ''}</div></button>
+      <div class="t">${h(t.name)}</div><div class="s num">${typeName[t.type] || 'Test'} · ${fmtDay(t.date)} · ${t.c} right, ${t.w} wrong, ${sc.skipped} skipped${t.rank ? ` · AIR ${h(t.rank)}` : ''}${t.time ? ` · ${Math.round(t.time * 60 / t.n)} s/question` : ''}</div></button>
       <div class="end"><div class="score num">${sc.score}<span class="faint">/${sc.max}</span></div><span class="pill ${hit ? 'good' : sc.frac >= TARGET_PCT - 0.1 ? 'warn' : ''}">${pct(sc.frac)}</span></div></li>`;
   }).join('');
 
@@ -80,7 +80,7 @@ export function view() {
     <button class="open" data-act="edit-mistake" data-id="${x.id}">
       <div class="t">${h(x.note || (x.video ? BY[x.video]?.title : 'No note'))}</div>
       <div class="s">${subjDot(x.subject)}${h(x.subject)}${x.video ? ` · ${h(BY[x.video]?.title)}` : ''} · ${fmtDay(x.date)}</div></button>
-    <div class="end"><span class="pill">${reasonName[x.reason]}</span></div></li>`).join('');
+    ${reasonName[x.reason] ? `<div class="end"><span class="pill">${reasonName[x.reason]}</span></div>` : ''}</li>`).join('');
 
   return {
     title: 'Tests',
@@ -218,15 +218,18 @@ export const actions = {
   't-type': el => { tctx = { ...readTest(), type: el.dataset.v }; },
   'save-test': () => {
     const t = readTest();
-    if (!t.name) t.name = `${typeName[t.type]} ${fmtDay(t.date)}`;
+    if (!t.name) t.name = `${typeName[t.type] || 'Test'} ${fmtDay(t.date)}`;
     if (!t.n || t.c + t.w > t.n) { toast('Check the numbers: right + wrong can’t be more than questions'); return; }
     if (t.g != null && t.gr != null && t.gr > t.g) { toast('Guesses right can’t be more than guesses'); return; }
     if (t.g != null && t.g > t.c + t.w) { toast('Guesses can’t be more than the questions you answered'); return; }
     if (t.gr != null && t.gr > t.c) { toast('Guesses right can’t be more than right answers'); return; }
     const sc = Object.values(t.subj || {}).reduce((a, [c, w]) => [a[0] + c, a[1] + w], [0, 0]);
     if (sc[0] > t.c || sc[1] > t.w) { toast(`The subject breakdown adds up to ${sc[0]} right and ${sc[1]} wrong, more than the test's ${t.c} and ${t.w}`); return; }
-    if (t.id) S.tests = S.tests.map(x => x.id === t.id ? t : x); else S.tests.push({ ...t, id: uid() });
-    save(); closeSheet(); toast(`${t.name}: ${testScore(t).score}/${testScore(t).max}`);
+    const was = t.id ? S.tests.find(x => x.id === t.id) : null, id = t.id || uid();
+    if (t.id) S.tests = S.tests.map(x => x.id === t.id ? t : x); else S.tests.push({ ...t, id });
+    save(); closeSheet();
+    // Undo: a new test goes away; an edited one gets its old numbers back.
+    toast(`${t.name}: ${testScore(t).score}/${testScore(t).max}`, () => { S.tests = was ? S.tests.map(x => x.id === id ? was : x) : S.tests.filter(x => x.id !== id); save(); });
   },
   'del-test': () => {
     if (!confirm('Delete this test?')) return;
@@ -240,11 +243,13 @@ export const actions = {
   'save-mistake': () => {
     const x = readMistake();
     if (!x.note && !x.video) { toast('Add a note or pick a video'); return; }
+    const was = x.id ? S.mistakes.find(y => y.id === x.id) : null, id = x.id || uid();
     if (x.id) S.mistakes = S.mistakes.map(y => y.id === x.id ? x : y);
-    else S.mistakes.unshift({ ...x, id: uid(), date: today(), done: false });
-    save(); closeSheet(); toast('Added to your mistakes diary');
+    else S.mistakes.unshift({ ...x, id, date: today(), done: false });
+    save(); closeSheet();
+    toast(was ? 'Mistake saved' : 'Added to your mistakes diary', () => { S.mistakes = was ? S.mistakes.map(y => y.id === id ? was : y) : S.mistakes.filter(y => y.id !== id); save(); });
   },
-  'mistake-toggle': () => { const x = S.mistakes.find(y => y.id === mctx.id); x.done = !x.done; save(); closeSheet(); },
+  'mistake-toggle': () => { const x = S.mistakes.find(y => y.id === mctx.id); if (!x) return; x.done = !x.done; save(); closeSheet(); toast(x.done ? 'Marked revisited' : 'Back on your list', () => { x.done = !x.done; save(); }); },
   'mistake-done': el => { const x = S.mistakes.find(y => y.id === el.dataset.id); if (x) { x.done = true; save(); toast('Marked revisited', () => { x.done = false; save(); }); } },
   'del-mistake': () => {
     const gone = S.mistakes.find(y => y.id === mctx.id);

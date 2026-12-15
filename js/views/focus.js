@@ -163,6 +163,8 @@ export function focusPill() {
 
 export const actions = {
   'focus-open': () => openFocus(),
+  // From a planned block on Today: open Focus set to that block's kind.
+  'focus-as': e => { if (FOCUS_KINDS.some(([k]) => k === e.dataset.v)) pick.kind = e.dataset.v; openFocus(); },
   'focus-close': () => closeFocus(),
   'focus-kind': e => { pick.kind = e.dataset.v; renderFocus(); },
   'focus-len': e => { pick.goal = +e.dataset.v; renderFocus(); },

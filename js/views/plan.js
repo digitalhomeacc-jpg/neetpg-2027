@@ -4,6 +4,7 @@ import {
 } from '../core.js';
 import { sectionH, CHECK, seg, more, tools, toast } from '../ui.js';
 import { weekPlanner } from './week.js';
+import { planChange } from './settings.js';
 
 // Roadmap: each stage's hours a day (a slider) → how many days → its dates; one bar of the stages
 // with your exams marked, whether your intended revisions finish before the exam, and the what-if.
@@ -280,12 +281,13 @@ export function onChange(e) {
 }
 
 export const actions = {
+  // The same as Settings: what the change does to your numbers, with Undo.
   'plan-src': el => {
     const v = el.dataset.v;
-    S.settings.frSource = v; delete S.ui.frWhat; save();
-    if (v !== 'wor' && !btrReady()) toast('CoreBTR list is empty — add it in Settings (using WOR until then)');
+    if (v !== 'wor' && !btrReady()) { S.settings.frSource = v; delete S.ui.frWhat; save(); toast('CoreBTR list is empty — add it in Settings (using WOR until then)'); return; }
+    planChange('need', `First read: ${({ wor: 'WOR', btr: 'CoreBTR', both: 'WOR + CoreBTR' })[v] || v}`, () => { S.settings.frSource = v; delete S.ui.frWhat; });
   },
-  'plan-revs': el => { S.settings.revs = +el.dataset.v; save(); },
+  'plan-revs': el => planChange('rev', `${el.dataset.v} revision round${+el.dataset.v > 1 ? 's' : ''}`, () => { S.settings.revs = +el.dataset.v; }),
   'road-autofit': () => {
     const st = S.settings;
     const res = autoFitRoadDates(st.exam);

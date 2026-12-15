@@ -137,10 +137,12 @@ function realityCard(P, A) {
   const pc = pctWor;
   const ahead = exams().filter(e => e.date > t).map(e => {
     const proj = Math.min(m.total, m.total - m.frBase + pace * studyDays(t, addDays(e.date, -1)));
-    return `<li class="rck-ex"><span>${h(e.name || 'Exam')} <em>${fmtDay(e.date)}</em></span><span class="rck-exbar"><i style="width:${(proj / (m.total || 1) * 100).toFixed(1)}%"></i></span><b class="num ${proj < m.total ? 'bad-t' : 'good-t'}">${proj >= m.total ? 'done' : pc(proj / m.total)}</b></li>`;
+    return `<li class="rck-ex"><span>${h(e.name || 'Exam')} <em>${fmtDay(e.date)}</em></span><span class="rck-exbar${proj >= m.total ? ' full' : ''}"><i style="width:${(proj / (m.total || 1) * 100).toFixed(1)}%"></i></span><b class="num ${proj < m.total ? 'bad-t' : 'good-t'}">${proj >= m.total ? 'done' : pc(proj / m.total)}</b></li>`;
   }).join('');
   const lines = [];
-  if (PI.days) lines.push([`No new lecture${wkStudy ? ` · last 7d: ${wkW ? mins(wkW) : '0m'}${wkW ? ` (${mins(wkW / wkStudy)}/day)` : ''}` : ''}`, `<b class="num ${missed ? 'bad-t' : 'good-t'}">${missed} / ${plural(PI.days, 'day')}</b>`]);
+  // Study days since your start with no new lecture watched (paceInfo's "missed"), then the last week.
+  if (PI.days) lines.push([`Study days with no new lecture`, `<b class="num ${missed ? 'bad-t' : 'good-t'}">${missed} of ${PI.days}</b>`]);
+  if (wkStudy) lines.push([`New lectures, last 7 days`, `<span class="num"><b>${wkW ? mins(wkW) : 'None'}</b>${wkW ? ` <small class="muted">${mins(wkW / wkStudy)}/study day</small>` : ''}</span>`]);
   if (asc.length > 1) lines.push([`Daily video need (Day 1 ${mins(startNeed)} → today)`, `<span class="num"><b class="${ch > 0 ? 'bad-t' : ''}">${mins(nowNeed)}</b>${ch ? ` <small class="muted">(${dm(ch)}${startNeed ? `, ${ch > 0 ? '+' : '−'}${Math.round(Math.abs(ch) / startNeed * 100)}%` : ''})</small>` : ''}</span>`]);
   if (last) lines.push([`Finish at ${mins(pace)}/day pace (since ${fmtDay(st.start)})`, `<span class="num">${never ? '<b class="bad-t">Never</b>' : beyond ? '<b class="bad-t">10+ years</b>' : !fin ? '' : late ? `<b class="bad-t">${fmtDayFar(fin, st.target)}</b> <small class="bad-t">(${plural(PI.late, 'day')} late)</small>` : `<b class="good-t">${fmtDay(fin)}</b>`}</span>`]);
   if (free > 0 && !isRest(t) && m.target > 0) lines.push([`Today's ${mins(m.target / sp)} at ${speedLabel(m)} vs ${hrs(free)} avg free`, `<b class="num">${Math.round(m.target / sp / free * 100)}%</b>`]);

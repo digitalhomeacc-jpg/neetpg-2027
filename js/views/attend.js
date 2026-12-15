@@ -124,7 +124,7 @@ function grid(t) {
   }
   return `<div class="att-g">${cells.join('')}</div><div class="att-l"><span><i class="in"></i>On duty</span><span><i class="in part"></i>Part</span><span><i class="leave"></i>Leave</span><span><i class="missed"></i>Missed</span><span><i class="open"></i>No answer</span><span><i class="p"></i>Planned</span></div>`;
 }
-let noFor = null, hoursFor = null, back = false;
+let noFor = null, hoursFor = null, back = false, partWas = null;
 function sheet() {
   const t = today(), sm = summary(t), recent = sm.past.slice(-14).reverse(), open = openDays(t);
   const why = {}; for (const d of sm.by.missed) { const w = S.attend[d]?.why; if (w) why[w] = (why[w] || 0) + 1; }
@@ -206,13 +206,17 @@ const reopen = () => (back ? openSheet(sheet) : closeSheet());
 const inSheet = () => !!document.querySelector('#sheet-root .sheet');
 export const actions = {
   'att-open': () => openSheet(sheet),
-  'att-all': () => { S.settings.attendFrom = internStart(); save(); openSheet(sheet); },
-  'att-fresh': () => { S.settings.attendFrom = today().slice(0, 8) + '01'; save(); openSheet(sheet); setTimeout(() => document.querySelector('[data-chg="att-missed0"]')?.focus(), 400); toast('Counting from the 1st. Enter leaves and missed days before that below.'); },
+  'att-all': () => { const was = S.settings.attendFrom; S.settings.attendFrom = internStart(); save(); openSheet(sheet); toast(`Counting every day since ${fmtDay(internStart())}`, () => { S.settings.attendFrom = was; save(); if (inSheet()) openSheet(sheet); }); },
+  'att-fresh': () => { const was = S.settings.attendFrom; S.settings.attendFrom = today().slice(0, 8) + '01'; save(); openSheet(sheet); setTimeout(() => document.querySelector('[data-chg="att-missed0"]')?.focus(), 400); toast('Counting from the 1st. Enter leaves and missed days before that below.', () => { S.settings.attendFrom = was; save(); if (inSheet()) openSheet(sheet); }); },
   'att-in': el => { mark(el.dataset.d, 'in'); if (inSheet()) openSheet(sheet); },
-  'att-part': el => { const d = el.dataset.d; hoursFor = d; back = inSheet(); if (attendOf(d)?.s !== 'in') mark(d, 'in', {}, true); openSheet(hoursSheet); },
-  'att-hours': el => { hoursFor = el.dataset.d; back = inSheet(); openSheet(hoursSheet); },
+  'att-part': el => { const d = el.dataset.d; hoursFor = d; back = inSheet(); partWas = { d, a: S.attend?.[d] ? JSON.parse(JSON.stringify(S.attend[d])) : null }; if (attendOf(d)?.s !== 'in') mark(d, 'in', {}, true); openSheet(hoursSheet); },
+  'att-hours': el => { const d = el.dataset.d; hoursFor = d; back = inSheet(); partWas = { d, a: S.attend?.[d] ? JSON.parse(JSON.stringify(S.attend[d])) : null }; openSheet(hoursSheet); },
   'att-full': el => { const a = S.attend?.[el.dataset.d]; if (a) { delete a.from; delete a.to; save(); } openSheet(hoursSheet); },
-  'att-done': () => { const d = hoursFor; hoursFor = null; const x = hoursOf(d); toast(`✅ ${fmtDow(d)}: on duty${x ? ` ${hoursText(d)}, ${mins(x.mins)}` : ', full shift'}`); reopen(); },
+  'att-done': () => {
+    const d = hoursFor; hoursFor = null; const x = hoursOf(d), w = partWas && partWas.d === d ? partWas : null; partWas = null;
+    // Undo puts the day back to how it was before "Part of it" (or before the hours were edited).
+    toast(`✅ ${fmtDow(d)}: on duty${x ? ` ${hoursText(d)}, ${mins(x.mins)}` : ', full shift'}`, w ? () => { if (w.a) S.attend[d] = w.a; else delete S.attend[d]; save(); } : undefined); reopen();
+  },
   'att-leave': el => { const d = el.dataset.d, was = noFor; noFor = null; mark(d, 'leave'); if (was) reopen(); else if (inSheet()) openSheet(sheet); },
   'att-no': el => { noFor = el.dataset.d; back = inSheet(); openSheet(noSheet); },
   'att-missed': el => { noFor = el.dataset.d; back = inSheet(); openSheet(noSheet); },

@@ -30,12 +30,12 @@ function snapshot() {
   for (const t of S.tests) {
     const sc = testScore(t);
     recs[`test:${t.id}`] = { kind: 'test', title: t.name, f: {
-      Type: typeName[t.type], Date: fmtDay(t.date), Questions: String(t.n), Right: String(t.c), Wrong: String(t.w),
+      Type: typeName[t.type] || t.type || null, Date: fmtDay(t.date), Questions: String(t.n), Right: String(t.c), Wrong: String(t.w),
       Score: `${sc.score}/${sc.max}`, Rank: t.rank || null, Notes: t.notes || null } };
   }
   for (const x of S.mistakes) {
     recs[`mistake:${x.id}`] = { kind: 'mistake', title: x.note || (x.video ? BY[x.video]?.title : x.subject), f: {
-      Note: x.note || null, Why: reasonName[x.reason], Subject: x.subject, Video: x.video ? BY[x.video]?.title : null,
+      Note: x.note || null, Why: reasonName[x.reason] || null, Subject: x.subject, Video: x.video ? BY[x.video]?.title : null,
       Status: x.done ? 'Revisited' : 'Open' } };
   }
   for (const x of S.sessions) {

@@ -105,9 +105,11 @@ export const actions = {
   'du-start': el => { pick.from = el.dataset.v; if (pick.len) addPicked(); },
   'du-len': el => { pick.len = +el.dataset.v; if (pick.from) addPicked(); },
   'du-rm': el => {
-    const list = shiftsOf(S.duty[edit]).filter((_, i) => i !== +el.dataset.i);
-    if (list.length) S.duty[edit] = list.length === 1 ? list[0] : list; else delete S.duty[edit];
+    const d = edit, was = S.duty[d] ? JSON.parse(JSON.stringify(S.duty[d])) : undefined;
+    const list = shiftsOf(S.duty[d]).filter((_, i) => i !== +el.dataset.i);
+    if (list.length) S.duty[d] = list.length === 1 ? list[0] : list; else delete S.duty[d];
     save();
+    toast(`Shift removed · ${fmtDow(d)}`, () => { if (was === undefined) delete S.duty[d]; else S.duty[d] = was; save(); });
   },
   'du-save': () => {
     const a = document.getElementById('du-from').value, b = document.getElementById('du-to').value;

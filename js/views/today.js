@@ -8,7 +8,7 @@ import { watchPill } from './watch.js';
 import { checkinCard } from './health.js';
 import { rehearsalCard, finalCard } from './extras.js';
 import { backlogCard } from './backlog.js';
-import { todayCard as dayCard } from './dayview.js';
+import { todayCard as dayCard, nowStrip } from './dayview.js';
 import { account } from '../sync.js';
 import { paceInfo, dayDiff, blockMode, afterMode, revCount, activeVid, exams, roadmap, needAtStart, dayNeed, speedLabel, overCap, pctOf } from '../core.js';
 import { revTimeChips, upNextHtml } from './revtime.js';
@@ -174,8 +174,9 @@ export function view() {
       <button class="btn" data-act="focus-open">${ICON.timer}Focus</button>
       <button class="btn" data-act="day">🗓 Day</button>
     </div>
+    ${nowStrip(todayPlan[0]?.v.id, m.due[0]?.v.id)}
     <div class="stats">
-      <button class="stat ${behindCls}" data-act="past"><div class="v num">${m.remaining > 0 ? behindTxt : 'Done'}</div><div class="k">${m.remaining <= 0 ? `${srcName()} watched` : m.behind > 0 ? 'behind schedule' : m.behind < 0 ? 'ahead of schedule' : 'on schedule'}</div></button>
+      <button class="stat ${behindCls}" data-act="past"><div class="v num${m.remaining > 0 && behindTxt.length > 6 ? ' long' : ''}">${m.remaining > 0 ? behindTxt : 'Done'}</div><div class="k">${m.remaining <= 0 ? `${srcName()} watched` : m.behind > 0 ? 'behind schedule' : m.behind < 0 ? 'ahead of schedule' : 'on schedule'}</div></button>
       ${(Q => st.qGoal || Q.q ? `<button class="stat${st.qGoal && Q.q >= st.qGoal ? ' good' : ''}" data-act="focus-open" aria-label="Questions today"><div class="v num">${Q.q}${st.qGoal ? `<small>/${st.qGoal}</small>` : ''}</div><div class="k">questions${Q.acc != null ? ` · ${Math.round(Q.acc * 100)}% right` : ''}${sprintsToday() ? ` · ${plural(sprintsToday(), 'sprint')}` : ''}</div></button>`
         : `<div class="stat"><div class="v num">${mins(m.otherToday).replace(' min', 'm')}</div><div class="k">Anki & Qs today</div></div>`)(qToday())}
       <div class="stat ${m.streak ? 'good' : ''}"><div class="v num">${ICON.flame}${m.streak}</div><div class="k">day streak</div></div>
@@ -230,7 +231,7 @@ export function view() {
     <button class="check" data-act="mistake-done" data-id="${x.id}" aria-label="Mark revisited"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
     <button class="open" data-act="${x.video ? 'open-video' : 'edit-mistake'}" data-id="${x.video || x.id}"><div class="t">${h(x.note || (x.video ? BY[x.video]?.title : x.subject))}</div>
     <div class="s">${subjDot(x.subject)}${h(x.subject)}${x.video && x.note ? ' · ' + h(BY[x.video]?.title) : ''}</div></button>
-    <div class="end"><span class="pill">${reason[x.reason]}</span></div></li>`).join('')}</ul>` : ''}
+    ${reason[x.reason] ? `<div class="end"><span class="pill">${reason[x.reason]}</span></div>` : ''}</li>`).join('')}</ul>` : ''}
 
   ${more('today', 'Done today, revision budget & milestones', `
   ${backlogCard(m)}

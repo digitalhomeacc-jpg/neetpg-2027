@@ -38,7 +38,7 @@ export function results() {
       <ul class="card flush list">${vs.map(v => videoItem(v)).join('')}</ul>`;
   }
 
-  const pinsCard = S.pins.length ? `<button class="card tomorrow" data-act="pins"><span class="rbadge" style="--h:45">📌</span><span class="grow"><span class="t">High-yield sheet</span><span class="s">${S.pins.length} pinned fact${S.pins.length > 1 ? 's' : ''}, by subject</span></span><span class="faint">›</span></button>` : '';
+  const pinsCard = S.pins.length ? `<button class="card tomorrow" data-act="pins"><span class="rbadge" style="--h:45">📌</span><span class="grow"><span class="t">High-yield</span><span class="s">${S.pins.length} pinned fact${S.pins.length > 1 ? 's' : ''}, by subject</span></span><span class="faint">›</span></button>` : '';
   const hubCards = `${libraryCard()}${ankiCard()}${pinsCard}`;
   const hub = hubCards ? `<div class="lib-hub">${hubCards}</div>` : '';
   const head = src === 'both' ? ({ all: 'Marrow WOR + CoreBTR', wor: 'Marrow WOR', btr: 'CoreBTR' }[pick] || 'Marrow WOR + CoreBTR') : srcLong();

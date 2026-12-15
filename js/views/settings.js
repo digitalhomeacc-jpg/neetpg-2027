@@ -1,6 +1,6 @@
 import {
   S, VIDS, D, DB, SOURCES, MAX_REVS, REV, btrVideos, btrReady, frSource, srcName, revCount, parseBtrText,
-  metrics, roadmap, speedLabel, DOW, DOW_LONG, SPEEDS, save, today, h, hrs, sp, plural, mergeState, replaceState, resetProgress,
+  metrics, roadmap, speedLabel, mins, fmtDay, fmtDayFar, DOW, DOW_LONG, SPEEDS, save, today, h, hrs, sp, plural, mergeState, replaceState, resetProgress,
 } from '../core.js';
 import { seg, sectionH, toast, copy, ICON } from '../ui.js';
 import { fitVerdict } from './plan.js';
@@ -252,13 +252,32 @@ function authAct(kind) {
     .catch(e => { auth.busy = false; auth.error = friendly(e.message); rerender(); });
 }
 
+// Settings that reshape the plan: the change shows what it does to your numbers, with Undo.
+// need = new video a study day to your deadline; time = today's videos at your planning speed;
+// rev = when your last revision round ends.
+function figure(kind) {
+  const m = metrics();
+  // [text before the figure, the figure, text after]
+  if (kind === 'need') return m.frBase > 0 ? ['', mins(m.perDay), ` of video a study day to ${fmtDay(S.settings.target)}`] : null;
+  if (kind === 'time') return m.target > 0 ? [`today's ${mins(m.target)} of video takes `, mins(m.target / m.planSpeed), ''] : null;
+  const st = roadmap().stages.filter(x => x.to), last = st[st.length - 1];
+  return last ? ['revisions end ', fmtDayFar(last.to, today()), ''] : null;
+}
+export function planChange(kind, label, mutate) {
+  const snap = JSON.stringify(S.settings), b = figure(kind);
+  mutate(); save();
+  const a = figure(kind);
+  const tail = a ? ` · ${a[0]}${a[1]}${a[2]}${b && b[1] !== a[1] ? ` (was ${b[1]})` : ''}` : '';
+  toast(label + tail, () => { const o = JSON.parse(snap); for (const k of Object.keys(S.settings)) delete S.settings[k]; Object.assign(S.settings, o); save(); });
+}
+
 export const actions = {
   'frsource': el => {
     const v = el.dataset.v;
-    S.settings.frSource = v; delete S.ui.frWhat; save();
-    if (v !== 'wor' && !btrReady()) toast('Add the CoreBTR video list below to switch from WOR');
+    if (v !== 'wor' && !btrReady()) { S.settings.frSource = v; delete S.ui.frWhat; save(); toast('Add the CoreBTR video list below to switch from WOR'); return; }
+    planChange('need', `First read: ${({ wor: 'WOR', btr: 'CoreBTR', both: 'WOR + CoreBTR' })[v] || v}`, () => { S.settings.frSource = v; delete S.ui.frWhat; });
   },
-  'revs': el => { S.settings.revs = +el.dataset.v; save(); },
+  'revs': el => planChange('rev', `${el.dataset.v} revision round${+el.dataset.v > 1 ? 's' : ''}`, () => { S.settings.revs = +el.dataset.v; }),
   'btr-save': () => {
     try { saveBtrFromText(document.getElementById('btr-csv')?.value || btrDraft); }
     catch (e) { toast(e.message || 'Check the CSV/JSON format'); }
@@ -278,17 +297,22 @@ export const actions = {
     delete S.btrVideos; delete S.ui.frWhat; save();
     toast(DB.videos.length ? 'Using built-in CoreBTR list' : 'Custom CoreBTR list cleared');
   },
-  'speed': el => { S.settings.speed = +el.dataset.v; save(); },
+  // Planning by your real pace ignores this speed; say so rather than show an unchanged figure.
+  'speed': el => {
+    const m = metrics(), real = S.settings.planBy !== 'set' && m.avgSpeed && m.wMins >= 120;
+    if (real) { const was = S.settings.speed; S.settings.speed = +el.dataset.v; save(); toast(`Usual speed ${sp(+el.dataset.v)} · plans still use your real pace ${sp(Math.round(m.avgSpeed * 100) / 100)} (change below)`, () => { S.settings.speed = was; save(); }); return; }
+    planChange('time', `Usual speed ${sp(+el.dataset.v)}`, () => { S.settings.speed = +el.dataset.v; });
+  },
   'qgoal': el => { S.settings.qGoal = +el.dataset.v || 0; save(); },
   'check-update': async el => { el.textContent = 'Checking…'; const r = await checkForUpdate(true); if (r === 'latest') { el.textContent = 'Check for updates'; toast(`You're on the latest version (${APP_VERSION.v})`); } else if (r === 'offline') { el.textContent = 'Check for updates'; toast('No connection. Try again when you\'re online.'); } },
   'exam-year': el => { const x = S.settings.exams[+el.dataset.i]; x.date = `${+x.date.slice(0, 4) + 1}${x.date.slice(4)}`; save(); toast(`${x.name || 'Exam'} moved to ${x.date.slice(0, 4)}`); },
   'exam-add': () => { (S.settings.exams ||= []).push({ name: '', date: '' }); save(); },
   'exam-rm': el => { S.settings.exams.splice(+el.dataset.i, 1); save(); },
-  'planby': el => { S.settings.planBy = el.dataset.v; save(); },
+  'planby': el => planChange('time', el.dataset.v === 'set' ? 'Planning at your set speed' : 'Planning at your real pace', () => { S.settings.planBy = el.dataset.v; }),
   'questions': el => { S.settings.questions = +el.dataset.v; save(); },
   'minpct': el => { S.settings.minPct = +el.dataset.v; save(); },
   'revcap': el => { S.settings.revCap = +el.dataset.v; save(); },
-  'revmode': el => { S.settings.revMode = el.dataset.v; save(); },
+  'revmode': el => planChange('rev', `Revisions ${({ after: 'after the first read', block: 'after each subject', spaced: 'spaced' })[el.dataset.v]}`, () => { S.settings.revMode = el.dataset.v; }),
   'revdaily': el => { S.settings.revDaily = +el.dataset.v; save(); },
   'revrest': el => { S.settings.revRest = +el.dataset.v; save(); },
   'breath': el => { S.settings.breath = +el.dataset.v; save(); },
@@ -297,7 +321,7 @@ export const actions = {
     const i = +el.dataset.v, r = S.settings.rest;
     const next = r.includes(i) ? r.filter(x => x !== i) : [...r, i];
     if (next.length > 6) { toast('Keep at least one study day'); return; }
-    S.settings.rest = next; save();
+    planChange('need', next.length ? `Rest: ${[...next].sort().map(x => DOW_LONG[x].slice(0, 3)).join(', ')}` : 'No rest days', () => { S.settings.rest = next; });
   },
   'sync-config': () => {
     const url = document.getElementById('sy-url').value.trim(), key = document.getElementById('sy-key').value.trim();

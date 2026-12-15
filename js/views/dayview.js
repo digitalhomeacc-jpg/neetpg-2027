@@ -246,6 +246,32 @@ function scrollToFocus() {
   window.scrollTo({ top: target.getBoundingClientRect().top + scrollY - 220, behavior: 'auto' });
 }
 
+// Today's hero: the block you're in, or the next one today, with one tap that starts the right
+// thing: a lecture timer, the next revision due, or a Focus session of the block's kind. Hidden
+// while a lecture timer or Focus session is already running (their pills show instead).
+export function nowStrip(nextId, dueId) {
+  if (S.watch || S.focus?.startedAt) return '';
+  const t = today(), n = new Date(), nowM = n.getHours() * 60 + n.getMinutes();
+  const b = blocksOn(t).find(x => toMin(x.from) + x.mins > nowM);
+  if (!b) return '';
+  const a = toMin(b.from), e = Math.min(1440, a + b.mins), live = a <= nowM;
+  // What "Start" means for this block.
+  const lec = (b.ids || []).find(id => BY[id] && !prog(id).fr) || nextId;
+  const act = b.kind === 'lectures' ? (lec ? `data-act="study-now" data-id="${lec}"` : '')
+    : b.kind === 'revision' ? (dueId ? `data-act="revise" data-id="${dueId}"` : 'data-act="log-rev"')
+    : `data-act="focus-as" data-v="${h(b.kind)}"`;
+  const what = b.kind === 'lectures' && lec ? h(BY[lec].title) : b.kind === 'revision' ? (dueId ? `R · ${h(BY[dueId]?.title || '')}` : 'from your notes') : `${mins(b.mins)} session`;
+  // In a block with no study timed since it began: say how late you are.
+  let late = 0;
+  if (live) { const act2 = actual(t); late = act2.timed.some(x => x.b > a && x.a <= nowM) ? 0 : nowM - a; }
+  const lbl = b.kind === 'revision' && !dueId ? 'Log' : 'Start';
+  return `<div class="now-strip${live ? ' live' : ''}${late >= 10 ? ' late' : ''}">
+    <button class="ns-main" data-act="day"><span class="ns-k">${live ? (late >= 10 ? `Now · ${mins(late)} in, not started` : `Now · until ${clock(e)}`) : `Next at ${clock(a)} · in ${mins(a - nowM)}`}</span>
+      <span class="ns-t">${h(KIND[b.kind] || 'Study')} <span class="faint">· ${what}</span></span></button>
+    ${act ? `<button class="btn small-btn${live ? ' primary' : ''}" ${act}>${lbl}</button>` : ''}
+  </div>`;
+}
+
 export function todayCard() {
   const t = today(), b = blocksOn(t), n = new Date(), nowM = n.getHours() * 60 + n.getMinutes();
   const next = b.find(x => toMin(x.from) + x.mins > nowM);

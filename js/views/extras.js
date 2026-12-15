@@ -61,8 +61,8 @@ export const actions = {
 
 
   'rehearsals': () => openSheet(rehearsalBody),
-  'rh-add': () => { const d = document.getElementById('rh-date').value; if (!d) return; if (S.rehearsals.some(x => x.date === d)) { toast('Already scheduled that day'); return; } S.rehearsals.push({ id: uid(), date: d, checks: {} }); save(); toast(`GT rehearsal on ${fmtDow(d)}`); },
-  'rh-del': el => { S.rehearsals = S.rehearsals.filter(x => x.id !== el.dataset.id); save(); },
+  'rh-add': () => { const d = document.getElementById('rh-date').value; if (!d) return; if (S.rehearsals.some(x => x.date === d)) { toast('Already scheduled that day'); return; } const id = uid(); S.rehearsals.push({ id, date: d, checks: {} }); save(); toast(`GT rehearsal on ${fmtDow(d)}`, () => { S.rehearsals = S.rehearsals.filter(x => x.id !== id); save(); }); },
+  'rh-del': el => { const i = S.rehearsals.findIndex(x => x.id === el.dataset.id); if (i < 0) return; const [gone] = S.rehearsals.splice(i, 1); save(); toast(`Rehearsal on ${fmtDow(gone.date)} removed`, () => { S.rehearsals.splice(i, 0, gone); save(); }); },
   'rh-check': el => { const r = S.rehearsals.find(x => x.id === el.dataset.id); r.checks ||= {}; r.checks[el.dataset.v] = !r.checks[el.dataset.v]; save(); },
   'final-preview': () => openSheet(() => `<h3>Final 7 days</h3><div class="sub">This becomes your Today screen in the last week. Rehearsal GTs on days 7, 5 and 3.</div>${finalPlan(null)}`),
 };

@@ -115,7 +115,7 @@ export const actions = {
   'pl-up': el => { const l = list(), i = l.indexOf(el.dataset.id); if (i > 0) [l[i - 1], l[i]] = [l[i], l[i - 1]]; tidy(); },
   'pl-clear': () => { const was = [...list()], d = ctx.date; delete S.plan[d]; save(); toast('Day cleared', () => { S.plan[d] = was; save(); }); },
   'pl-fill': () => {
-    const m = metrics(), target = needed(m, ctx.date).newMins || 60, l = list();
+    const m = metrics(), target = needed(m, ctx.date).newMins || 60, l = list(), d = ctx.date, was = [...l];
     let real = covered(m, ctx.date, l);
     const taken = new Set(Object.values(S.plan).flat());
     const pool = VIDS.filter(v => !prog(v.id).fr && !taken.has(v.id) && (!ctx.subject || v.subject === ctx.subject));
@@ -126,6 +126,8 @@ export const actions = {
       if (real >= target) break;
     }
     tidy();
+    const added = l.length - was.length, addMins = l.slice(was.length).reduce((a, id) => a + (BY[id]?.mins || 0), 0);
+    toast(added ? `Added ${added} lecture${added > 1 ? 's' : ''} · ${mins(addMins)}` : 'Already filled: nothing left to add', added ? () => { if (was.length) S.plan[d] = was; else delete S.plan[d]; save(); } : null);
   },
   'pl-done': () => {
     const n = (S.plan[ctx.date] || []).length;

@@ -335,9 +335,11 @@ export function healthSettings() {
       <button class="btn block" data-act="health-copy">Copy the link</button></details>`;
 }
 
+// Every check-in tap can be taken back: Undo restores the day exactly as it was.
+function ciToast(t, was, msg) { toast(msg, () => { if (was) S.health[t] = was; else delete S.health[t]; save(); }); }
 export const actions = {
-  'ci-sleep': el => { const t = today(); if (watchSlept(S.health[t] || {})) return; const x = { ...(S.health[t] || {}), sleep: +el.dataset.v, src: 'checkin' }; delete x.err; S.health[t] = x; save(); },
-  'ci-energy': el => { const t = today(); S.health[t] = { ...(S.health[t] || {}), energy: +el.dataset.v }; S.ui.editCheckin = false; save(); },
+  'ci-sleep': el => { const t = today(), was = S.health[t]; if (watchSlept(was || {})) return; const x = { ...(was || {}), sleep: +el.dataset.v, src: 'checkin' }; delete x.err; S.health[t] = x; save(); ciToast(t, was, `Slept ${(el.innerText || `${el.dataset.v}h`).trim()} · saved`); },
+  'ci-energy': el => { const t = today(), was = S.health[t]; S.health[t] = { ...(was || {}), energy: +el.dataset.v }; S.ui.editCheckin = false; save(); ciToast(t, was, `Energy ${(ENERGY.find(([n]) => n === +el.dataset.v) || [])[1] || el.dataset.v} · saved`); },
   'ci-edit': () => { S.ui.editCheckin = true; },
   'health-copy': () => copy(`${location.origin + location.pathname}?health=1&ss=STARTS&se=ENDS`, 'Link copied. Paste it into the Shortcut’s Text action.'),
   'hk-setup': async () => {
