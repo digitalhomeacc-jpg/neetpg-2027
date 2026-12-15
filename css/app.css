@@ -1778,7 +1778,7 @@ a.dp-strip:active { transform: scale(.985); }
 .pf-blk.s-plan .pf-p { background: color-mix(in srgb, var(--c) 22%, var(--surface)); border: 1.5px dashed var(--c); box-shadow: none; }
 .pf-blk.s-miss .pf-p { background: color-mix(in srgb, var(--c) 14%, var(--surface)); border: 1.5px solid color-mix(in srgb, var(--bad) 60%, transparent); box-shadow: none; opacity: .8; }
 .pf-blk.s-miss .pf-n b { color: var(--muted); }
-.pf-blk.s-part .pf-p { background: linear-gradient(var(--c), var(--c)) bottom/100% 50% no-repeat, color-mix(in srgb, var(--c) 22%, var(--surface)); }
+.pf-blk.s-part .pf-p, .pf-blk.s-live .pf-p { background: color-mix(in srgb, var(--c) 22%, var(--surface)); }
 .pf-duty.off .pf-n b { text-decoration: line-through; color: var(--muted); }
 .pf-did .pf-n b { font-size: 14.5px; font-weight: 500; }
 .pf-pulse { position: absolute; inset: -4px; border-radius: 21px; border: 2px solid var(--c); animation: pfPulse 1.8s ease-out infinite; }
@@ -1807,3 +1807,22 @@ a.dp-strip:active { transform: scale(.985); }
 .pf-ck { width: 30px; height: 30px; border-radius: 50%; border: 1.5px solid var(--line-2, var(--line)); color: transparent; font-weight: 800; font-size: 15px; display: grid; place-items: center; margin-top: 2px; background: none; }
 .pf-ck.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .pf-sec { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 0 0 8px 54px; }
+
+/* Planned vs done, zoom (v118) */
+.pf-p .pf-fill { position: absolute; left: 0; right: 0; bottom: 0; background: var(--c); border-radius: inherit; z-index: 0; transition: height .3s; }
+.pf-p > span { position: relative; z-index: 1; }
+.pf-p .pf-over { position: absolute; top: calc(100% + 2px); left: 50%; width: 8px; margin-left: -4px; background: var(--bad); border-radius: 2px 2px 4px 4px; opacity: .85; }
+.pf-dp .pf-p { background: color-mix(in srgb, var(--c) 22%, var(--surface)); border: 1.5px solid var(--c); box-shadow: none; }
+.pf-zoom { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 12px; font-size: 12px; color: var(--muted); }
+.pf-leg { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.pf-leg i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-left: 4px; }
+.pf-leg .lg-p { border: 1.5px solid var(--accent); background: color-mix(in srgb, var(--accent) 22%, var(--surface)); margin-left: 0; }
+.pf-leg .lg-f { background: var(--accent); }
+.pf-leg .lg-o { background: var(--bad); width: 5px; }
+.pf-zb { display: inline-flex; align-items: center; gap: 2px; background: var(--surface-2); border-radius: 10px; padding: 2px; }
+.pf-zb button { width: 30px; height: 26px; border-radius: 8px; font-size: 16px; font-weight: 700; color: var(--text); background: none; }
+.pf-zb button:disabled { opacity: .3; }
+.pf-zb b { font-size: 12px; font-weight: 600; min-width: 74px; text-align: center; }
+.pf-list.z0 .pf-b { padding-bottom: 8px; }
+.pf-list.z0 .pf-lec { display: none; }
+.chip .faint { margin-left: 5px; }

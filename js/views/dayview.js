@@ -3,7 +3,7 @@
 // revision, Study now and Focus session at its real time, a running timer live). Sleep from
 // Apple Health and duty shifts are drawn behind both. The summary compares plan with reality,
 // including how much of your study happened at the times you planned it.
-import { S, VIDS, BY, PASSES, PLABEL, FOCUS_KINDS, prog, passMins, dutyOn, dayHours, dayNeed, needAtStart, speedLabel, addDays, today, iso, save, uid, h, mins, fmtDow, fmtDayLong, metrics, forecast, sp, dutyNetOn } from '../core.js';
+import { S, VIDS, BY, PASSES, PLABEL, FOCUS_KINDS, SUBJECTS, revisionsDue, prog, passMins, dutyOn, dayHours, dayNeed, needAtStart, speedLabel, addDays, today, iso, save, uid, h, mins, fmtDow, fmtDayLong, metrics, forecast, sp, dutyNetOn } from '../core.js';
 import { sectionH, openSheet, closeSheet, toast, seg } from '../ui.js';
 import { ledger, bar } from './duty.js';
 import { attendOf, absent, hoursOf } from './attend.js';
@@ -17,7 +17,9 @@ const minOf = (t, d) => { const x = new Date(t); return iso(x) === d ? x.getHour
 export const blocksOn = d => (S.blocks?.[d] || []).slice().sort((a, b) => toMin(a.from) - toMin(b.from));
 // What a block is, in words: its kind (and subject), and what's in it.
 export const blockTitle = b => `${KIND[b.kind] || 'Study'}${b.subj ? ` · ${b.subj}` : ''}`;
-export const blockWhat = b => [...(b.ids || []).filter(id => BY[id]).slice(0, 3).map(id => BY[id].title), b.note].filter(Boolean).join(' · ').slice(0, 140);
+export const blockWhat = b => [...(b.ids || []).filter(id => BY[id]).slice(0, 3).map(id => BY[id].title), ...(b.revs || []).map(revOf).filter(Boolean).slice(0, 3).map(x => `${PLABEL[x.k] || x.k} ${x.v.title}`), b.note].filter(Boolean).join(' · ').slice(0, 140);
+// A revision picked for a block: "<video>:<pass>".
+const revOf = r => { const [id, k] = String(r).split(':'); return BY[id] && k ? { v: BY[id], id, k, done: !!prog(id)[k] } : null; };
 
 /* ---------- DayPulse's day, in this Flow ---------- */
 // What DayPulse's Flow has (routines, brush, shower, gym, dinner, anything at a time), sent with its
@@ -207,7 +209,28 @@ export function view() {
 // to the next free time. Not enough planned for what the day needs: Plan it for me.
 const ICONK = { lectures: '🎬', revision: '🔁', anki: '🃏', qbank: '❓', pyq: '📜', notes: '📝', other: '📚' };
 const colK = k => k === 'lectures' ? 'var(--accent)' : k === 'revision' ? 'hsl(265 45% 56%)' : 'hsl(205 55% 48%)';
-const pillH = len => Math.round(Math.max(40, Math.min(140, 22 + len * 0.9)));
+// Zoom: Compact, Normal, Detailed, Hour by hour. From Detailed up a pill's height is its length
+// (pixels a minute), so a 2-hour block looks twice a 1-hour one; free time is drawn to scale too.
+const ZOOM = [{ n: 'Compact', f: 0.45, max: 80 }, { n: 'Normal', f: 0.9, max: 140 }, { n: 'Detailed', f: 1.6, max: 1e4 }, { n: 'Hour by hour', f: 2.6, max: 1e4 }];
+const zoomI = () => Math.max(0, Math.min(3, S.ui.pfZoom ?? 1)), Z = () => ZOOM[zoomI()];
+const pxMin = () => Z().f;
+const pillH = len => { const z = Z(); return Math.round(Math.max(z.f >= 1.6 ? 30 : 34, Math.min(z.max, (z.f >= 1.6 ? 0 : 22) + len * z.f))); };
+// Planned against done: the pill is what you planned; the fill rises with what you did, and a red
+// tail hangs below for minutes past the plan.
+const fillOf = (got, plan) => plan > 0 && got > 0 ? `<i class="pf-fill" style="height:${Math.round(Math.min(1, got / plan) * 100)}%"></i>` : '';
+const overOf = (got, plan) => plan > 0 && got > plan + 2 ? `<i class="pf-over" style="height:${Math.round(Math.max(6, Math.min(240, (got - plan) * pxMin())))}px" title="${mins(got - plan)} over"></i>` : '';
+// Over by up to 10%: on plan; up to 25%: a bit over; more: well over.
+const vsCls = (got, plan) => !plan || !got ? '' : got <= plan * 1.1 ? 'good-t' : got <= plan * 1.25 ? 'warn-t' : 'bad-t';
+// Pinch the Flow (iPhone): out to see more, in for detail.
+let pinch = 1;
+document.addEventListener('gesturestart', e => { if (e.target?.closest?.('.pf-list')) { e.preventDefault(); pinch = 1; } }, { passive: false });
+document.addEventListener('gesturechange', e => { if (e.target?.closest?.('.pf-list')) { e.preventDefault(); pinch = e.scale; } }, { passive: false });
+document.addEventListener('gestureend', e => {
+  if (!e.target?.closest?.('.pf-list')) return;
+  const d = pinch > 1.25 ? 1 : pinch < 0.8 ? -1 : 0; pinch = 1; if (!d) return;
+  const z = Math.max(0, Math.min(3, zoomI() + d)); if (z === zoomI()) return;
+  S.ui.pfZoom = z; save(); document.dispatchEvent(new Event('pg27:render'));
+});
 const r5 = m => Math.ceil(m / 5) * 5;
 const nowMin = () => { const n = new Date(); return n.getHours() * 60 + n.getMinutes(); };
 // Where "now" is on day d: minutes today, past the end for an earlier day, before the start for a later one.
@@ -247,12 +270,13 @@ function ahead(d, M) {
   return o;
 }
 // What Start means for a block: the next lecture timer, the next revision due, or a Focus session.
+const revNext = b => (b.revs || []).map(revOf).find(x => x && !x.done) || null;
 function startOf(b, nextId, dueId) {
   const lec = (b.ids || []).find(id => BY[id] && !prog(id).fr) || nextId;
   const act = b.kind === 'lectures' ? (lec ? `data-act="study-now" data-id="${lec}"` : '')
-    : b.kind === 'revision' ? (dueId ? `data-act="revise" data-id="${dueId}"` : 'data-act="log-rev"')
-    : `data-act="focus-as" data-v="${h(b.kind)}"`;
-  const what = b.kind === 'lectures' && lec ? h(BY[lec].title) : b.kind === 'revision' ? (dueId ? `R · ${h(BY[dueId]?.title || '')}` : 'from your notes') : `${mins(b.mins)} session`;
+    : b.kind === 'revision' ? (revNext(b) || dueId ? `data-act="revise" data-id="${revNext(b)?.id || dueId}"` : 'data-act="log-rev"')
+    : `data-act="focus-as" data-v="${h(b.kind)}"${b.subj ? ` data-subj="${h(b.subj)}"` : ''}`;
+  const rn = revNext(b), what = b.kind === 'lectures' && lec ? h(BY[lec].title) : b.kind === 'revision' ? (rn ? `${PLABEL[rn.k] || rn.k} · ${h(rn.v.title)}` : dueId ? `R · ${h(BY[dueId]?.title || '')}` : 'from your notes') : `${mins(b.mins)} session${b.subj ? ` · ${h(b.subj)}` : ''}`;
   return { act, what, lbl: b.kind === 'revision' && !dueId ? 'Log' : 'Start' };
 }
 const nextLecture = m => { const fc = forecast(m); return (fc[0]?.date === m.t ? fc[0].items[0]?.v.id : null) || (S.plan[m.t] || []).find(id => BY[id] && !prog(id).fr) || null; };
@@ -306,7 +330,7 @@ function flowList(d, act, m) {
   items.sort((p, q) => p.at - q.at || (p.type === 'wake' ? -1 : 0));
   const out = []; let end = null, nowPut = !isT;
   const nowRow = txt => `<div class="pf-now" id="dv-now"><span class="pf-tm num">${clock(M)}</span><i></i><span class="pf-nt">Now${txt ? ` · ${txt}` : ''}</span></div>`;
-  const gapRow = (a, len, word = 'free') => `<button class="pf-gap" data-act="dv-new" data-at="${Math.min(1410, r5(a))}"><span class="pf-tm num">${clock(a % 1440)}</span><i></i><span class="pf-gt">${mins(len)} ${word} <b>＋</b></span></button>`;
+  const gapRow = (a, len, word = 'free') => `<button class="pf-gap" data-act="dv-new" data-at="${Math.min(1410, r5(a))}"><span class="pf-tm num">${clock(a % 1440)}</span><i${pxMin() >= 1.6 ? ` style="height:${Math.round(Math.max(26, Math.min(400, len * pxMin() * 0.6)))}px"` : ''}></i><span class="pf-gt">${mins(len)} ${word} <b>＋</b></span></button>`;
   const nextName = x => x.type === 'blk' ? blockTitle(x.b) : x.type === 'duty' ? 'Duty' : x.type === 'dp' ? h(x.x.n) : '';
   if (dpWake.length) out.push(`<div class="pf-sec">When you're up · from DayPulse</div>${dpWake.map(x => dpItem(d, { x, at: null, len: Math.max(10, +x.m || 30) }, M)).join('')}`);
   for (const x of items) {
@@ -326,8 +350,9 @@ function flowList(d, act, m) {
   if (!nowPut) out.push(nowRow(blocks.length ? 'nothing else planned' : ''));
   const from = isT ? Math.max(end ?? 0, M) : end;
   if (d >= t && from != null && 1440 - from >= 30) out.push(gapRow(from, 1440 - from, 'free till midnight'));
-  const list = out.join('');
-  return `<section class="card pf-card">${items.length || dpWake.length ? `<div class="pf-list">${list}</div>`
+  const list = out.join(''), zi = zoomI();
+  const zbar = `<div class="pf-zoom"><span class="pf-leg"><i class="lg-p"></i>planned <i class="lg-f"></i>done <i class="lg-o"></i>over</span><span class="pf-zb"><button data-act="pf-zoom" data-v="-1" aria-label="Zoom out"${zi ? '' : ' disabled'}>−</button><b>${ZOOM[zi].n}</b><button data-act="pf-zoom" data-v="1" aria-label="Zoom in"${zi < 3 ? '' : ' disabled'}>＋</button></span></div>`;
+  return `<section class="card pf-card">${items.length || dpWake.length ? `${zbar}<div class="pf-list z${zi}">${list}</div>`
     : `<div class="pf-empty"><p>${d < t ? 'Nothing planned or timed this day.' : `Nothing on the clock ${isT ? 'today' : 'that day'} yet.`}</p>${d >= t ? `<div class="btns"><button class="btn primary small-btn" data-act="dv-auto" data-d="${d}">Plan it for me</button><button class="btn small-btn" data-act="dv-new" data-at="${isT ? Math.min(1410, r5(M + 10)) : 19 * 60}">＋ Study block</button></div>` : ''}${isT ? `<div class="pf-list">${list}</div>` : ''}</div>`}</section>`;
 }
 
@@ -340,6 +365,8 @@ function blockItem(d, x, M, running, nextId, dueId) {
   else if (st.s === 'miss') sub += ` · <span class="${vc}">${lab}</span>`;
   if (b.alarm != null) sub += ' · ⏰';
   if (b.note) sub += ` · ${h(b.note)}`;
+  const rvs = (b.revs || []).map(revOf).filter(Boolean);
+  const revL = rvs.length ? `<div class="pf-lec">${rvs.slice(0, 4).map(x => `<span class="${x.done ? 'on' : ''}">${x.done ? '✓' : '○'} ${h(PLABEL[x.k] || x.k)} ${h(x.v.title)}</span>`).join('')}${rvs.length > 4 ? `<span class="faint">+${rvs.length - 4} more</span>` : ''}</div>` : '';
   const lecs = lec.length ? `<div class="pf-lec">${lec.slice(0, 4).map(id => `<span class="${prog(id).fr ? 'on' : ''}">${prog(id).fr ? '✓' : '○'} ${h(BY[id].title)}</span>`).join('')}${lec.length > 4 ? `<span class="faint">+${lec.length - 4} more</span>` : ''}</div>` : '';
   let box = '';
   if (st.s === 'live') {
@@ -353,8 +380,8 @@ function blockItem(d, x, M, running, nextId, dueId) {
     if (S2.act) box = `<div class="pf-c"><p class="small">Starts in ${mins(st.a - M)} · <span class="faint">${S2.what}</span></p><div class="pf-bt"><button class="btn small-btn primary" ${S2.act}>Start early</button></div></div>`;
   }
   const cls = `pf-i pf-blk s-${st.s}${st.s === 'live' ? ' pf-cur' : ''}`;
-  return `<div class="${cls}"><div class="pf-tm num">${clock(st.a)}<small>${clock(st.e)}</small></div><div class="pf-p" style="--c:${colK(b.kind)};height:${pillH(b.mins)}px"><span>${ICONK[b.kind] || '📚'}</span>${st.s === 'live' && running === 'run' ? '<i class="pf-pulse"></i>' : ''}</div>
-    <div class="pf-b"><button class="pf-n" data-act="dv-edit" data-id="${b.id}"><b>${h(KIND[b.kind] || 'Study')}</b><small>${sub}</small></button>${lecs}${box}</div></div>`;
+  return `<div class="${cls}"><div class="pf-tm num">${clock(st.a)}<small>${clock(st.e)}</small></div><div class="pf-p pf-pv" style="--c:${colK(b.kind)};height:${pillH(b.mins)}px">${fillOf(st.got, b.mins)}<span>${ICONK[b.kind] || '📚'}</span>${st.s === 'live' && running === 'run' ? '<i class="pf-pulse"></i>' : ''}</div>
+    <div class="pf-b"><button class="pf-n" data-act="dv-edit" data-id="${b.id}"><b>${h(blockTitle(b))}</b><small>${sub}</small></button>${lecs}${revL}${box}</div></div>`;
 }
 // One of DayPulse's tasks: its colour, planned against how it went, tick it here, order food here.
 function dpItem(d, it, M, cur) {
@@ -362,7 +389,7 @@ function dpItem(d, it, M, cur) {
   const late = a != null && x.st != null ? x.st - a : null;
   const past = a != null && (d < t || (isT && M >= a + len));
   let sub = a != null ? `${clock(a)}–${clock((a + len) % 1440)} · ${mins(len)}` : `${x.m ? mins(+x.m) : 'First thing'}`;
-  if (x.done) sub += ` · <span class="good-t">✓ done${x.took ? ` · took ${mins(x.took)}${x.m ? (Math.abs(x.took - x.m) < 3 ? ' (on plan)' : x.took > x.m ? ` (+${mins(x.took - x.m)})` : ` (−${mins(x.m - x.took)})`) : ''}` : ''}</span>`;
+  if (x.done) sub += ` · <span class="good-t">✓ done</span>${x.took ? ` · <span class="${vsCls(x.took, +x.m || len)}">took ${mins(x.took)}${x.m ? (Math.abs(x.took - x.m) < 3 ? ' (on plan)' : x.took > x.m ? ` (+${mins(x.took - x.m)})` : ` (−${mins(x.m - x.took)})`) : ''}</span>` : ''}`;
   else if (x.took) sub += ` · ${mins(x.took)} so far`;
   if (late != null && late > 10) sub += ` · <span class="warn-t">started ${mins(late)} late</span>`;
   else if (late != null && late >= -5) sub += ' · <span class="good-t">on time</span>';
@@ -377,7 +404,7 @@ function dpItem(d, it, M, cur) {
   }
   const isCur = isT && cur && a != null && M >= a && M < a + len && !x.done;
   const st = x.done ? 's-done' : past ? 's-miss' : isCur ? 's-live' : 's-plan';
-  return `<div class="pf-i pf-dp ${st}${isCur ? ' pf-cur' : ''}"><div class="pf-tm num">${a != null ? `${clock(a)}<small>${clock((a + len) % 1440)}</small>` : '☀️'}</div><div class="pf-p" style="--c:${/^#[0-9a-f]{3,8}$/i.test(x.c || '') ? x.c : 'hsl(170 45% 42%)'};height:${pillH(len)}px"><span>${h(x.i || '•')}</span></div>
+  return `<div class="pf-i pf-dp ${st}${isCur ? ' pf-cur' : ''}"><div class="pf-tm num">${a != null ? `${clock(a)}<small>${clock((a + len) % 1440)}</small>` : '☀️'}</div><div class="pf-p" style="--c:${/^#[0-9a-f]{3,8}$/i.test(x.c || '') ? x.c : 'hsl(170 45% 42%)'};height:${pillH(len)}px">${x.done && !x.took ? '<i class="pf-fill" style="height:100%"></i>' : fillOf(+x.took || 0, len)}<span>${h(x.i || '•')}</span>${overOf(+x.took || 0, len)}</div>
     <div class="pf-b"><a class="pf-n" href="../daypulse/"><b>${x.star ? '★ ' : ''}${h(x.n)}</b><small>${sub} · <span class="faint">DayPulse</span></small></a>${box}</div>
     <button class="pf-ck${x.done ? ' on' : ''}" data-act="dp-tick" data-d="${d}" data-k="${h(x.k)}" aria-label="${x.done ? 'Not done' : 'Done'}: ${h(x.n)}">✓</button></div>`;
 }
@@ -397,7 +424,7 @@ function dutyItem(d, x, M, cur, a0) {
     if (d === t && cur && !x.part) box = `<div class="pf-c"><p class="small"><b class="pf-acc">Now</b> · ${mins(end - M)} left. Work over?</p><div class="pf-bt"><button class="btn small-btn" data-act="att-off" data-d="${d}">🏠 Off duty now</button></div></div>`;
   }
   else if (d < t || (d === t && M >= x.at)) box = `<div class="pf-c"><p class="small">${d === t && M < end ? `<b class="pf-acc">Now</b> · ${mins(end - M)} left. ` : ''}Were you there?</p><div class="pf-bt"><button class="btn small-btn primary" data-act="att-in" data-d="${d}">Yes, on duty</button>${d === t && M < end ? `<button class="btn small-btn" data-act="att-off" data-d="${d}">Yes, off now</button>` : `<button class="btn small-btn" data-act="att-part" data-d="${d}">Part of it</button>`}<button class="btn small-btn" data-act="att-no" data-d="${d}">No</button></div></div>`;
-  return `<div class="pf-i pf-duty${x.off ? ' off' : ''}${cur ? ' pf-cur' : ''}"><div class="pf-tm num">${clock(x.at)}<small>${clock(end % 1440)}</small></div><div class="pf-p" style="--c:${x.off ? 'var(--faint)' : 'var(--bad)'};height:${pillH(Math.min(x.len, 120))}px"><span>🩺</span></div>
+  return `<div class="pf-i pf-duty${x.off ? ' off' : ''}${cur ? ' pf-cur' : ''}"><div class="pf-tm num">${clock(x.at)}<small>${clock(end % 1440)}</small></div><div class="pf-p" style="--c:${x.off ? 'var(--faint)' : 'var(--bad)'};height:${pillH(Math.min(x.len, zoomI() >= 2 ? 60 : 120))}px"><span>🩺</span></div>
     <div class="pf-b"><button class="pf-n" data-act="du-edit" data-d="${d}"><b>Duty</b><small>${sub}</small></button>${box}</div></div>`;
 }
 
@@ -438,11 +465,11 @@ function sheet() {
   return `<h3>${ed.isNew ? 'Plan a study block' : 'Study block'}</h3><div class="sub">${fmtDayLong(d)}</div>
     <div class="field"><span class="lbl">What</span><div class="chips">${Object.entries(KIND).map(([k, l]) => `<button class="chip" data-act="dv-kind" data-v="${k}" aria-pressed="${b.kind === k}">${l}</button>`).join('')}</div></div>
     <div class="field"><label for="dv-from">Starts</label><input id="dv-from" type="time" value="${b.from}"></div>
-    ${b.kind === 'lectures' && lectures.length ? `<div class="field"><span class="lbl">Lectures planned for this day</span><div class="chips">${lectures.map(id => `<button class="chip" data-act="dv-lec" data-v="${id}" aria-pressed="${(b.ids || []).includes(id)}">${h(BY[id].title)} <span class="faint">${mins(BY[id].mins / speed())}</span></button>`).join('')}</div></div>` : ''}
+    ${pickBox(b, d, lectures)}
     <div class="field"><span class="lbl">How long</span><div class="chips">${(() => {
-      const fit = lecFit(b.ids), opts = [30, 45, 60, 90, 120, 180, 240];
+      const fit = b.kind === 'revision' ? revFit(b.revs) : lecFit(b.ids), opts = [30, 45, 60, 90, 120, 180, 240];
       const extra = [fit, b.mins].filter(n => n && !opts.includes(n));
-      return [...new Set([...opts, ...extra])].sort((x, y) => x - y).map(n => `<button class="chip" data-act="dv-len" data-v="${n}" aria-pressed="${b.mins === n}">${mins(n)}${n === fit ? ' · fits lectures' : ''}</button>`).join('');
+      return [...new Set([...opts, ...extra])].sort((x, y) => x - y).map(n => `<button class="chip" data-act="dv-len" data-v="${n}" aria-pressed="${b.mins === n}">${mins(n)}${n === fit ? ` · fits ${b.kind === 'revision' ? 'revisions' : 'lectures'}` : ''}</button>`).join('');
     })()}</div>
       ${b.ids?.length ? `<p class="hint">${b.ids.length} lecture${b.ids.length > 1 ? 's' : ''}: ${mins(b.ids.reduce((a, id) => a + (BY[id]?.mins || 0), 0))} of video, ${mins(lecRaw(b.ids))} of watching at ${speedLabel()}, rounded up to ${mins(lecFit(b.ids))}.${b.mins < lecRaw(b.ids) ? ' <span class="warn-t">This block is shorter than that.</span>' : ''}</p>` : ''}</div>
     <div class="field"><span class="lbl">Alarm</span><div class="chips">${[[null, 'None'], [0, 'At start'], [5, '5 min before'], [10, '10 min'], [15, '15 min'], [30, '30 min']].map(([v, l]) => `<button class="chip" data-act="dv-alarm" data-v="${v ?? ''}" aria-pressed="${(b.alarm ?? null) === v}">${l}</button>`).join('')}</div>
@@ -452,6 +479,38 @@ function sheet() {
     <button class="btn primary block" data-act="dv-save">${ed.isNew ? 'Add to the day' : 'Save'}</button>
     ${ed.isNew ? '' : `<div class="btns" style="margin-top:8px">${ed.d === today() ? '<button class="btn" data-act="dv-start">Start now</button>' : ''}<button class="btn danger" data-act="dv-del">Remove</button></div>`}`;
 }
+// What to study in the block: lectures (the day's plan, or any subject's next unwatched ones),
+// revisions due (each with its time), or a subject for Anki, Q-bank, PYQs and notes.
+function pickBox(b, d, lectures) {
+  const subjOf = id => BY[id]?.subject, sp = ed.subPick;
+  const chip = (act, v, on, label) => `<button class="chip" data-act="${act}" data-v="${h(v)}" aria-pressed="${on}">${label}</button>`;
+  if (b.kind === 'lectures') {
+    const mine = (b.ids || []).filter(id => BY[id] && !lectures.includes(id));
+    const subs = SUBJECTS.filter(sj => VIDS.some(v => v.subject === sj && !prog(v.id).fr));
+    const more = sp ? VIDS.filter(v => v.subject === sp && !prog(v.id).fr && !lectures.includes(v.id) && !(b.ids || []).includes(v.id)).slice(0, 10) : [];
+    return `<div class="field"><span class="lbl">Lectures${lectures.length ? ' planned for this day' : ''}</span><div class="chips">${[...lectures, ...mine].map(id => chip('dv-lec', id, (b.ids || []).includes(id), `${h(BY[id].title)} <span class="faint">${mins(BY[id].mins / speed())}</span>`)).join('') || '<span class="hint">None planned this day. Pick from a subject below.</span>'}</div>
+      <span class="lbl" style="margin-top:10px">Or from a subject</span><div class="chips dv-subs">${subs.map(sj => chip('dv-sub', sj, sp === sj, h(sj))).join('')}</div>
+      ${sp ? `<div class="chips" style="margin-top:6px">${more.map(v => chip('dv-lec', v.id, false, `＋ ${h(v.title)} <span class="faint">${mins(v.mins / speed())}</span>`)).join('') || `<span class="hint">Every ${h(sp)} lecture is already watched or picked.</span>`}</div>` : ''}</div>`;
+  }
+  if (b.kind === 'revision') {
+    const due = revisionsDue(d < today() ? today() : d), picked = new Set(b.revs || []);
+    const L = [...due.map(x => ({ key: `${x.v.id}:${x.r.k}`, v: x.v, k: x.r.k, m: Math.round(+x.r.budget || 0), over: x.r.overdue })), ...[...picked].map(revOf).filter(Boolean).filter(x => !due.some(y => `${y.v.id}:${y.r.k}` === `${x.id}:${x.k}`)).map(x => ({ key: `${x.id}:${x.k}`, v: x.v, k: x.k, m: 0 }))];
+    // Not due yet, but watched: any subject's lectures can be revised early (their next round).
+    const early = sp ? VIDS.filter(v => v.subject === sp && prog(v.id).fr && !L.some(x => x.v.id === v.id)).map(v => ({ v, k: PASSES.find(k => k !== 'fr' && !prog(v.id)[k]) })).filter(x => x.k).slice(0, 12) : [];
+    const subs = [...new Set([...L.map(x => x.v.subject), ...SUBJECTS.filter(sj => VIDS.some(v => v.subject === sj && prog(v.id).fr))])], shown = sp ? L.filter(x => x.v.subject === sp || picked.has(x.key)) : L.slice(0, 12);
+    const lab = x => `${h(PLABEL[x.k] || x.k)} · ${h(x.v.title)}`;
+    return `<div class="field"><span class="lbl">Revisions due${L.length ? ` · ${L.length}` : ''}</span>
+      <div class="chips" style="margin-top:6px">${shown.map(x => chip('dv-rev', x.key, picked.has(x.key), `${lab(x)}${x.m ? ` <span class="faint">${mins(x.m)}</span>` : ''}${x.over > 0 ? ` <span class="bad-t">${x.over}d late</span>` : ''}`)).join('') || `<span class="hint">${sp ? `Nothing due in ${h(sp)}.` : 'Nothing due today.'} Pick a subject to revise early, or keep it a block from your notes.</span>`}</div>
+      ${!sp && L.length > 12 ? `<p class="hint">${L.length - 12} more: pick a subject to see them.</p>` : ''}
+      ${subs.length ? `<span class="lbl" style="margin-top:10px">By subject</span><div class="chips dv-subs">${subs.map(sj => chip('dv-sub', sj, sp === sj, h(sj))).join('')}</div>` : ''}
+      ${early.length ? `<div class="chips" style="margin-top:6px">${early.map(x => chip('dv-rev', `${x.v.id}:${x.k}`, picked.has(`${x.v.id}:${x.k}`), `＋ ${lab(x)} <span class="faint">early</span>`)).join('')}</div>` : ''}</div>`;
+  }
+  const subs = SUBJECTS;
+  return `<div class="field"><span class="lbl">Subject (optional)</span><div class="chips dv-subs">${chip('dv-subj', '', !b.subj, 'Any')}${subs.map(sj => chip('dv-subj', sj, b.subj === sj, h(sj))).join('')}</div></div>`;
+}
+// Minutes for the revisions picked: each one's usual time when it's due; an early one, the same
+// share of its video (a quarter of the runtime at your speed, at least 10 minutes).
+const revFit = revs => { const due = revisionsDue(ed.d < today() ? today() : ed.d); const t = (revs || []).reduce((a, r) => { const x = due.find(y => `${y.v.id}:${y.r.k}` === r), v = revOf(r)?.v; return a + (x ? +x.r.budget || 0 : v ? Math.max(10, (v.mins || 40) / speed() / 4) : 0); }, 0); return t ? Math.max(15, Math.ceil(t / 5) * 5) : 0; };
 const keep = () => { ed.b.from = document.getElementById('dv-from')?.value || ed.b.from; ed.b.note = document.getElementById('dv-note')?.value ?? ed.b.note; };
 const overlaps = (d, b) => blocksOn(d).find(x => x.id !== b.id && toMin(x.from) < toMin(b.from) + b.mins && toMin(b.from) < toMin(x.from) + x.mins);
 
@@ -489,13 +548,22 @@ export const actions = {
     openSheet(sheet);
   },
   'dv-edit': el => { const d = S.ui.dvDay || today(); ed = { d, b: JSON.parse(JSON.stringify(blocksOn(d).find(x => x.id === el.dataset.id))) }; openSheet(sheet); },
-  'dv-kind': el => { keep(); ed.b.kind = el.dataset.v; },
+  'dv-kind': el => { keep(); if (ed.b.kind !== el.dataset.v) { ed.subPick = null; if (el.dataset.v !== 'lectures') delete ed.b.ids; if (el.dataset.v !== 'revision') delete ed.b.revs; if (el.dataset.v === 'lectures' || el.dataset.v === 'revision') delete ed.b.subj; } ed.b.kind = el.dataset.v; },
   'dv-len': el => { keep(); ed.b.mins = +el.dataset.v; ed.manualLen = true; },
   'dv-alarm': el => { keep(); if (el.dataset.v === '') delete ed.b.alarm; else ed.b.alarm = +el.dataset.v; },
+  'dv-sub': el => { keep(); ed.subPick = el.dataset.v && ed.subPick !== el.dataset.v ? el.dataset.v : null; },
+  'dv-subj': el => { keep(); if (el.dataset.v) ed.b.subj = el.dataset.v; else delete ed.b.subj; },
+  'dv-rev': el => {
+    keep(); const s = new Set(ed.b.revs || []); s.has(el.dataset.v) ? s.delete(el.dataset.v) : s.add(el.dataset.v); ed.b.revs = [...s]; if (!ed.b.revs.length) delete ed.b.revs;
+    // Its length follows the revisions picked (their usual time), until you set a length yourself.
+    if (!ed.manualLen && ed.b.revs?.length) ed.b.mins = revFit(ed.b.revs);
+    const sj = [...new Set((ed.b.revs || []).map(r => revOf(r)?.v.subject).filter(Boolean))]; if (sj.length === 1) ed.b.subj = sj[0]; else delete ed.b.subj;
+  },
   'dv-lec': el => {
     keep(); const s = new Set(ed.b.ids || []); s.has(el.dataset.v) ? s.delete(el.dataset.v) : s.add(el.dataset.v); ed.b.ids = [...s];
     // The block's length follows the lectures picked (runtime ÷ your speed), until you set a length yourself.
     if (!ed.manualLen && ed.b.ids.length) ed.b.mins = lecFit(ed.b.ids);
+    const sj = [...new Set(ed.b.ids.map(id => BY[id]?.subject).filter(Boolean))]; if (sj.length === 1) ed.b.subj = sj[0]; else delete ed.b.subj;
   },
   'dv-save': () => {
     keep();
@@ -506,7 +574,7 @@ export const actions = {
     if (clash) { ed.err = `Overlaps your ${KIND[clash.kind]} block at ${clock(toMin(clash.from))}–${clock(toMin(clash.from) + clash.mins)}. Pick another time or length.`; return; }
     const list = (S.blocks ||= {})[ed.d] = (S.blocks[ed.d] || []).filter(x => x.id !== ed.b.id);
     list.push(ed.b); save(); closeSheet();
-    toast(`${KIND[ed.b.kind]} ${clock(toMin(ed.b.from))}–${clock(toMin(ed.b.from) + ed.b.mins)} planned`);
+    toast(`${blockTitle(ed.b)} ${clock(toMin(ed.b.from))}–${clock(toMin(ed.b.from) + ed.b.mins)} planned${ed.b.revs?.length ? ` · ${ed.b.revs.length} revision${ed.b.revs.length > 1 ? 's' : ''}` : ''}`);
   },
   'dv-del': () => {
     const d = ed.d, was = S.blocks[d];
@@ -519,6 +587,7 @@ export const actions = {
     if (b.kind === 'lectures' && id) { startLecture(id); return; }
     import('./focus.js').then(f => f.openFocus());
   },
+  'pf-zoom': el => { S.ui.pfZoom = Math.max(0, Math.min(3, zoomI() + +el.dataset.v)); save(); },
   'dp-tick': el => {
     const d = el.dataset.d, k = el.dataset.k, x = dpFlow(d).find(y => y.k === k); if (!x) return;
     const was = JSON.stringify(S.dpTicks || []); dpTick(d, k, x.done ? 'undo' : 'done');
