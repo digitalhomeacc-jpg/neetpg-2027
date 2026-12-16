@@ -137,7 +137,7 @@ function render({ top = false, enter = false, navDir = '' } = {}) {
   document.getElementById('nav-title').textContent = title;
   const navBtnsHtml = SUB.includes(tab)
     ? `<button class="icon-btn" data-act="back" aria-label="Back">${ICON.back}</button>`
-    : `<button class="icon-btn" data-act="settings" aria-label="Settings">${ICON.gear}</button>
+    : `${window.DoctorMe ? '<a class="dm-sw" href="../daypulse/" aria-label="Switch to DayPulse">DayPulse ⇄</a>' : ''}<button class="icon-btn" data-act="settings" aria-label="Settings">${ICON.gear}</button>
        <button class="icon-btn accent" data-act="quick" aria-label="Quick add">${ICON.plus}</button>`;
   patchDOM(document.getElementById('nav-btns'), navBtnsHtml);
 

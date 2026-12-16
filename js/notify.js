@@ -6,7 +6,7 @@ import { S, metrics, forecast, revisionsDue, needsAhead, addDays, today, mins, s
 export const VAPID_PUBLIC = 'BFKylOuFRAn3heoYUOXzrYXdJvk-8uJgZDkLbbeE-gkhvU5Guokxo8Ny6_gdwJgXDGuMM-etVowG4VXVy8rohnU';
 
 export const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
-export const isInstalled = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+export const isInstalled = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true || !!window.DoctorMe;
 export const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
 
 // Each day's numbers use exactly the formula the app uses (needsOn): today's are today's, and a
