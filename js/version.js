@@ -1,1 +1,1 @@
-export const APP_VERSION = { v: 123, at: '2026-12-16T13:51:00+05:30' };
+export const APP_VERSION = { v: 124, at: '2026-12-16T16:10:00+05:30' };
