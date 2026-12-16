@@ -444,6 +444,7 @@ export function blockLectures(d) {
   for (const b of L) {
     if (b.kind !== 'lectures') continue;
     if (b.ids?.length) { out.set(b.id, b.ids.filter(id => BY[id])); continue; }
+    if (b.pick) continue; // emptied by hand: stays as you left it
     const ids = []; let fill = 0;
     while (pool.length && (!ids.length || fill + BY[pool[0]].mins / speed() <= b.mins + 5)) { fill += BY[pool[0]].mins / speed(); ids.push(pool.shift()); }
     if (ids.length) out.set(b.id, ids);
@@ -493,7 +494,8 @@ const speed = () => metrics().planSpeed || S.settings.speed || 1;
 const lecRaw = ids => (ids || []).reduce((a, id) => a + (BY[id] ? BY[id].mins / speed() : 0), 0);
 const lecFit = ids => { const r = lecRaw(ids); return r ? Math.ceil(r / 5) * 5 : 0; };
 function sheet() {
-  const b = ed.b, d = ed.d, lectures = (S.plan[d] || []).filter(id => BY[id] && !prog(id).fr);
+  // The day's lectures: the ones you planned, else the ones the roadmap lines up (as Plan it for me uses).
+  const b = ed.b, d = ed.d, own = (S.plan[d] || []).filter(id => BY[id] && !prog(id).fr), lectures = own.length ? own : lecturesFor(d);
   return `<h3>${ed.isNew ? 'Plan a study block' : 'Study block'}</h3><div class="sub">${fmtDayLong(d)}</div>
     <div class="field"><span class="lbl">What</span><div class="chips">${Object.entries(KIND).map(([k, l]) => `<button class="chip" data-act="dv-kind" data-v="${k}" aria-pressed="${b.kind === k}">${l}</button>`).join('')}</div></div>
     <div class="field"><label for="dv-from">Starts</label><input id="dv-from" type="time" value="${b.from}"></div>
@@ -520,7 +522,9 @@ function pickBox(b, d, lectures) {
     const mine = (b.ids || []).filter(id => BY[id] && !lectures.includes(id));
     const subs = SUBJECTS.filter(sj => VIDS.some(v => v.subject === sj && !prog(v.id).fr));
     const more = sp ? VIDS.filter(v => v.subject === sp && !prog(v.id).fr && !lectures.includes(v.id) && !(b.ids || []).includes(v.id)).slice(0, 10) : [];
-    return `<div class="field"><span class="lbl">Lectures${lectures.length ? ' planned for this day' : ''}</span><div class="chips">${[...lectures, ...mine].map(id => chip('dv-lec', id, (b.ids || []).includes(id), `${h(BY[id].title)} <span class="faint">${mins(BY[id].mins / speed())}</span>`)).join('') || '<span class="hint">None planned this day. Pick from a subject below.</span>'}</div>
+    // A lecture already in another block says which (picking it here moves it).
+    const inOther = id => { const o = blocksOn(d).find(x => x.id !== b.id && (x.ids || []).includes(id)); return o ? ` <span class="faint">· in ${clock(toMin(o.from))}</span>` : ''; };
+    return `<div class="field"><span class="lbl">Lectures${lectures.length ? ' lined up for this day' : ''}</span><p class="hint" style="margin:2px 0 6px">Tap to put a lecture in this block or take it out.</p><div class="chips">${[...lectures, ...mine].map(id => chip('dv-lec', id, (b.ids || []).includes(id), `${h(BY[id].title)}${inOther(id)} <span class="faint">${mins(BY[id].mins / speed())}</span>`)).join('') || '<span class="hint">None planned this day. Pick from a subject below.</span>'}</div>
       <span class="lbl" style="margin-top:10px">Or from a subject</span><div class="chips dv-subs">${subs.map(sj => chip('dv-sub', sj, sp === sj, h(sj))).join('')}</div>
       ${sp ? `<div class="chips" style="margin-top:6px">${more.map(v => chip('dv-lec', v.id, false, `＋ ${h(v.title)} <span class="faint">${mins(v.mins / speed())}</span>`)).join('') || `<span class="hint">Every ${h(sp)} lecture is already watched or picked.</span>`}</div>` : ''}</div>`;
   }
@@ -578,7 +582,7 @@ export const actions = {
     const at = Math.min(1410, el.dataset.at != null && el.dataset.at !== '' ? +el.dataset.at : 19 * 60), d = S.ui.dvDay || today();
     // Start with the day's planned lectures that no other block has taken, sized to fit them.
     const taken = new Set(blocksOn(d).flatMap(x => x.ids || []));
-    const ids = (S.plan[d] || []).filter(id => BY[id] && !prog(id).fr && !taken.has(id));
+    const own = (S.plan[d] || []).filter(id => BY[id] && !prog(id).fr), ids = own.length ? own.filter(id => !taken.has(id)) : lecturesFor(d).filter(id => !taken.has(id)).slice(0, 2);
     ed = { isNew: true, d, b: { id: uid(), from: hhmm(at), mins: lecFit(ids) || 60, kind: 'lectures', ids } };
     openSheet(sheet);
   },
@@ -608,6 +612,10 @@ export const actions = {
     const clash = overlaps(ed.d, ed.b);
     if (clash) { ed.err = `Overlaps your ${KIND[clash.kind]} block at ${clock(toMin(clash.from))}–${clock(toMin(clash.from) + clash.mins)}. Pick another time or length.`; return; }
     const list = (S.blocks ||= {})[ed.d] = (S.blocks[ed.d] || []).filter(x => x.id !== ed.b.id);
+    // A lecture picked here leaves any other block it was in: never the same lecture twice.
+    const mineIds = new Set(ed.b.ids || []);
+    for (const x of list) if (x.ids?.some(id => mineIds.has(id))) { x.ids = x.ids.filter(id => !mineIds.has(id)); x.pick = 1; if (!x.ids.length) delete x.ids; }
+    if (ed.b.kind === 'lectures') ed.b.pick = 1; // picked by hand: automatic naming leaves it alone
     list.push(ed.b); save(); closeSheet();
     toast(`${blockTitle(ed.b)} ${clock(toMin(ed.b.from))}–${clock(toMin(ed.b.from) + ed.b.mins)} planned${ed.b.revs?.length ? ` · ${ed.b.revs.length} revision${ed.b.revs.length > 1 ? 's' : ''}` : ''}`);
   },
