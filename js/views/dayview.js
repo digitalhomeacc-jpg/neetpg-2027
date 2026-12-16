@@ -148,6 +148,8 @@ function summary(d, L, act, x) {
 
 export function view() {
   const t = today(), d = S.ui.dvDay || t, m = metrics();
+  // Blocks planned before they carried lecture names get them now, once (and the names reach DayPulse).
+  if (d >= t && nameBlocks(d)) setTimeout(save, 0);
   const tl = timeline(d), L = tl.L, act = tl.act;
   const plannedMin = blocksOn(d).reduce((a, b) => a + b.mins, 0);
   const studied = L.study, on = onPlan(d, act);
@@ -432,11 +434,36 @@ function dutyItem(d, x, M, cur, a0) {
 // day, until 11:30 pm; after duty first): new videos first in up-to-90-minute blocks with the day's planned lectures,
 // then revisions in up-to-60-minute blocks, 15 minutes apart and clear of duty.
 const UNTIL = 23 * 60 + 30;
+// The lectures lined up for day d (planned or suggested), not watched yet, in order.
+export const lecturesFor = (d, m = metrics()) => (forecast(m).find(x => x.date === d)?.items || []).map(x => x.v.id).filter(id => BY[id] && !prog(id).fr);
+// Each lectures block's lectures: its own, or for a block planned without names (older plans did
+// that), the day's next unclaimed lectures that fit it. Never a nameless "New lectures" when the
+// day has lectures lined up.
+export function blockLectures(d) {
+  const L = blocksOn(d), out = new Map(), taken = new Set(L.flatMap(b => b.ids || [])), pool = lecturesFor(d).filter(id => !taken.has(id));
+  for (const b of L) {
+    if (b.kind !== 'lectures') continue;
+    if (b.ids?.length) { out.set(b.id, b.ids.filter(id => BY[id])); continue; }
+    const ids = []; let fill = 0;
+    while (pool.length && (!ids.length || fill + BY[pool[0]].mins / speed() <= b.mins + 5)) { fill += BY[pool[0]].mins / speed(); ids.push(pool.shift()); }
+    if (ids.length) out.set(b.id, ids);
+  }
+  return out;
+}
+// Puts those names on the blocks for good. Returns how many blocks got them.
+function nameBlocks(d) {
+  let n = 0;
+  for (const [id, ids] of blockLectures(d)) { const b = (S.blocks?.[d] || []).find(x => x.id === id); if (b && !b.ids?.length && ids.length) { b.ids = ids; n++; } }
+  return n;
+}
 function autoPlan(d, m) {
+  const named = nameBlocks(d);
   const t = today(), M = nowOn(d), N = needLeft(d, m), A = ahead(d, M);
   let w = Math.max(0, N.watch - A.lectures), r = Math.max(0, N.rev - A.revision);
   const taken = new Set(blocksOn(d).flatMap(x => x.ids || []));
-  const pool = (S.plan[d] || []).filter(id => BY[id] && !prog(id).fr && !taken.has(id));
+  // The day's lectures: the ones you planned, else the ones the roadmap lines up for that day.
+  const mine = (S.plan[d] || []).filter(id => BY[id] && !prog(id).fr);
+  const pool = (mine.length ? mine : lecturesFor(d, m)).filter(id => !taken.has(id));
   // After duty first (30 minutes to get back), then any earlier free time.
   const start = d === t ? Math.max(M + 10, 7 * 60) : 7 * 60, du = dutySegs(d).filter(([, b]) => b < UNTIL);
   const after = du.length ? Math.max(start, du[du.length - 1][1] + 30) : start;
@@ -446,13 +473,18 @@ function autoPlan(d, m) {
     const b = { id: uid(), from: hhmm(s), mins: len, kind, auto: 1 }; (S.blocks ||= {})[d] = [...(S.blocks[d] || []), b]; return b;
   };
   while (w >= 10) {
-    const len = Math.max(30, r5(Math.min(90, w))), b = place('lectures', len); if (!b) break;
-    const ids = []; let fill = 0; while (pool.length && fill + BY[pool[0]].mins / speed() <= len + 5) { fill += BY[pool[0]].mins / speed(); ids.push(pool.shift()); }
+    // Each block holds named lectures: always the next one (the block grows to fit it, so a long
+    // lecture never leaves a nameless block), then more while they fit in about 90 minutes.
+    const ids = []; let fill = 0;
+    while (pool.length && (!ids.length || fill + BY[pool[0]].mins / speed() <= 95)) { fill += BY[pool[0]].mins / speed(); ids.push(pool.shift()); }
+    const len = ids.length ? Math.max(30, r5(fill)) : Math.max(30, r5(Math.min(90, w)));
+    const b = place('lectures', len) || (len > 90 ? place('lectures', 90) : null);
+    if (!b) { pool.unshift(...ids); break; }
     if (ids.length) b.ids = ids;
-    out.push(b); w -= len;
+    out.push(b); w -= b.mins;
   }
   while (r >= 10) { const len = Math.max(30, r5(Math.min(60, r))), b = place('revision', len); if (!b) break; out.push(b); r -= len; }
-  return { out, left: Math.max(0, w) + Math.max(0, r) };
+  return { out, left: Math.max(0, w) + Math.max(0, r), named };
 }
 
 /* ---------- planning blocks ---------- */
@@ -534,7 +566,10 @@ export const actions = {
   'dv-auto': el => {
     const d = el.dataset.d || S.ui.dvDay || today(), was = S.blocks?.[d] ? JSON.parse(JSON.stringify(S.blocks[d])) : null;
     const r = autoPlan(d, metrics());
-    if (!r.out.length) { toast(r.left ? `No free time left${d === today() ? ' today' : ''} before 11:30 pm` : 'Already planned'); return; }
+    if (!r.out.length) {
+      if (r.named) { save(); toast(`Named the lectures in ${r.named} block${r.named > 1 ? 's' : ''}`, () => { if (was) S.blocks[d] = was; else delete S.blocks[d]; save(); }); return; }
+      toast(r.left ? `No free time left${d === today() ? ' today' : ''} before 11:30 pm` : 'Already planned'); return;
+    }
     save();
     const tot = r.out.reduce((a, b) => a + b.mins, 0);
     toast(`${r.out.length} block${r.out.length > 1 ? 's' : ''} planned · ${mins(tot)}${r.left ? ` · ${mins(r.left)} didn't fit before 11:30 pm` : ''}`, () => { if (was) S.blocks[d] = was; else delete S.blocks[d]; save(); });

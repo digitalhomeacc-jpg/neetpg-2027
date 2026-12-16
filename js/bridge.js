@@ -6,7 +6,7 @@
 //   alarms your alarm Shortcut hands to the Clock app. And a line about your day (brief).
 import { S, VIDS, BY, PASSES, prog, passMins, metrics, forecast, today, addDays, save, h, setDigest, setExtraAlarms, testScore } from './core.js';
 import { qToday, sprintsToday } from './views/focus.js';
-import { blocksOn, actual, blockTitle, blockWhat } from './views/dayview.js';
+import { blocksOn, actual, blockTitle, blockWhat, blockLectures } from './views/dayview.js';
 import { toast } from './ui.js';
 
 const KIND = { lectures: 'New lectures', revision: 'Revision', anki: 'Anki', qbank: 'Q-bank', pyq: 'PYQs', notes: 'Notes', other: 'Study' };
@@ -15,7 +15,18 @@ const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } ca
 
 export function digestOf() {
   const t = today(), m = metrics(), fc = forecast(m), items = [], seen = new Set(), speed = +S.settings.speed || 1.5;
-  const push = x => { if (!seen.has(x.k)) { seen.add(x.k); items.push(x); } };
+  const push = x => { if (!seen.has(x.k)) { seen.add(x.k); if (at[x.k] && !x.at) x.at = at[x.k]; items.push(x); } };
+  // A study block with named lectures or revisions goes over as those, each at its time in the
+  // block, not as a second, nameless "New lectures" row for the same thing.
+  const at = {}, named = new Map(), lec = blockLectures(t), hm = n => `${String(Math.floor(n / 60) % 24).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
+  for (const b of blocksOn(t)) {
+    const [hh, mm] = String(b.from).split(':').map(Number); let a = hh * 60 + (mm || 0);
+    const keys = b.kind === 'lectures' ? (lec.get(b.id) || []).map(id => [`new:${id}`, id])
+      : b.kind === 'revision' ? (b.revs || []).map(r => String(r).split(':')).filter(([id, k]) => BY[id] && k).map(([id, k]) => [`rev:${id}:${k}`, id, k]) : [];
+    if (!keys.length) continue;
+    named.set(b.id, keys);
+    for (const [k, id, pass] of keys) { at[k] ||= hm(a); const v = BY[id], p = pass ? prog(id)[pass] : null; a += Math.round(pass ? (p ? passMins(v, p) : v.mins * 0.25) : v.mins / speed); }
+  }
   // Done today first, so a revision done today is never listed again as due.
   for (const v of VIDS) {
     const p = prog(v.id);
@@ -26,7 +37,13 @@ export function digestOf() {
   // Study blocks planned for today, with the minutes of that kind done so far.
   const act = actual(t), pool = {};
   for (const x of [...act.timed, ...act.untimed]) if (!x.live) pool[x.kind] = (pool[x.kind] || 0) + (+x.m || (x.b - x.a) || 0);
-  for (const b of blocksOn(t)) { const got = Math.max(0, Math.min(b.mins, pool[b.kind] || 0)); pool[b.kind] = (pool[b.kind] || 0) - got; push({ k: `blk:${b.id}`, t: KIND[b.kind] || 'Study', s: `Study block · ${b.mins} min`, m: b.mins, kind: 'blk', at: b.from, got: Math.round(got) }); }
+  for (const b of blocksOn(t)) {
+    if (named.has(b.id)) {
+      // The block's own lectures and revisions, each its own row (done ones are already listed).
+      for (const [k, id, pass] of named.get(b.id)) { const v = BY[id]; if (pass ? prog(id)[pass] : prog(id).fr) continue; push(pass ? { k, t: v.title, s: `${pass.toUpperCase()} · ${v.subject}`, m: Math.round(v.mins * 0.25), kind: 'rev' } : { k, t: v.title, s: `New · ${v.subject}`, m: Math.round(v.mins / speed), kind: 'new' }); }
+      continue;
+    }
+    const got = Math.max(0, Math.min(b.mins, pool[b.kind] || 0)); pool[b.kind] = (pool[b.kind] || 0) - got; push({ k: `blk:${b.id}`, t: KIND[b.kind] || 'Study', s: `Study block · ${b.mins} min`, m: b.mins, kind: 'blk', at: b.from, got: Math.round(got) }); }
   const mis = (S.mistakes || []).filter(x => !x.done).length;
   if (mis) push({ k: 'mis', t: `Revisit ${mis} mistake${mis > 1 ? 's' : ''}`, s: 'From your tests', m: Math.min(60, mis * 5), kind: 'mis' });
   // For DayPulse's study screen: questions against the goal, sprints, the test trend and where the
