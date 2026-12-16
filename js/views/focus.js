@@ -109,6 +109,8 @@ function endSession(next) {
   const m = Math.round(elapsed() / 60), f = S.focus;
   if (m < 1) { toast('Under a minute, so nothing was logged'); S.focus = null; save(); closeFocus(); return; }
   const a = { m, next, d: f.d || today(), kind: f.kind, sp: f.sprint && m >= 45 ? 1 : 0, ...(f.subj ? { subj: f.subj } : {}) };
+  // Right/Wrong counted on the iPhone Lock Screen fill in the numbers.
+  if (f.qr || f.qw) Object.assign(a, { qv: (f.qr || 0) + (f.qw || 0), cv: f.qr || 0 });
   if (ASKQ(f.kind)) { f.running = false; f.elapsed = elapsed(); f.ask = a; save(); renderFocus(); return; }
   logSession(a, {});
 }

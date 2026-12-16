@@ -2,14 +2,21 @@
 // friends use it and nothing here runs), it hands the PG27 widget, the Lock Screen focus timer and
 // the study-block reminders what they show, and takes in widget taps made while the app was closed:
 // start a focus session, pause or resume it, each at the time it was tapped, once.
-import { S, save, today, onSave, alarmsOut, FOCUS_KINDS } from './core.js';
+import { S, save, today, onSave, alarmsOut, FOCUS_KINDS, uid, BY, metrics } from './core.js';
 import { digestOf } from './bridge.js';
 import { toast } from './ui.js';
+import { actions as FA } from './views/focus.js';
+import { actions as WA } from './views/watch.js';
 
 const H = window.webkit?.messageHandlers?.dm;
 export const inApp = !!H;
 const post = (t, d) => { try { H.postMessage({ t, d }); } catch { /* the app went away */ } };
 const KIND = Object.fromEntries(FOCUS_KINDS);
+const ASKQ = k => k === 'qbank' || k === 'pyq';
+// Each kind of session has its own look on the Lock Screen.
+const LOOK = { anki: ['🗂️', '#f59e0b'], qbank: ['✅', '#818cf8'], pyq: ['📄', '#38bdf8'], notes: ['📒', '#10b981'], other: ['📚', '#a78bfa'] };
+const B = (l, s, k, n = '', fx = 'end') => ({ l, s, k, n, fx });
+const pace = () => metrics().planSpeed || S.settings.speed || 1;
 const toMin = s => { const [a, b] = String(s || '').split(':').map(Number); return a * 60 + (b || 0); };
 
 export function nativeSnap() {
@@ -20,12 +27,66 @@ export function nativeSnap() {
     // While it runs: the moment it would have started with no pauses. Paused: the time so far.
     a: f.running ? f.startedAt - (f.elapsed || 0) * 1000 : 0, el: Math.round(f.elapsed || 0), goal: +f.goal || 0, subj: f.subj || '' } : null;
   return { v: 1, at: Date.now(), d: t, goal: g.goal, done: g.done, q: g.q?.n || 0, qGoal: g.q?.goal || 0, due: g.due?.n || 0, sp: g.sp || 0, focus, next, blocks,
-    alarms: alarmsOut().filter(a => Date.parse(a.at) < Date.now() + 36 * 36e5).slice(0, 40).map(a => ({ id: a.id, ms: Date.parse(a.at), title: 'PG 2027', body: a.label })) };
+    // DayPulse's own reminders come from DayPulse (with their buttons), so they aren't listed twice.
+    alarms: [...alarmsOut().filter(a => Date.parse(a.at) < Date.now() + 36 * 36e5 && !a.id.includes('|dp|')).slice(0, 40).map(a => ({ id: a.id, ms: Date.parse(a.at), title: 'PG 2027', body: a.label, ...blockAct(a.id) })), ...focusAlarms(t)],
+    live: liveList() };
+}
+// A study block's reminder starts its session (or opens PG27 for lectures and revisions).
+function blockAct(id) {
+  const [d, tag] = id.split('|'); if (!/^b/.test(tag || '')) return {};
+  const b = (S.blocks?.[d] || []).find(x => `b${x.id}` === tag);
+  return { act: b && KIND[b.kind] ? { l: 'Start', k: `focus:${b.kind}`, fg: 1 } : { l: 'Open', k: '', fg: 1 } };
+}
+// What has to switch at a set minute: the sprint's 50 minutes (break), the break's 10 (next sprint).
+function focusAlarms(t) {
+  const f = S.focus, now = Date.now(), out = [];
+  if (f?.startedAt != null && f.running && !f.ask && +f.goal > 0) {
+    const ms = f.startedAt - (f.elapsed || 0) * 1000 + f.goal * 6e4;
+    if (ms > now) out.push({ id: `${t}|pg|goal|${f.startedAt}`, ms, title: 'PG 2027', body: f.sprint ? `Sprint ${(f.n || 0) + 1} done: take your 10-minute break.` : `${f.goal} min of ${KIND[f.kind] || 'focus'} done. Finish, or keep going.`,
+      act: f.sprint ? { l: 'Start break', k: 'focus-break', fx: 'brk' } : { l: 'Finish', k: 'focus-finish' } });
+  }
+  if (f?.brk != null && f.brk + 6e5 > now) out.push({ id: `${t}|pg|brk|${f.brk}`, ms: f.brk + 6e5, title: 'Break over', body: `Sprint ${(f.n || 0) + 1} is next: 50 minutes.`, act: { l: 'Start sprint', k: 'focus-next', fx: 'sprint' } });
+  return out;
+}
+// The Lock Screen / Dynamic Island card: a focus session, a sprint break, or a lecture being timed.
+function liveList() {
+  const f = S.focus, w = S.watch, now = Date.now();
+  if (f?.brk != null) return [{ id: 'pg', t: `Break · sprint ${f.n} done`, i: '☕', c: '#94a3b8', sub: 'Stand up, water, look far away', a: f.brk, g: 10, cd: f.brk + 6e5, cdl: 'Break',
+    b: [B('Next sprint', 'play.fill', 'focus-next', '', 'sprint'), B('Done', 'checkmark', 'focus-stop')] }];
+  if (f?.startedAt != null && !f.ask) {
+    const [i, c] = LOOK[f.kind] || LOOK.other, el = Math.round(f.elapsed || 0);
+    const x = { id: 'pg', kind: f.kind, t: `${KIND[f.kind] || 'Focus'}${f.sprint ? ` · sprint ${(f.n || 0) + 1}` : ''}`, i, c, sub: f.subj ? `PG27 · ${f.subj}` : 'PG27',
+      a: f.running ? f.startedAt - el * 1000 : now, p: f.running ? 0 : 1, el, g: +f.goal || 0, b: [B('Pause', 'pause.fill', 'focus-toggle', '', 'pause'), B('Finish', 'checkmark', 'focus-finish')] };
+    if (ASKQ(f.kind)) Object.assign(x, { r: f.qr || 0, w: f.qw || 0 }), x.b.push(B('Right', 'checkmark.circle', 'focus-right', '', 'r'), B('Wrong', 'xmark.circle', 'focus-wrong', '', 'w'));
+    return [x];
+  }
+  if (w?.phase === 'run' && BY[w.id]) {
+    const v = BY[w.id], el = Math.round(w.elapsed || 0);
+    return [{ id: 'pg', t: v.title, i: '🎬', c: '#ef4444', sub: 'Lecture', a: w.running ? w.startedAt - el * 1000 : now, p: w.running ? 0 : 1, el, g: Math.round((+v.mins || 0) / pace()),
+      b: [B('Pause', 'pause.fill', 'watch-toggle', '', 'pause'), B('Watched', 'checkmark', 'watch-done')] }];
+  }
+  return [];
 }
 
 let tm = null;
 const push = () => { clearTimeout(tm); tm = setTimeout(() => { try { post('snap', { app: 'pg', snap: nativeSnap() }); } catch (e) { console.warn(e); } }, 800); };
 
+// Run one of the app's own actions as if at the tap's time.
+const atTime = (at, fn) => { const real = Date.now; Date.now = () => at; try { return fn(); } finally { Date.now = real; } };
+// Finish (or break after a sprint). With Right/Wrong counted on the Lock Screen, it logs at once with
+// those numbers; otherwise Q-bank and PYQs ask for the count when PG27 opens, as in the app.
+function finish(next, at) {
+  const f = S.focus; if (!f || f.startedAt == null || f.ask) return null;
+  const n = (f.qr || 0) + (f.qw || 0);
+  if (!(ASKQ(f.kind) && n)) { atTime(at, () => FA[next === 'break' ? 'focus-break' : 'focus-finish']()); return next === 'break' ? 'Sprint done, break' : `${KIND[f.kind] || 'Focus'} finished`; }
+  const m = Math.round((f.elapsed + (f.running ? (at - f.startedAt) / 1000 : 0)) / 60);
+  if (m < 1) { S.focus = null; return 'Under a minute, so nothing was logged'; }
+  const sp = f.sprint && m >= 45 ? 1 : 0, d = f.d || today();
+  S.sessions.push({ id: uid(), d, t: new Date(at).toISOString(), m, kind: f.kind, ...(sp ? { sp: 1 } : {}), q: n, c: f.qr || 0, ...(f.subj ? { subj: f.subj } : {}) });
+  const k = (f.n || 0) + sp;
+  S.focus = next === 'break' ? { kind: f.kind, sprint: 1, n: k, brk: at, d: today(), ...(f.subj ? { subj: f.subj } : {}) } : null;
+  return `Logged ${m} min of ${KIND[f.kind]} · ${n} questions, ${f.qr || 0} right`;
+}
 // focus:<kind> starts a session at the tap (if none is going); focus-toggle pauses or resumes it.
 function apply(x) {
   const at = Math.min(+x.at || Date.now(), Date.now()), f = S.focus;
@@ -41,17 +102,29 @@ function apply(x) {
     if (f.running) { f.elapsed = (f.elapsed || 0) + Math.max(0, at - f.startedAt) / 1000; f.running = false; return 'Focus paused'; }
     f.startedAt = at; f.running = true; return 'Focus resumed';
   }
+  if (verb === 'focus-right' || verb === 'focus-wrong') {
+    if (!f || f.startedAt == null || f.ask || !ASKQ(f.kind)) return null;
+    const k = verb === 'focus-right' ? 'qr' : 'qw'; f[k] = (f[k] || 0) + 1; return null; // counted quietly
+  }
+  if (verb === 'focus-finish') return finish('end', at);
+  if (verb === 'focus-break') return f?.sprint ? finish('break', at) : null;
+  if (verb === 'focus-next') { if (f?.brk == null) return null; atTime(at, () => FA['focus-next']()); return `Sprint ${(f.n || 0) + 1} started`; }
+  if (verb === 'focus-stop') { if (f?.brk == null) return null; S.focus = null; return 'Done for now'; }
+  const w = S.watch;
+  if (verb === 'watch-toggle') { if (w?.phase !== 'run') return null; atTime(at, () => WA['watch-toggle']()); return w.running ? 'Lecture resumed' : 'Lecture paused'; }
+  if (verb === 'watch-done') { if (w?.phase !== 'run') return null; atTime(at, () => WA['watch-done']()); return 'Marked watched'; }
   return null;
 }
 const SEEN = 'pg27.native.seen';
 window.__dmTaps = list => {
   let seen; try { seen = new Set(JSON.parse(localStorage.getItem(SEEN) || '[]')); } catch { seen = new Set(); }
-  const msgs = [], ids = [];
+  const msgs = [], ids = []; let counted = false;
   for (const x of Array.isArray(list) ? list : []) {
     if (!x || x.app !== 'pg' || !x.id) continue; ids.push(x.id);
     if (seen.has(x.id)) continue; seen.add(x.id);
-    const m = apply(x); if (m) msgs.push(m);
+    const m = apply(x); if (m) msgs.push(m); else counted = true;
   }
+  if (counted && !msgs.length) save();
   if (msgs.length) { save(); document.dispatchEvent(new Event('pg27:render')); toast(`From the widget: ${msgs.join(' · ')}`); }
   try { localStorage.setItem(SEEN, JSON.stringify([...seen].slice(-400))); } catch { /* ignore */ }
   if (ids.length) post('ack', { ids });
@@ -64,6 +137,6 @@ if (inApp) {
   const wake = () => { post('drain', { app: 'pg' }); push(); };
   window.addEventListener('dm-foreground', wake);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
-  setInterval(() => { if (!document.hidden) push(); }, 5 * 60e3);
+  setInterval(() => { if (!document.hidden) push(); }, 60e3);
   setTimeout(wake, 1200);
 }
