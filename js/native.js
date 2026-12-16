@@ -2,7 +2,7 @@
 // friends use it and nothing here runs), it hands the PG27 widget, the Lock Screen focus timer and
 // the study-block reminders what they show, and takes in widget taps made while the app was closed:
 // start a focus session, pause or resume it, each at the time it was tapped, once.
-import { S, save, today, onSave, alarmsOut, FOCUS_KINDS, uid, BY, metrics } from './core.js';
+import { S, save, today, onSave, alarmsOut, FOCUS_KINDS, uid, BY, metrics, revInfo, prog, estSpeed } from './core.js';
 import { digestOf } from './bridge.js';
 import { toast } from './ui.js';
 import { actions as FA } from './views/focus.js';
@@ -26,7 +26,10 @@ export function nativeSnap() {
   const focus = f && f.startedAt != null ? { kind: f.kind, n: KIND[f.kind] || 'Focus', run: f.running ? 1 : 0,
     // While it runs: the moment it would have started with no pauses. Paused: the time so far.
     a: f.running ? f.startedAt - (f.elapsed || 0) * 1000 : 0, el: Math.round(f.elapsed || 0), goal: +f.goal || 0, subj: f.subj || '' } : null;
-  return { v: 1, at: Date.now(), d: t, goal: g.goal, done: g.done, q: g.q?.n || 0, qGoal: g.q?.goal || 0, due: g.due?.n || 0, sp: g.sp || 0, focus, next, blocks,
+  // The PG27 list widget: today's revisions and new lectures, in order, done ones last; ✓ marks one done.
+  const L = (g.items || []).filter(x => x.kind === 'rev' || x.kind === 'new');
+  const rv = [...L.filter(x => !x.done), ...L.filter(x => x.done)].slice(0, 8).map(x => ({ k: x.k, t: x.t, s: x.s, m: x.m || 0, ok: x.done ? 1 : 0, at: x.at || null, kind: x.kind }));
+  return { v: 1, at: Date.now(), d: t, goal: g.goal, done: g.done, q: g.q?.n || 0, qGoal: g.q?.goal || 0, due: g.due?.n || 0, sp: g.sp || 0, focus, next, blocks, rv, rvDone: L.filter(x => x.done).length, rvN: L.length,
     // DayPulse's own reminders come from DayPulse (with their buttons), so they aren't listed twice.
     alarms: [...alarmsOut().filter(a => Date.parse(a.at) < Date.now() + 36 * 36e5 && !a.id.includes('|dp|')).slice(0, 40).map(a => ({ id: a.id, ms: Date.parse(a.at), title: 'PG 2027', body: a.label, ...blockAct(a.id) })), ...focusAlarms(t)],
     live: liveList() };
@@ -110,6 +113,23 @@ function apply(x) {
   if (verb === 'focus-break') return f?.sprint ? finish('break', at) : null;
   if (verb === 'focus-next') { if (f?.brk == null) return null; atTime(at, () => FA['focus-next']()); return `Sprint ${(f.n || 0) + 1} started`; }
   if (verb === 'focus-stop') { if (f?.brk == null) return null; S.focus = null; return 'Done for now'; }
+  // ✓ on the PG27 list widget: "rev:<video>:r2" or "new:<video>", done today at its usual length.
+  if (verb === 'pg_done') {
+    const [kind, id, pass] = String(x.note || '').split(':'), v = BY[id]; if (!v) return null;
+    const d = new Date(at), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, iso = d.toISOString();
+    if (kind === 'rev') {
+      if (!/^r\d+$/.test(pass || '') || !prog(id).fr || prog(id)[pass]) return null;
+      const r = revInfo(v), m = r?.k === pass && r.budget ? r.budget : v.mins * 0.25;
+      (S.progress[id] ||= {})[pass] = { d: day, t: iso, m: Math.max(1, Math.round(m)), q: 3, w: 1 };
+      return `${pass.toUpperCase()} done · ${v.title}`;
+    }
+    if (kind === 'new') {
+      if (prog(id).fr) return null;
+      (S.progress[id] ||= {}).fr = { d: day, t: iso, m: Math.max(1, Math.round(v.mins / estSpeed())), w: 1 };
+      return `Watched · ${v.title}`;
+    }
+    return null;
+  }
   const w = S.watch;
   if (verb === 'watch-toggle') { if (w?.phase !== 'run') return null; atTime(at, () => WA['watch-toggle']()); return w.running ? 'Lecture resumed' : 'Lecture paused'; }
   if (verb === 'watch-done') { if (w?.phase !== 'run') return null; atTime(at, () => WA['watch-done']()); return 'Marked watched'; }
