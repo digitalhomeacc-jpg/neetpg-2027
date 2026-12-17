@@ -23,7 +23,7 @@ export function nativeSnap() {
   const g = digestOf(), t = today(), f = S.focus, now = new Date(), nowM = now.getHours() * 60 + now.getMinutes();
   const blocks = (g.flow?.[t] || []).map(b => ({ id: b.id, n: b.t, from: b.from, m: b.m, got: b.got }));
   const next = blocks.find(b => toMin(b.from) + b.m > nowM && b.got < b.m) || null;
-  const focus = f && f.startedAt != null ? { kind: f.kind, n: KIND[f.kind] || 'Focus', run: f.running ? 1 : 0,
+  const focus = f && f.startedAt != null && !f.ask ? { kind: f.kind, n: KIND[f.kind] || 'Focus', run: f.running ? 1 : 0,
     // While it runs: the moment it would have started with no pauses. Paused: the time so far.
     a: f.running ? f.startedAt - (f.elapsed || 0) * 1000 : 0, el: Math.round(f.elapsed || 0), goal: +f.goal || 0, subj: f.subj || '' } : null;
   // The PG27 list widget: today's revisions and new lectures, in order, done ones last; ✓ marks one done.
@@ -85,19 +85,28 @@ let tm = null;
 const push = () => { clearTimeout(tm); tm = setTimeout(() => { try { post('snap', { app: 'pg', snap: nativeSnap() }); } catch (e) { console.warn(e); } }, 800); };
 
 // Run one of the app's own actions as if at the tap's time.
+// The local day of a moment (a session started at 23:55 belongs to that day).
+const dayAt = ms => { const x = new Date(ms); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
 const atTime = (at, fn) => { const real = Date.now; Date.now = () => at; try { return fn(); } finally { Date.now = real; } };
 // Finish (or break after a sprint). With Right/Wrong counted on the Lock Screen, it logs at once with
 // those numbers; otherwise Q-bank and PYQs ask for the count when PG27 opens, as in the app.
 function finish(next, at) {
   const f = S.focus; if (!f || f.startedAt == null || f.ask) return null;
   const n = (f.qr || 0) + (f.qw || 0);
-  if (!(ASKQ(f.kind) && n)) { atTime(at, () => FA[next === 'break' ? 'focus-break' : 'focus-finish']()); return next === 'break' ? 'Sprint done, break' : `${KIND[f.kind] || 'Focus'} finished`; }
+  if (!(ASKQ(f.kind) && n)) {
+    const nm = KIND[f.kind] || 'Focus', m0 = Math.round(((f.elapsed || 0) + (f.running ? (at - f.startedAt) / 1000 : 0)) / 60);
+    atTime(at, () => FA[next === 'break' ? 'focus-break' : 'focus-finish']());
+    // Say what really happened: nothing logged under a minute; Q-bank waits for the question count.
+    if (m0 < 1) return 'Under a minute, so nothing was logged';
+    if (S.focus?.ask) return `${nm}: ${m0} min. Open PG27 to add how many questions`;
+    return next === 'break' ? 'Sprint done, break' : `${nm} finished · ${m0} min`;
+  }
   const m = Math.round((f.elapsed + (f.running ? (at - f.startedAt) / 1000 : 0)) / 60);
   if (m < 1) { S.focus = null; return 'Under a minute, so nothing was logged'; }
-  const sp = f.sprint && m >= 45 ? 1 : 0, d = f.d || today();
+  const sp = f.sprint && m >= 45 ? 1 : 0, d = f.d || dayAt(at);
   S.sessions.push({ id: uid(), d, t: new Date(at).toISOString(), m, kind: f.kind, ...(sp ? { sp: 1 } : {}), q: n, c: f.qr || 0, ...(f.subj ? { subj: f.subj } : {}) });
   const k = (f.n || 0) + sp;
-  S.focus = next === 'break' ? { kind: f.kind, sprint: 1, n: k, brk: at, d: today(), ...(f.subj ? { subj: f.subj } : {}) } : null;
+  S.focus = next === 'break' ? { kind: f.kind, sprint: 1, n: k, brk: at, d: dayAt(at), ...(f.subj ? { subj: f.subj } : {}) } : null;
   return `Logged ${m} min of ${KIND[f.kind]} · ${n} questions, ${f.qr || 0} right`;
 }
 // focus:<kind> starts a session at the tap (if none is going); focus-toggle pauses or resumes it.
@@ -105,9 +114,17 @@ function apply(x) {
   const at = Math.min(+x.at || Date.now(), Date.now()), f = S.focus;
   const [verb, arg] = String(x.kind || '').split(':');
   if (verb === 'focus') {
-    if (f && f.startedAt != null) return null;
     const kind = KIND[arg] ? arg : 'qbank';
-    S.focus = { kind, goal: 50, startedAt: at, elapsed: 0, running: true, d: today() };
+    if (f?.ask) return null; // PG27 is asking for the last one's question count
+    if (f && f.startedAt != null) {
+      if (f.kind === kind) return null; // already on
+      // Another mode: the one going is finished (logged as usual), then this one starts.
+      const done = finish('end', at);
+      if (S.focus) return done; // it's waiting for its question count first
+      S.focus = { kind, goal: 50, startedAt: at, elapsed: 0, running: true, d: dayAt(at) };
+      return `${done ? `${done} · ` : ''}${KIND[kind]} started`;
+    }
+    S.focus = { kind, goal: 50, startedAt: at, elapsed: 0, running: true, d: dayAt(at) };
     return `${KIND[kind]} started`;
   }
   if (verb === 'focus-toggle') {
