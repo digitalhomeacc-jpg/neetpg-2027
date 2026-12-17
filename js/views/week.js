@@ -11,8 +11,9 @@ import { dutyShort } from './duty.js';
 // "Heavy" subjects have the most runtime; the rest are "light".
 const runtime = s => VIDS.filter(v => v.subject === s).reduce((a, v) => a + v.mins, 0);
 // Worked out when used, so a custom video list (or a newly added one) counts.
-let hv = null, hvN = -1;
-const heavy = () => { if (hvN !== VIDS.length) { hv = SUBJECTS.filter(s => runtime(s) >= 12 * 60); hvN = VIDS.length; } return hv; };
+// Keyed on the runtimes themselves, so an edited runtime or a same-length swap of the video list counts.
+let hv = null, hvK = null;
+const heavy = () => { let k = VIDS.length; for (const v of VIDS) { k = (k * 31 + Math.round(v.mins * 10)) | 0; for (const c of String(v.subject)) k = (k * 31 + c.charCodeAt(0)) | 0; } if (hvK !== k) { hv = SUBJECTS.filter(s => runtime(s) >= 12 * 60); hvK = k; } return hv; };
 const dname = d => fmtDow(d).split(' ').slice(0, 2).join(' ');
 const andList = xs => xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
 
