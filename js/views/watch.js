@@ -54,7 +54,7 @@ function tick() {
     if (left <= 0) { start(); render(); }
     return;
   }
-  const e = elapsed(), expect = BY[w.id].mins / pace() * 60;
+  const e = elapsed(), expect = (BY[w.id]?.mins || 0) / pace() * 60;
   const c = document.getElementById('w-clock'); if (c) c.textContent = clock(e);
   const bar = document.getElementById('w-bar'); if (bar) bar.style.strokeDashoffset = 2 * Math.PI * 48 * (1 - Math.min(1, e / expect));
   const pill = document.getElementById('watch-pill-time'); if (pill) pill.textContent = w.phase === 'ready' ? '' : clock(e);
@@ -87,12 +87,13 @@ clearInterval(ticker); ticker = setInterval(tick, 500);
 
 export function watchPill() {
   const w = S.watch; if (!w) return '';
+  if (!BY[w.id]) { S.watch = null; return ''; } // its video was deleted (or another device removed it)
   return `<button class="focus-pill" data-act="watch-open"><span class="pulse"></span><span class="grow">${w.phase === 'ready' ? 'Getting ready: ' : 'Watching: '}${h(BY[w.id].title)}${w.running === false ? ' (paused)' : ''}</span><span class="num" id="watch-pill-time">${w.phase === 'run' ? clock(elapsed()) : ''}</span></button>`;
 }
 
 export const actions = {
   'study-now': el => {
-    if (S.watch && S.watch.id !== el.dataset.id && !confirm(`Stop timing “${BY[S.watch.id].title}” and start this one?`)) return;
+    if (S.watch && BY[S.watch.id] && S.watch.id !== el.dataset.id && !confirm(`Stop timing “${BY[S.watch.id].title}” and start this one?`)) return;
     S.watch = { id: el.dataset.id, phase: 'ready', readyEnds: now() + (S.settings.breath ?? 120) * 1000, d: today() };
     if (!(S.settings.breath ?? 120)) start();
     S.ui.watchOpen = true; save(); closeSheet();
@@ -103,7 +104,8 @@ export const actions = {
   'watch-toggle': () => { const w = S.watch; if (w.running) { w.elapsed = elapsed(); w.running = false; w.breaks = (w.breaks || 0) + 1; } else { w.startedAt = now(); w.running = true; } save(); },
   'watch-cancel': () => { if (S.watch.phase === 'run' && elapsed() > 60 && !confirm('Stop without marking it watched?')) return; S.watch = null; save(); close(); },
   'watch-done': () => {
-    const w = S.watch, v = BY[w.id], m = Math.max(1, Math.round(elapsed() / 60));
+    const w = S.watch, v = w && BY[w.id], m = Math.max(1, Math.round(elapsed() / 60));
+    if (!v) { S.watch = null; save(); close(); toast('That lecture is no longer in your list'); return; }
     // The speed you effectively watched at: runtime over real time, kept to 1×–3×.
     const s = Math.min(3, Math.max(1, Math.round((v.mins / m) * 4) / 4));
     // Only studied time counts; the start-to-finish span and breaks are kept for the record.

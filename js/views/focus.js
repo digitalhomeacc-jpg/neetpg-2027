@@ -111,7 +111,7 @@ function endSession(next) {
   const a = { m, next, d: f.d || today(), kind: f.kind, sp: f.sprint && m >= 45 ? 1 : 0, ...(f.subj ? { subj: f.subj } : {}) };
   // Right/Wrong counted on the iPhone Lock Screen fill in the numbers.
   if (f.qr || f.qw) Object.assign(a, { qv: (f.qr || 0) + (f.qw || 0), cv: f.qr || 0 });
-  if (ASKQ(f.kind)) { f.running = false; f.elapsed = elapsed(); f.ask = a; save(); renderFocus(); return; }
+  if (ASKQ(f.kind)) { const e = elapsed(); f.running = false; f.elapsed = e; f.ask = a; save(); renderFocus(); return; } // the time so far, before the clock stops
   logSession(a, {});
 }
 function logSession(a, extra) {
@@ -178,7 +178,7 @@ export const actions = {
   'focus-close': () => closeFocus(),
   'focus-kind': e => { pick.kind = e.dataset.v; renderFocus(); },
   'focus-subj': e => { const a = S.focus?.ask; if (!a) return; a.qv = document.getElementById('f-q')?.value || ''; a.cv = document.getElementById('f-c')?.value || ''; a.subj = e.dataset.v || null; save(); renderFocus(); },
-  'focus-len': e => { pick.goal = +e.dataset.v; renderFocus(); },
+  'focus-len': e => { const v = e.dataset.v; pick.goal = v === 'sp' ? 'sp' : +v; renderFocus(); }, // 'sp' (sprints) isn't a number
   'focus-start': () => { const sp = pick.goal === 'sp'; S.focus = { kind: pick.kind, goal: sp ? 50 : pick.goal, ...(sp ? { sprint: 1, n: 0 } : {}), ...(pick.subj && ASKQ(pick.kind) ? { subj: pick.subj } : {}), startedAt: Date.now(), elapsed: 0, running: true, d: today() }; pick.subj = null; save(); renderFocus(); },
   'focus-toggle': () => {
     const f = S.focus;

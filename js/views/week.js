@@ -10,7 +10,9 @@ import { dutyShort } from './duty.js';
 
 // "Heavy" subjects have the most runtime; the rest are "light".
 const runtime = s => VIDS.filter(v => v.subject === s).reduce((a, v) => a + v.mins, 0);
-const HEAVY = SUBJECTS.filter(s => runtime(s) >= 12 * 60);
+// Worked out when used, so a custom video list (or a newly added one) counts.
+let hv = null, hvN = -1;
+const heavy = () => { if (hvN !== VIDS.length) { hv = SUBJECTS.filter(s => runtime(s) >= 12 * 60); hvN = VIDS.length; } return hv; };
 const dname = d => fmtDow(d).split(' ').slice(0, 2).join(' ');
 const andList = xs => xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
 
@@ -83,7 +85,7 @@ export function weekPlanner() {
   <div class="pw-fill">
     ${seg('wk-mode', [['mix', 'Heavy + light'], ['order', 'Sheet order']], S.ui.weekMode || 'mix')}
     <div class="btns"><button class="btn primary" data-act="wk-fill">Fill empty days</button>${anyPlanned ? '<button class="btn" data-act="wk-clear">Clear</button>' : ''}</div>
-    <p class="hint">Fills empty study days after revisions (${S.ui.weekMode === 'order' ? 'sheet order' : `heavy + light mix: ${HEAVY.slice(0, 3).join(', ')}…`}); busy-day overflow shifts to lighter days.</p>
+    <p class="hint">Fills empty study days after revisions (${S.ui.weekMode === 'order' ? 'sheet order' : `heavy + light mix: ${heavy().slice(0, 3).join(', ')}…`}); busy-day overflow shifts to lighter days.</p>
   </div>`;
 }
 
@@ -123,7 +125,7 @@ function fill(R) {
         while (real < target * share) {
           const cur = isHeavy ? heavyS : lightS;
           let v = cur && take(y => y.subject === cur);
-          if (!v) { v = take(y => HEAVY.includes(y.subject) === isHeavy); if (v) { if (isHeavy) heavyS = v.subject; else lightS = v.subject; } }
+          if (!v) { v = take(y => heavy().includes(y.subject) === isHeavy); if (v) { if (isHeavy) heavyS = v.subject; else lightS = v.subject; } }
           if (!v) break;
           const r = v.mins / sp;
           if (!fits(r, isHeavy ? target * share : here ? target * 1.15 : target * 1.4)) { pool.unshift(v); break; }

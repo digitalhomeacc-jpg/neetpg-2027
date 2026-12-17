@@ -1,7 +1,7 @@
 // Duty: the editor for a day's hospital duty (shifts with times, or just hours), and the ledger of
 // where a day's 24 hours went (sleep, duty, study, everything else) that the Day page and Hindsight
 // draw. Free time ahead is in the week planner (Plan tab).
-import { S, VIDS, PASSES, shiftsOf, dutyOn, shiftMins, passMins, iso, save, h, mins, fmtDow } from '../core.js';
+import { S, VIDS, PASSES, shiftsOf, dutyHours, dutyOn, shiftMins, passMins, iso, save, h, mins, fmtDow } from '../core.js';
 import { openSheet, closeSheet, toast } from '../ui.js';
 import { hoursOf, absent } from './attend.js';
 
@@ -119,7 +119,8 @@ export const actions = {
   'du-hours': el => setDay(+el.dataset.v),
   'du-clear': () => setDay(null),
   'duty-other': el => {
-    const v = prompt('Duty hours that day (0–24):', S.duty[el.dataset.d] ?? '');
+    const cur = dutyHours(S.duty[el.dataset.d]); // a day with shift times holds { from, to }, not hours
+    const v = prompt('Duty hours that day (0–24):', cur == null ? '' : String(Math.round(cur * 10) / 10));
     if (v == null) return;
     const n = Math.round(+v * 2) / 2;
     if (!(n >= 0 && n <= 24)) { alert('Enter hours between 0 and 24'); return; }

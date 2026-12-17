@@ -334,8 +334,11 @@ export const actions = {
   'auth-show': () => { auth.show = !auth.show; },
   'auth-forgot': () => {
     auth.error = auth.note = '';
-    if (!/^\S+@\S+\.\S+$/.test(auth.email.trim())) { auth.error = 'Type your email above first.'; return; }
-    sync.resetPassword(auth.email.trim()).then(() => { auth.note = `If ${auth.email.trim()} has an account, a reset link is on its way.`; rerender(); })
+    // The email as it shows in the box (it can be prefilled from your last sign-in without being typed).
+    const em = (document.getElementById('sy-email')?.value || auth.email || sync.lastEmail() || '').trim();
+    if (!/^\S+@\S+\.\S+$/.test(em)) { auth.error = 'Type your email above first.'; return; }
+    auth.email = em;
+    sync.resetPassword(em).then(() => { auth.note = `If ${em} has an account, a reset link is on its way.`; rerender(); })
       .catch(e => { auth.error = friendly(e.message); rerender(); });
   },
   'sync-now': () => { sync.syncNow(); },

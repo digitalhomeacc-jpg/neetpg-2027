@@ -49,7 +49,8 @@ export function summary(t = today()) {
   const b0 = before(), limit = LIMIT();
   const leaves = by.leave.length + b0.leave, missed = by.missed.length + b0.missed, away = leaves + missed;
   const left = Math.max(0, limit - leaves), leaveOver = Math.max(0, leaves - limit), over = missed + leaveOver;
-  const present = by.in.length + by.leave.length;
+  // Leaves count as present only up to the limit (those before tracking began use it up first).
+  const present = by.in.length + Math.min(by.leave.length, Math.max(0, limit - b0.leave));
   let streak = 0; for (const d of past.slice().reverse()) { const a = attendOf(d); if (a?.s === 'in') streak++; else if (a?.s === 'leave') continue; else if (a || d < t) break; }
   const month = t.slice(0, 7), mp = past.filter(d => d.startsWith(month)), ma = mp.filter(attendOf);
   const end0 = internEnd(), end = end0 ? addDays(end0, over) : null, by0 = S.settings.finishBy || null;
@@ -84,7 +85,17 @@ function setHours(d, from, to) {
 
 /* ---------- Today: the duty card ---------- */
 const yesBtns = (d, live) => `<div class="att-b${live ? ' two' : ''}"><button class="btn primary" data-act="att-in" data-d="${d}">✅ ${live ? 'Yes, on duty' : 'Full shift'}</button>${live ? '' : `<button class="btn" data-act="att-part" data-d="${d}">Part of it</button>`}<button class="btn danger" data-act="att-no" data-d="${d}">No</button></div>`;
+// An overnight shift from yesterday still on after midnight: leave it from Today too.
+function nightCard(t, nm) {
+  const y = addDays(t, -1), en = endOf(y), a = S.attend?.[y];
+  if (en == null || en <= 1440 || nm >= en - 1440 || a?.s !== 'in' || a.to) return '';
+  return `<section class="card att done good" data-act="att-open"><span class="att-e">🌙</span><span class="grow"><b>On duty since yesterday · ${h(shiftText(y))}</b><span class="s">Until ${ampm(en)}</span></span><button class="chip" data-act="att-off" data-d="${y}">🏠 Off duty now</button></section>`;
+}
 export function dutyCard() {
+  const t0 = today(), n0 = new Date();
+  return nightCard(t0, n0.getHours() * 60 + n0.getMinutes()) + dayCard();
+}
+function dayCard() {
   const t = today(), n = new Date(), nm = n.getHours() * 60 + n.getMinutes(), open = openDays(t);
   const sm = summary(t), endT = sm.end ? ` · 🎓 ends ${fmtDay(sm.end)}${sm.over ? ` (+${sm.over})` : ''}` : '', lim = `<span class="pill ${sm.over ? 'bad' : sm.left <= 3 ? 'warn' : ''}">${sm.leaves}/${sm.limit} leave${sm.missed ? ` · ${sm.missed} missed` : ''}</span>`;
   // A shift from yesterday or before with no answer: ask once, first.
@@ -213,7 +224,7 @@ export const actions = {
   // Left early (or the work ran out) while marked present: on duty from the shift's start (or the
   // time you set) until now, and the rest of the shift counts as free time again.
   'att-off': el => {
-    const d = el.dataset.d || today(), st = startOf(d), n = new Date(), nm = n.getHours() * 60 + n.getMinutes();
+    const d = el.dataset.d || today(), st = startOf(d), n = new Date(), nm = n.getHours() * 60 + n.getMinutes() + (d < today() ? 1440 : 0); // yesterday's overnight shift: past midnight
     if (st == null || nm <= st) { toast('The shift hasn\'t started yet'); return; }
     const was = S.attend?.[d] ? JSON.parse(JSON.stringify(S.attend[d])) : null;
     if (attendOf(d)?.s !== 'in') mark(d, 'in', {}, true);

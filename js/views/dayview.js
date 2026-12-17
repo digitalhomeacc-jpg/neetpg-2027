@@ -14,7 +14,10 @@ const KIND = Object.fromEntries([['lectures', 'New lectures'], ['revision', 'Rev
 const toMin = s => { const [a, b] = String(s).split(':').map(Number); return a * 60 + (b || 0); };
 const hhmm = m => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 const clock = m => { const hh = Math.floor(m / 60) % 24, mm = m % 60; return `${hh % 12 || 12}${mm ? `:${String(mm).padStart(2, '0')}` : ''}${hh < 12 ? 'a' : 'p'}`; };
-const minOf = (t, d) => { const x = new Date(t); return iso(x) === d ? x.getHours() * 60 + x.getMinutes() : null; };
+// Minutes from day d's midnight (past 1440 for a session counted on d that ended after midnight); null when far off.
+const minOf = (t, d) => { const x = new Date(t), d0 = new Date(`${d}T00:00`), m = Math.round((x - d0) / 6e4); return Number.isFinite(m) && m > -720 && m < 2160 ? m : null; };
+// A timed entry kept to the day's own 24 hours (the part before or after midnight is cut), or untimed.
+const place = (timed, untimed, it, a, b) => { const x = Math.max(0, a), y = Math.min(1440, b); if (y > x) timed.push({ ...it, a: x, b: y }); else untimed.push(it); };
 export const blocksOn = d => (S.blocks?.[d] || []).slice().sort((a, b) => toMin(a.from) - toMin(b.from));
 // What a block is, in words: its kind (and subject), and what's in it.
 export const blockTitle = b => `${KIND[b.kind] || 'Study'}${b.subj ? ` · ${b.subj}` : ''}`;
@@ -47,19 +50,23 @@ export function actual(d) {
     const x = prog(v.id)[k]; if (x?.d !== d) continue;
     const m = passMins(v, x), e = x.t ? minOf(x.t, d) : null;
     const it = { label: v.title, sub: PLABEL[k], m, k, id: v.id, kind: k === 'fr' ? 'lectures' : 'revision' };
-    if (e != null) timed.push({ ...it, a: Math.max(0, Math.round(e - m)), b: e }); else untimed.push(it);
+    if (e != null) place(timed, untimed, it, Math.round(e - m), e); else untimed.push(it);
   }
   for (const s of S.sessions) {
     if (s.d !== d) continue;
     const e = s.t ? minOf(s.t, d) : null, it = { label: KIND[s.kind] || 'Study', sub: 'Focus', m: s.m, sid: s.id, kind: s.kind };
-    if (e != null) timed.push({ ...it, a: Math.max(0, Math.round(e - s.m)), b: e }); else untimed.push(it);
+    if (e != null) place(timed, untimed, it, Math.round(e - s.m), e); else untimed.push(it);
   }
   // A timer running right now shows live.
   const now = new Date();
   if (d === iso(now)) {
     const n = now.getHours() * 60 + now.getMinutes();
-    if (S.watch?.phase === 'run' && S.watch.first) { const a = minOf(new Date(S.watch.first).toISOString(), d); if (a != null) timed.push({ a, b: Math.max(a + 1, n), label: BY[S.watch.id]?.title || 'Lecture', sub: 'Watching now', live: true, kind: 'lectures' }); }
-    if (S.focus?.startedAt && !S.focus.ask) { const a = minOf(new Date(S.focus.startedAt).toISOString(), d); if (a != null) timed.push({ a, b: Math.max(a + 1, n), label: KIND[S.focus.kind] || 'Focus', sub: 'Focus now', live: true, kind: S.focus.kind }); }
+    if (S.watch?.phase === 'run' && S.watch.first) { const a = minOf(new Date(S.watch.first).toISOString(), d); if (a != null) timed.push({ a: Math.max(0, a), b: Math.max(Math.max(0, a) + 1, n), label: BY[S.watch.id]?.title || 'Lecture', sub: 'Watching now', live: true, kind: 'lectures' }); }
+    // Focus: only the minutes it has run (a paused one doesn't keep growing to now).
+    if (S.focus?.startedAt && !S.focus.ask) {
+      const f = S.focus, e = Math.round(((+f.elapsed || 0) + (f.running ? (Date.now() - f.startedAt) / 1000 : 0)) / 60), sa = minOf(new Date(f.startedAt).toISOString(), d);
+      if (sa != null && e > 0) { const b = f.running ? n : Math.min(n, Math.max(0, sa) + e), a = Math.max(0, b - e); timed.push({ a, b: Math.max(a + 1, b), label: KIND[f.kind] || 'Focus', sub: f.running ? 'Focus now' : 'Focus · paused', live: true, kind: f.kind }); }
+    }
   }
   return { timed: timed.sort((x, y) => x.a - y.a), untimed };
 }
@@ -625,11 +632,13 @@ export const actions = {
     S.blocks[d] = was.filter(x => x.id !== ed.b.id); if (!S.blocks[d].length) delete S.blocks[d];
     save(); closeSheet(); toast('Block removed', () => { S.blocks[d] = was; save(); });
   },
+  // Starts what the block holds: its next lecture (named, or the one it was given), its next
+  // revision, or a Focus session of its own kind.
   'dv-start': () => {
-    const b = ed.b; closeSheet();
-    const id = (b.ids || []).find(x => !prog(x).fr);
-    if (b.kind === 'lectures' && id) { startLecture(id); return; }
-    import('./focus.js').then(f => f.openFocus());
+    const b = ed.b, d = ed.d; closeSheet();
+    if (b.kind === 'lectures') { const id = [...(b.ids || []), ...(blockLectures(d).get(b.id) || [])].find(x => BY[x] && !prog(x).fr); if (id) { startLecture(id); return; } }
+    if (b.kind === 'revision') { const r = (b.revs || []).map(x => String(x).split(':')).find(([id, k]) => BY[id] && k && !prog(id)[k]); if (r) { import('./revise.js').then(m => m.openRevise(r[0])); return; } }
+    import('./focus.js').then(f => FOCUS_KINDS.some(([k]) => k === b.kind) ? f.openWith(b.kind) : f.openFocus());
   },
   'pf-zoom': el => { S.ui.pfZoom = Math.max(0, Math.min(3, zoomI() + +el.dataset.v)); save(); },
   'dp-tick': el => {
@@ -646,7 +655,9 @@ export const actions = {
     const d = el.dataset.d, from = addDays(d, -1), src = blocksOn(from);
     if (!src.length) { toast(`Nothing planned on ${fmtDow(from)}`); return; }
     const was = S.blocks?.[d];
-    const mine = blocksOn(d), add = src.map(b => ({ ...b, id: uid(), ids: [] })).filter(b => !mine.some(x => toMin(x.from) < toMin(b.from) + b.mins && toMin(b.from) < toMin(x.from) + x.mins));
+    // Lectures still unwatched stay named; revisions already done aren't copied again.
+    const keep = b => ({ ...b, id: uid(), ids: (b.ids || []).filter(id => BY[id] && !prog(id).fr), ...(b.revs ? { revs: b.revs.filter(x => { const [id, k] = String(x).split(':'); return BY[id] && k && !prog(id)[k]; }) } : {}) });
+    const mine = blocksOn(d), add = src.map(keep).filter(b => !mine.some(x => toMin(x.from) < toMin(b.from) + b.mins && toMin(b.from) < toMin(x.from) + x.mins));
     if (!add.length) { toast('Those times are already planned'); return; }
     (S.blocks ||= {})[d] = [...mine, ...add]; save();
     toast(`Copied ${add.length} block${add.length > 1 ? 's' : ''} from ${fmtDow(from)}`, () => { if (was) S.blocks[d] = was; else delete S.blocks[d]; save(); });

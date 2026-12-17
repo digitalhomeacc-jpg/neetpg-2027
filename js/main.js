@@ -237,7 +237,7 @@ document.addEventListener('click', e => {
 function runChange(e) {
   for (const m of MODULES) {
     const r = m.onChange?.(e);
-    if (r === 'sheet') { renderSheet(); return; }
+    if (r === 'sheet') { renderSheet(); render(); return; } // what's behind the sheet (Today's cards) changes too
     if (r) { render(); return; }
   }
   if (e.target.id === 'whatif') render();

@@ -194,7 +194,7 @@ function mistakeBody() {
 }
 function readMistake() {
   const g = id => document.getElementById(id)?.value ?? '';
-  return { ...mctx, note: g('m-note').trim(), subject: g('m-subject') || mctx.subject, video: g('m-video') || null, test: g('m-test') || mctx.test || null };
+  return { ...mctx, note: g('m-note').trim(), subject: g('m-subject') || mctx.subject, video: g('m-video') || null, test: document.getElementById('m-test') ? (g('m-test') || null) : (mctx.test || null) }; // 'None' unlinks it
 }
 export function openMistake(pre = {}) {
   mctx = { reason: 'unknown', subject: SUBJECTS[0], video: null, test: null, ...pre };

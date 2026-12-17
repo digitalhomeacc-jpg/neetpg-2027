@@ -238,7 +238,7 @@ export function syncSegs(root = document) {
 /* ---------- bottom sheet ---------- */
 let sheetFn = null;
 export function openSheet(fn) {
-  const existing = document.querySelector('#sheet-root .sheet:not(.leave)');
+  const existing = document.querySelector('#sheet-root .sheet:not(.leave):not(.gone)');
   const prev = sheetFn, swap = !!existing && sheetFn && sheetFn !== fn;
   sheetFn = fn;
   if (prev && prev !== fn) document.dispatchEvent(new CustomEvent('pg27:sheetclose', { detail: prev }));
@@ -272,8 +272,8 @@ export function closeSheet() {
 export const sheetOpen = () => !!sheetFn;
 export function renderSheet(first = false) {
   const root = document.getElementById('sheet-root');
-  if (!sheetFn) { if (!root.querySelector('.sheet.leave')) root.innerHTML = ''; return; }
-  const existing = root.querySelector('.sheet:not(.leave)');
+  if (!sheetFn) { if (!root.querySelector('.sheet.leave, .sheet.gone')) root.innerHTML = ''; return; }
+  const existing = root.querySelector('.sheet:not(.leave):not(.gone)');
   const content = existing?.querySelector('.sheet-content');
   if (!first && existing && content) {
     patchDOM(content, sheetFn());
@@ -293,7 +293,7 @@ export function renderSheet(first = false) {
 function dragToClose(sh, scrim) {
   let y0 = null, dy = 0, lastY = 0, lastT = 0, vy = 0, engaged = false, canRubberUp = false, snapTimer = 0;
   sh.addEventListener('touchstart', e => {
-    if (sh.classList.contains('leave')) return;
+    if (sh.classList.contains('leave') || sh.classList.contains('gone')) return;
     if (sh.scrollTop > 0 || e.target.closest('input, textarea, select, input[type=range]')) return;
     clearTimeout(snapTimer);
     sh.style.transition = '';
@@ -340,6 +340,8 @@ function dragToClose(sh, scrim) {
       document.body.classList.remove('locked');
       if (prev) document.dispatchEvent(new CustomEvent('pg27:sheetclose', { detail: prev }));
       root.querySelectorAll('[data-act]').forEach(el => el.removeAttribute('data-act'));
+      // Marked as leaving, so a sheet opened in the next moment starts fresh instead of filling this one.
+      sh.classList.add('gone'); // (not .leave: that runs the slide-down animation over the drag's own)
       sh.style.transition = 'transform .24s cubic-bezier(.32, .72, 0, 1)';
       sh.style.transform = 'translate3d(0, 105%, 0)';
       if (scrim) { scrim.style.transition = 'opacity .22s ease'; scrim.style.opacity = '0'; }
@@ -361,7 +363,10 @@ function dragToClose(sh, scrim) {
   sh.addEventListener('touchcancel', finish);
 }
 
+// In the iPhone app (DoctorMe) only: its own tap patterns (Safari, where friends use PG27, stays silent).
+export function haptic(k = 'log') { try { window.webkit?.messageHandlers?.dm?.postMessage({ t: 'haptic', d: { k } }); } catch { /* not in the app */ } }
 export function confetti() {
+  haptic('floor');
   const box = document.createElement('div');
   box.className = 'confetti';
   const colors = ['#34d399', '#2dd4bf', '#60a5fa', '#fbbf5a', '#f472b6', '#a78bfa'];
@@ -386,7 +391,7 @@ export function toast(msg, undo = null) {
   const el = document.getElementById('toast');
   // Never cover an Undo that's still on screen: show plain messages after it.
   if (!undo && toastUndo && el.classList.contains('show')) { queued = msg; return; }
-  toastUndo = undo;
+  toastUndo = undo; if (undo) haptic('done'); // something changed, and can be undone
   el.innerHTML = `<span>${String(msg).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))}</span>${undo ? '<button data-act="toast-undo">Undo</button>' : ''}`;
   el.classList.toggle('has-undo', !!undo);
   el.classList.add('show');
