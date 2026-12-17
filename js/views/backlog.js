@@ -2,7 +2,7 @@
 // and what your own data says to change. All numbers come from your plan and history.
 import {
   S, VIDS, BY, PASSES, srcName, revCount, prog, passMins, passBudget, metrics, paceInfo, needAtStart, roadmap, studyDays, isRest, addDays, today, parse, overCap, speedLabel, roundTo,
-  DOW_LONG, h, mins, pct, pctWor, plural, fmtDay, fmtDow, fmtDayFar,
+  DOW_LONG, lastPlanDay, h, mins, pct, pctWor, plural, fmtDay, fmtDow, fmtDayFar,
 } from '../core.js';
 import { sectionH, closeSheet } from '../ui.js';
 import { analysis } from './past.js';
@@ -173,7 +173,7 @@ export function backlogParts() {
   const overdue = due.filter(x => x.r.overdue > 0);
   const overdueMins = overdue.reduce((a, x) => a + x.r.budget, 0);
   const oldest = overdue.reduce((a, x) => Math.max(a, x.r.overdue), 0);
-  const carried = [...new Set(Object.keys(S.plan).filter(d => d < t).flatMap(d => S.plan[d]).filter(id => BY[id] && !prog(id).fr))];
+  const carried = [...new Set((S.plan[lastPlanDay(t)] || []).filter(id => BY[id] && !prog(id).fr))];
   const carriedMins = carried.reduce((a, id) => a + BY[id].mins, 0);
   const rows14 = dayRows(m, 14), missed14 = rows14.filter(r => r.missed).length, met14 = rows14.filter(r => r.met).length;
   const deficit14 = rows14.reduce((a, r) => a + Math.max(0, (r.tgt || 0) - r.real), 0);
@@ -204,7 +204,7 @@ export function backlogParts() {
     <p class="hint">Behind = video runtime needed to catch up to an even pace from ${fmtDay(st.start)} to ${fmtDay(st.target)}.</p>
     <ul class="conseq" style="margin-top:14px">
       ${overdue.length ? `<li>Oldest overdue revision: <b>${oldest} days</b>. Clear the oldest first: they've lost the most.</li>` : '<li>No overdue revisions.</li>'}
-      ${carried.length ? `<li><b>${carried.length} planned lecture${carried.length > 1 ? 's' : ''}</b> (${mins(carriedMins)} of video) carried over from past days.</li>` : ''}
+      ${carried.length ? `<li><b>${carried.length} planned lecture${carried.length > 1 ? 's' : ''}</b> (${mins(carriedMins)} of video) carried over from your last plan.</li>` : ''}
       ${deficit14 ? `<li>Over the last two weeks you were <b>${mins(deficit14)}</b> of video short of your daily targets in total, and hit the target on ${met14} of ${rows14.length} study days.</li>` : rows14.length ? `<li>You hit the target on ${met14} of ${rows14.length} study days in the last two weeks.</li>` : ''}
       ${openMistakes ? `<li>${openMistakes} open mistake${openMistakes > 1 ? 's' : ''} in the diary not yet revisited.</li>` : ''}
     </ul>

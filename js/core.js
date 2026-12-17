@@ -633,17 +633,19 @@ function metricsNow() {
 export const finishDate = runtimePerDay => deadlineFor(runtimePerDay);
 
 /* ---------- forecast: lay the remaining videos out over study days ---------- */
-// Lectures you've planned for a day go on that day. Planned ones you didn't get to
-// carry over to the front of the queue. Days you haven't planned are filled with
+// Lectures you've planned for a day go on that day. Planned ones you didn't get to on your most
+// recent planned day carry over to the front of the queue (older plans don't: a new plan replaces them). Days you haven't planned are filled with
 // suggestions in sheet order, up to the day's share of video runtime (realPerDay, in runtime;
 // each item's `real` is its runtime too).
+// The most recent day before t with lectures planned: the one plan whose leftovers carry over.
+export const lastPlanDay = t => Object.keys(S.plan).filter(d => d < t && (S.plan[d] || []).length).sort().pop() || null;
 export function forecast(m, realPerDay = m.perDay) {
   const t = m.t, days = [];
   const watched = id => !!prog(id).fr;
   const plannedAhead = new Set();
   for (const [d, ids] of Object.entries(S.plan)) if (d >= t) for (const id of ids) if (activeVid(id) && !watched(id)) plannedAhead.add(id);
   const carried = [];
-  for (const d of Object.keys(S.plan).sort()) if (d < t) for (const id of S.plan[d]) if (activeVid(id) && !watched(id) && !plannedAhead.has(id) && !carried.includes(id)) carried.push(id);
+  for (const id of S.plan[lastPlanDay(t)] || []) if (activeVid(id) && !watched(id) && !plannedAhead.has(id) && !carried.includes(id)) carried.push(id);
   const pool = [...carried.map(id => BY[id]), ...VIDS.filter(v => !watched(v.id) && !plannedAhead.has(v.id) && !carried.includes(v.id))];
   let ahead = plannedAhead.size;
   for (let d = t, guard = 0; (pool.length || ahead) && guard < 1500; d = addDays(d, 1), guard++) {
