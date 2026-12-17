@@ -251,11 +251,14 @@ async function syncHealth(tk) {
 // Screen Time from DayPulse (read only): iPhone + iPad minutes a day, which DayPulse collects from
 // App opened/closed automations and saves in its own synced row. Kept on this device only.
 export const screenDays = () => { try { return JSON.parse(localStorage.getItem('pg27.screen')) || {}; } catch { return {}; } };
+// Exercise and sport per day from DayPulse (gym, walks, Watch workouts): { d: { m, by: { name: m } } }.
+export const moveDays = () => { try { return JSON.parse(localStorage.getItem('pg27.move')) || {}; } catch { return {}; } };
 async function syncScreen(tk) {
   try {
-    const rows = await call(`/rest/v1/daypulse_state?user_id=eq.${auth.uid}&select=screen:data->screenDays,pgDone:data->pgDone,alarms:data->alarmsOut,brief:data->brief,flow:data->flowOut`, { token: tk });
+    const rows = await call(`/rest/v1/daypulse_state?user_id=eq.${auth.uid}&select=screen:data->screenDays,pgDone:data->pgDone,alarms:data->alarmsOut,brief:data->brief,flow:data->flowOut,move:data->moveDays`, { token: tk });
     const s = rows?.[0]?.screen;
     if (s && typeof s === 'object') { const merged = { ...screenDays(), ...s }; localStorage.setItem('pg27.screen', JSON.stringify(merged)); }
+    const mv = rows?.[0]?.move; if (mv && typeof mv === 'object') localStorage.setItem('pg27.move', JSON.stringify({ ...moveDays(), ...mv }));
     if (rows?.[0]) { const { ingestDp } = await import('./bridge.js'); ingestDp(rows[0]); }
   } catch { /* DayPulse not set up: nothing to show */ }
 }

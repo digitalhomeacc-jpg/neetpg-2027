@@ -7,6 +7,7 @@ import { S, VIDS, BY, PASSES, PLABEL, FOCUS_KINDS, SUBJECTS, revisionsDue, prog,
 import { sectionH, openSheet, closeSheet, toast, seg } from '../ui.js';
 import { ledger, bar } from './duty.js';
 import { attendOf, absent, hoursOf } from './attend.js';
+import { moveDays } from '../sync.js';
 
 const PX = 1.1;                       // pixels per minute on the timeline
 const KIND = Object.fromEntries([['lectures', 'New lectures'], ['revision', 'Revision'], ...FOCUS_KINDS]);
@@ -136,7 +137,7 @@ function summary(d, L, act, x) {
     <div class="dv-figs dv-glance"><span class="dv-of">${d === t ? 'Since midnight:' : L.sleepKnown ? 'Of the awake hours:' : 'So far:'}</span>
       ${fig('duty', mins(L.duty), 'duty')}
       ${fig('study', mins(L.study), 'studied')}
-      ${L.sleepKnown ? fig('other', mins(L.other), 'other') : ''}
+      ${L.sleepKnown ? (mv => `${mv ? fig('move', mins(mv), 'exercise') : ''}${fig('other', mins(L.other - mv), 'other')}`)(Math.min(+moveDays()[d]?.m || 0, L.other)) : ''}
     </div>
     ${x.plannedMin ? `<div class="dv-plan"><div class="row"><span class="grow">Planned <b class="num">${mins(x.plannedMin)}</b> · done <b class="num">${mins(x.studied)}</b></span><b class="num">${pctPlan}%</b></div>
       <div class="bar-line"><i style="width:${pctPlan}%"></i></div>

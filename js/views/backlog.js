@@ -8,7 +8,7 @@ import { sectionH, closeSheet } from '../ui.js';
 import { analysis } from './past.js';
 import { blocksOn } from './dayview.js';
 import { ledger } from './duty.js';
-import { screenDays } from '../sync.js';
+import { screenDays, moveDays } from '../sync.js';
 import { blockerLines } from './close.js';
 
 // Memory model for the "what happens to recall" lines: each revision is timed for ~90% recall
@@ -36,13 +36,18 @@ function dayRows(m, n) {
 export function hoursCard(m) {
   const A = analysis(); if (!A.days || !A.hours) return '';
   const st = S.settings, sp = m.planSpeed, H = A.hours, days = H / 1440, sn = h(srcName());
+  // Exercise and sport from DayPulse (the gym, walks, Watch workouts like table tennis) comes out of
+  // the unlogged hours as its own slice. Only DayPulse sends it; without it nothing changes.
+  const MV = moveDays(), mvBy = {}; let mvAll = 0, mvFin = 0, mvDays = 0;
+  for (const [d, x] of Object.entries(MV)) if (d >= st.start && d <= today() && +x?.m > 0) { mvAll += +x.m; mvDays++; if (d < today()) mvFin += +x.m; for (const [n, v] of Object.entries(x.by || {})) mvBy[n] = (mvBy[n] || 0) + +v; }
+  const mv = Math.min(mvAll, A.other);
   // The parts in whole minutes, rounded so they add up to the hours since day 1 exactly, and their
-  // percentages rounded so they add up to 100: sleep, duty, study, wasted, sleep not recorded.
-  const parts = [A.sleep, A.duty, A.study, A.other, A.unknown];
-  const [sleepM, dutyM, studyM, wasteM, unknownM] = roundTo(parts, H), pc = roundTo(parts.map(x => x / H * 100), 100);
+  // percentages rounded so they add up to 100: sleep, duty, study, wasted, exercise, sleep not recorded.
+  const parts = [A.sleep, A.duty, A.study, A.other - mv, mv, A.unknown];
+  const [sleepM, dutyM, studyM, wasteM, moveM, unknownM] = roundTo(parts, H), pc = roundTo(parts.map(x => x / H * 100), 100);
   // A day's waste is averaged over finished days with sleep known (the same figure as the reality
   // check's hours awake); other per-day figures over the time elapsed since day 1.
-  const waste = A.other, wasteDay = A.freeDays ? A.free / A.freeDays : 0, studyDay = A.study / days;
+  const waste = A.other - mv, wasteDay = A.freeDays ? Math.max(0, A.free - Math.min(mvFin, A.free)) / A.freeDays : 0, studyDay = A.study / days;
   // Time out of your day is what gets compared with the time wasted: video at your pace.
   const behindW = Math.max(0, m.behind) / sp; // the backlog's video, in watching time
   const worPct = m.total ? Math.min(1, waste * sp / m.total) : 0; // wasted time spent watching at your pace
@@ -70,17 +75,18 @@ export function hoursCard(m) {
     <div class="rck-k">Reality check · ${mins(H)} since day 1</div>
     <div class="rck-big"><b class="num">${mins(wasteM)}</b> wasted</div>
     <div class="rck-sub"><b>${pc[3]}%</b> of every hour since ${fmtDay(st.start)}${A.unknown > 0 ? `, at least (sleep not recorded for ${A.noSleep.length} day${A.noSleep.length > 1 ? 's' : ''})` : ''}. You studied <b>${mins(studyM)}</b> (${pc[2]}%).</div>
-    <div class="tl an-bar" style="margin:12px 0 10px">${seg('sleep', A.sleep)}${seg('duty', A.duty)}${seg('study', A.study)}${seg('other', waste)}${seg('unknown', A.unknown)}</div>
+    <div class="tl an-bar" style="margin:12px 0 10px">${seg('sleep', A.sleep)}${seg('duty', A.duty)}${seg('study', A.study)}${seg('other', waste)}${seg('move', mv)}${seg('unknown', A.unknown)}</div>
     <div class="bt-rows">
       ${row('other', 'Wasted', wasteM, pc[3], A.freeDays ? `${mins(wasteDay)} a finished day` : 'today so far')}
       ${scr > 0 ? row('other', '↳ Screen Time', scr, Math.round(scr / H * 100), `iPhone + iPad, ${mins(scr / Math.max(1, scrDays))} a tracked day`) : ''}
+      ${mv > 0 ? row('move', 'Exercise & sport', moveM, pc[4], `${Object.entries(mvBy).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([n, v]) => `${h(n)} ${mins(v)}`).join(' · ')} · from DayPulse, ${mvDays} day${mvDays > 1 ? 's' : ''}`) : ''}
       ${row('sleep', 'Slept', sleepM, pc[0], night != null ? `${mins(night)} a night, as in Health (${A.nightDays} finished nights)` : `${mins(A.sleep / days)} a day`)}
       ${row('duty', 'Duty', dutyM, pc[1], `${mins(A.duty / days)} a day`)}
       ${row('study', 'Studied', studyM, pc[2], `${mins(studyDay)} a day`)}
-      ${A.unknown > 0 ? row('unknown', 'Sleep not recorded', unknownM, pc[4], `${A.noSleep.length} day${A.noSleep.length > 1 ? 's' : ''}`) : ''}
+      ${A.unknown > 0 ? row('unknown', 'Sleep not recorded', unknownM, pc[5], `${A.noSleep.length} day${A.noSleep.length > 1 ? 's' : ''}`) : ''}
     </div>
     <ul class="rck-list small">${lines.map(x => `<li>${x}</li>`).join('')}</ul>
-    <p class="hint">Wasted = awake, off duty and unlogged (meals/travel included). Log missed sessions under Day by day to move hours out.</p>
+    <p class="hint">Wasted = awake, off duty and unlogged (meals/travel included)${mv > 0 ? '; exercise and sport from DayPulse count apart' : ''}. Log missed sessions under Day by day to move hours out.</p>
   </section>`;
 }
 

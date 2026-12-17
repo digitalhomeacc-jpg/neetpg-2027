@@ -1832,3 +1832,5 @@ a.dp-strip:active { transform: scale(.985); }
 /* DoctorMe iPhone app: switch to DayPulse (only inside the app) */
 .dm-sw { align-self: center; display: inline-flex; align-items: center; height: 30px; padding: 0 11px; border-radius: 15px; background: rgba(13, 148, 136, .14); color: #0d9488; font: 600 13px -apple-system, system-ui; text-decoration: none; white-space: nowrap; flex: none; }
 .dm-sw:active { opacity: .6; }
+/* exercise and sport from DayPulse, apart from the wasted hours */
+.bt .tl-move { background: hsl(150 60% 45%) !important; } .dv-f.move i, .bt .dv-f.move i { background: hsl(150 60% 45%); box-shadow: none; }
