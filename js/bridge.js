@@ -13,8 +13,12 @@ const KIND = { lectures: 'New lectures', revision: 'Revision', anki: 'Anki', qba
 const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* full or private */ } };
 
-export function digestOf() {
-  const t = today(), m = metrics(), fc = forecast(m), items = [], seen = new Set(), speed = +S.settings.speed || 1.5;
+// One day's list: what was done that day, the revisions due and lectures planned (today only), the
+// day's study blocks with their progress, and mistakes (today only). For yesterday, what the last
+// digest listed for it and isn't done yet stays on it, marked done once it is: so planning tomorrow
+// after midnight never wipes out the day DayPulse is still living in.
+function listFor(t, m, fc, prev) {
+  const items = [], seen = new Set(), speed = +S.settings.speed || 1.5, isToday = t === today();
   const push = x => { if (!seen.has(x.k)) { seen.add(x.k); if (at[x.k] && !x.at) x.at = at[x.k]; items.push(x); } };
   // A study block with named lectures or revisions goes over as those, each at its time in the
   // block, not as a second, nameless "New lectures" row for the same thing.
@@ -32,7 +36,13 @@ export function digestOf() {
     const p = prog(v.id);
     for (const k of PASSES) { const x = p[k]; if (x?.d === t) push({ k: k === 'fr' ? `new:${v.id}` : `rev:${v.id}:${k}`, t: v.title, s: `${k === 'fr' ? 'New' : k.toUpperCase()} · ${v.subject}`, m: Math.round(passMins(v, x)), kind: k === 'fr' ? 'new' : 'rev', done: 1 }); }
   }
-  for (const { v, r } of m.due || []) push({ k: `rev:${v.id}:${r.k}`, t: v.title, s: `${r.k.toUpperCase()} · ${v.subject}${r.overdue > 0 ? ` · ${r.overdue}d overdue` : ''}`, m: Math.round(r.budget), kind: 'rev' });
+  for (const x of prev?.items || []) {
+    if (x.done || seen.has(x.k) || x.kind === 'mis' || x.kind === 'blk') continue;
+    const [kind, id, pass] = String(x.k).split(':'), v = BY[id]; if (!v || (kind !== 'new' && kind !== 'rev')) continue;
+    const got = kind === 'new' ? prog(id).fr : prog(id)[pass];
+    push(got ? { ...x, done: 1, m: Math.round(passMins(v, got)) } : { ...x });
+  }
+  if (isToday) for (const { v, r } of m.due || []) push({ k: `rev:${v.id}:${r.k}`, t: v.title, s: `${r.k.toUpperCase()} · ${v.subject}${r.overdue > 0 ? ` · ${r.overdue}d overdue` : ''}`, m: Math.round(r.budget), kind: 'rev' });
   for (const { v } of fc[0]?.date === t ? fc[0].items : []) if (!prog(v.id).fr) push({ k: `new:${v.id}`, t: v.title, s: `New · ${v.subject}`, m: Math.round(v.mins / speed), kind: 'new' });
   // Study blocks planned for today, with the minutes of that kind done so far.
   const act = actual(t), pool = {};
@@ -44,8 +54,16 @@ export function digestOf() {
       continue;
     }
     const got = Math.max(0, Math.min(b.mins, pool[b.kind] || 0)); pool[b.kind] = (pool[b.kind] || 0) - got; push({ k: `blk:${b.id}`, t: KIND[b.kind] || 'Study', s: `Study block · ${b.mins} min`, m: b.mins, kind: 'blk', at: b.from, got: Math.round(got) }); }
-  const mis = (S.mistakes || []).filter(x => !x.done).length;
+  const mis = isToday ? (S.mistakes || []).filter(x => !x.done).length : 0;
   if (mis) push({ k: 'mis', t: `Revisit ${mis} mistake${mis > 1 ? 's' : ''}`, s: 'From your tests', m: Math.min(60, mis * 5), kind: 'mis' });
+  return items.slice(0, 40);
+}
+
+export function digestOf() {
+  const t = today(), m = metrics(), fc = forecast(m), y = addDays(t, -1);
+  const items = listFor(t, m, fc, null);
+  // Yesterday as the last digest had it (its own byDay entry, or the whole digest if it was yesterday's).
+  const P = S.digest, prevY = P?.byDay?.[y] || (P?.d === y ? P : null), yItems = listFor(y, m, fc, prevY);
   // For DayPulse's study screen: questions against the goal, sprints, the test trend and where the
   // marks go (each wrong answer costs 5: the 4 not won plus the 1 taken), and revisions due.
   const Q = qToday(t), qWeek = [...Array(7)].map((_, i) => qToday(addDays(t, i - 6)).q);
@@ -58,14 +76,18 @@ export function digestOf() {
   // DayPulse's Flow shows your study blocks where they are, today and tomorrow (what's in each and
   // how much got done); and what you ticked or ordered here from DayPulse's day goes back to it.
   const flow = {};
-  for (const d of [t, addDays(t, 1)]) {
+  for (const d of [y, t, addDays(t, 1)]) {
     const a = actual(d), pl = {};
     for (const x of [...a.timed, ...a.untimed]) if (!x.live) pl[x.kind] = (pl[x.kind] || 0) + (+x.m || (x.b - x.a) || 0);
     flow[d] = blocksOn(d).map(b => { const got = Math.max(0, Math.min(b.mins, pl[b.kind] || 0)); pl[b.kind] = (pl[b.kind] || 0) - got; return { id: b.id, kind: b.kind, t: blockTitle(b), from: b.from, m: b.mins, got: Math.round(got), what: blockWhat(b) }; });
   }
   const dpTicks = (S.dpTicks || []).filter(x => x.d >= addDays(t, -2));
-  return { d: t, at: new Date().toISOString(), goal: Math.round(m.goal || 0), done: Math.round(m.doneToday || 0), items: items.slice(0, 40), flow, dpTicks,
-    q: { n: Q.q, c: Q.acc, goal: +S.settings.qGoal || 0, week: qWeek }, sp: sprintsToday(), tests, weak,
+  const QY = qToday(y), q = { n: Q.q, c: Q.acc, goal: +S.settings.qGoal || 0, week: qWeek }, goal = Math.round(m.goal || 0), done = Math.round(m.doneToday || 0);
+  // Both calendar days, each with its own list: DayPulse's day can run past midnight.
+  const byDay = { [t]: { d: t, goal, done, items, q } };
+  if (yItems.length) byDay[y] = { d: y, goal, done: Math.round(yItems.filter(x => x.done).reduce((a, x) => a + (+x.m || 0), 0)), items: yItems, q: { ...q, n: QY.q, c: QY.acc } };
+  return { d: t, at: new Date().toISOString(), goal, done, items, byDay, flow, dpTicks,
+    q, sp: sprintsToday(), tests, weak,
     due: { n: due.length, over: due.filter(x => x.r.overdue > 0).length, m: Math.round(due.reduce((a, x) => a + (+x.r.budget || 0), 0)) } };
 }
 setDigest(digestOf);
