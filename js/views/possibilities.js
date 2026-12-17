@@ -12,7 +12,7 @@ import { sectionH, CHECK, toast } from '../ui.js';
 const nthStudy = (from, n) => {
   if (n <= 0) return null;
   let d = from, k = 0, last = null;
-  for (let g = 0; g < 4000 && k < n; d = addDays(d, 1), g++) if (!isRest(d)) { last = d; k++; }
+  for (let g = 0; g < 4000 && k < n; d = addDays(d, 1), g++) if (!isRest(d) && !(S.settings.start && d < S.settings.start)) { last = d; k++; } // days before your start aren't study days
   return k < n ? null : last;
 };
 
@@ -314,11 +314,14 @@ export const actions = {
     st.revs = p.revs;
     st.speed = p.speed;
     st.planBy = 'set';
-    if (E.frTo && E.frTo < st.exam) st.target = E.frTo;
+    // The first-read target and the revision dates come from the same run, so they always agree:
+    // the first read by its date (or the day before the exam when it runs late), each revision after it.
+    st.target = E.frTo && E.frTo < st.exam ? E.frTo : addDays(st.exam, -1);
     st.road ||= {};
     st.roadDates = {};
     for (let i = 1; i <= MAX_REVS; i++) st.road[`r${i}`] = p.hours;
-    for (const r of E.revs) if (r.i <= p.revs && r.to) st.roadDates[r.k] = r.to;
+    let last = st.target;
+    for (const r of [...E.revs].sort((a, b) => a.i - b.i)) if (r.i <= p.revs && r.to && r.to > last && r.to < st.exam) { st.roadDates[r.k] = r.to; last = r.to; }
     delete S.ui.frWhat;
     save();
     toast(`Plan synced: ${srcName(nextSrc)} · ${p.hours}h/day · ${plural(p.revs, 'rev')}`, () => {

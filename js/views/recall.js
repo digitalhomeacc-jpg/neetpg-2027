@@ -4,7 +4,7 @@
 // "Fact: answer" (or —, =, →) splits into a question and its answer; anything else asks you to say
 // the fact from its topic. Schedules live in S.recall[cardId] = { due, iv, n, l, last }.
 import { S, BY, REASONS, save, today, addDays, h, plural, subjDot, fmtDay } from '../core.js';
-import { sectionH, toast } from '../ui.js';
+import { sectionH, toast, closeSheet } from '../ui.js';
 
 const reasonName = Object.fromEntries(REASONS);
 const MAX = 20;          // cards in one sitting
@@ -30,7 +30,7 @@ export function cards(subj = null) {
     const [q, a] = split(x.note);
     out.push({ id: 'm:' + x.id, kind: 'mistake', q, a, topic: x.video ? BY[x.video]?.title || '' : '', subj: x.subject || BY[x.video]?.subject || '', made: x.date || today(), why: reasonName[x.reason] || '' });
   }
-  return subj ? out.filter(c => c.subj === subj) : out;
+  return subj ? out.filter(c => (c.subj || 'Other') === subj) : out; // 'Other': cards with no subject
 }
 const dueOn = c => S.recall?.[c.id]?.due || addDays(c.made, 1);
 export function due(subj = null, d = today()) { return cards(subj).filter(c => dueOn(c) <= d).sort((a, b) => dueOn(a).localeCompare(dueOn(b)) || a.id.localeCompare(b.id)); }
@@ -108,6 +108,7 @@ export function view() {
 
 export const actions = {
   'recall-go': el => {
+    closeSheet(); // started from a sheet (Today's card menu): it goes, the cards come up
     start(el?.dataset?.subj || null);
     if (!S.ui.rc.ids.length) { S.ui.rc = null; toast('Nothing due right now'); return; }
     if (S.ui.tab !== 'recall') { S.ui.recallBack = S.ui.tab; S.ui.tab = 'recall'; return 'enter'; }

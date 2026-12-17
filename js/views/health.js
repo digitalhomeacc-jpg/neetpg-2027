@@ -51,6 +51,8 @@ export function numOrder(text, at) {
 }
 export function parseWhen(s, order) {
   s = String(s || '').trim().replace(/\u202f|\u00a0/g, ' ');
+  // 2026-12-17 07:30(:00), with a space: the phone's local time.
+  const y4 = s.match(/^(\d{4})-(\d{2})-(\d{2})\s+(\d{1,2}):(\d{2})/); if (y4) return new Date(+y4[1], +y4[2] - 1, +y4[3], +y4[4], +y4[5]).getTime();
   if (!s) return NaN;
   if (/^\d{4}-\d{2}-\d{2}T/.test(s)) return Date.parse(s);
   const n = s.match(NUM_RE);
@@ -71,13 +73,15 @@ export function parseWhen(s, order) {
   hh = +hh; if (ap) { const pm = /p/i.test(ap); if (pm && hh < 12) hh += 12; if (!pm && hh === 12) hh = 0; }
   return new Date(+y, mi, day, hh, +mm).getTime();
 }
+const YMD_RE = /\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2}(?::\d{2})?/g;
 // Every date in a list, however it was joined (commas, new lines, spaces).
 const ISO_RE = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?/g;
 const MED_RE = /\d{1,2}[\s\-/.]+[A-Za-z]{3}[A-Za-z]*\.?[\s\-/.,]+\d{4},?\s+(?:at\s+)?\d{1,2}[:.]\d{2}(?:[:.]\d{2})?\s*(?:[ap]\.?m\.?)?|[A-Za-z]{3}[A-Za-z]*\.?\s+\d{1,2},?\s+\d{4},?\s+(?:at\s+)?\d{1,2}[:.]\d{2}(?:[:.]\d{2})?\s*(?:[ap]\.?m\.?)?/gi;
 export function listWhens(s, order) {
   s = String(s || '').replace(/\u202f|\u00a0/g, ' ');
   const iso = s.match(ISO_RE);
-  const parts = iso && iso.length ? iso : (s.match(MED_RE) || s.match(new RegExp(NUM_RE.source, 'gi')) || []);
+  const ymd = iso && iso.length ? null : s.match(YMD_RE);
+  const parts = iso && iso.length ? iso : ymd && ymd.length ? ymd : (s.match(MED_RE) || s.match(new RegExp(NUM_RE.source, 'gi')) || []);
   const bits = s.split(/[,;\n]+/).map(x => x.trim()).filter(Boolean);
   return { list: parts.map(x => parseWhen(x, order)), found: parts.length, guess: bits[0] || '' };
 }

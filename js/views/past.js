@@ -77,7 +77,7 @@ export function pastDays() {
 // cap (what 6h of watching covers at your pace).
 const spread = (left, days) => days ? `${hrs(left)} of video over ${plural(days, 'study day')}` : `${hrs(left)} of video left after the deadline, at most ${mins(overCap(metrics().planSpeed))} a day`;
 // Whole-minute figures, so a change shown is exactly the difference of the two figures shown.
-const r0 = x => Math.round(x);
+const r0 = x => Number.isFinite(+x) ? Math.round(+x) : 0; // no days left (or none yet) is 0, never NaN on screen
 function itemRow(it) {
   if (it.type === 'session') return `<li class="item past-it"><span class="rbadge" style="--h:200">${(KIND[it.s.kind] || 'Study').slice(0, 2)}</span>
     <div class="grow"><div class="t">${h(KIND[it.s.kind] || 'Study')}</div><div class="s num">${mins(it.s.m)}${it.s.t ? ` · ended ${new Date(it.s.t).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}` : ''}</div></div>
@@ -258,7 +258,7 @@ export function view() {
       : `${!ch ? '±0' : `${ch > 0 ? '▲' : '▼'} ${mins(Math.abs(ch))}`}<small>need ${mins(n1)}/day</small>`;
     let story = '';
     if (r.today && !r.rest) story = `<p class="small">Started needing <b>${mins(n0)}</b> (${spread(r.left0, r.days0)}) · ${w ? `Watched <b>${mins(w)}</b> so far.` : '0m watched yet.'} ${r.days0 > 1 ? `Ending here leaves <b>${mins(n1)}/day</b> (${dm(ch)}).` : ''}</p>`;
-    else if (r.rest) story = `<p class="small">Rest day (not counted) · need stays <b>${mins(n1)}/day</b>.${w ? ` Watched ${mins(w)} → −${dm(ch).replace('−', '')}/day.` : ''}</p>`;
+    else if (r.rest) story = `<p class="small">Rest day (not counted) · need stays <b>${mins(n1)}/day</b>.${w ? ` Watched ${mins(w)} → ${Math.abs(ch) < 0.5 ? 'need unchanged' : `${dm(ch)}/day`}.` : ''}</p>`;
     else {
       const gap = n0 - w;
       story = `<div class="wl-steps small">
@@ -344,7 +344,8 @@ export const actions = {
     if (!(n >= 1) && !(blank && x.m == null)) { toast('Enter the minutes it took'); return; }
     const was = { ...x };
     x.d = d; if (!blank) x.m = n; if (x.t && d !== was.d) delete x.t;
-    save(); closeSheet(); toast('Saved. Every number has been updated.', () => { S.progress[ed.id][ed.k] = was; save(); });
+    const id = ed.id, k = ed.k; // the undo puts back this pass, whatever's open by then
+    save(); closeSheet(); toast('Saved. Every number has been updated.', () => { (S.progress[id] ||= {})[k] = was; save(); });
   },
   'pd-del-p': () => {
     const p = S.progress[ed.id], was = p[ed.k], id = ed.id, k = ed.k;
@@ -359,8 +360,10 @@ export const actions = {
     if (!d || d > today()) { toast('Pick a day up to today'); return; }
     if (!(n >= 1 && n <= 1440)) { toast('Enter the minutes (1–1440)'); return; }
     const s = { ...ed.s, d, m: n };
+    if (!ed.isNew && s.t && d !== S.sessions.find(x => x.id === s.id)?.d) delete s.t; // its end time belonged to the old day
+    const was = ed.isNew ? null : S.sessions.find(x => x.id === s.id) || null; // before it changes, for Undo
     if (ed.isNew) S.sessions.push(s); else S.sessions = S.sessions.map(x => x.id === s.id ? s : x);
-    save(); closeSheet(); toast(ed.isNew ? `Added ${mins(n)} on ${fmtDay(d)}` : 'Saved');
+    save(); closeSheet(); toast(ed.isNew ? `Added ${mins(n)} on ${fmtDay(d)}` : 'Saved', () => { S.sessions = was ? S.sessions.map(x => x.id === s.id ? was : x) : S.sessions.filter(x => x.id !== s.id); save(); });
   },
   'pd-del-s': () => {
     const s = S.sessions.find(x => x.id === ed.s.id);

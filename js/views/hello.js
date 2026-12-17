@@ -2,6 +2,7 @@
 // the day ahead and the quote of the day. Tap anywhere to begin on Today.
 import { S, metrics, today, dayDiff, h, mins, plural, fmtDayLong, nextExam, exams } from '../core.js';
 import { QUOTES, quoteIndex } from '../quotes.js';
+import { closeSheet } from '../ui.js';
 
 let open = false, hiddenAt = 0;
 const root = () => document.getElementById('hello-root');
@@ -22,7 +23,7 @@ function body() {
   return `<div class="pgw-card">
     <div class="pgw-date">${fmtDayLong(t)}</div>
     <h1 class="pgw-hi">${greeting()}${name ? `,<br><span>${h(name)}</span>` : ''}</h1>
-    <div class="pgw-count">${toExam ? `<b class="num">${toExam}</b><span>${toExam === 1 ? 'day' : 'days'} to ${h(nx.name)}</span>` : `<b>Today</b><span>${h(nx.name)}</span>`}</div>${later.length ? `<div class="pgw-later small">${later.map(x => `${h(x.name || 'Exam')} in ${dayDiff(t, x.date)} days`).join(' · ')}</div>` : ''}
+    <div class="pgw-count">${toExam > 0 ? `<b class="num">${toExam}</b><span>${toExam === 1 ? 'day' : 'days'} to ${h(nx.name)}</span>` : toExam < 0 ? `<b>Done</b><span>${h(nx.name)} was ${plural(-toExam, 'day')} ago · set your next exam in Settings</span>` : `<b>Today</b><span>${h(nx.name)}</span>`}</div>${later.length ? `<div class="pgw-later small">${later.map(x => `${h(x.name || 'Exam')} in ${dayDiff(t, x.date)} days`).join(' · ')}</div>` : ''}
     <ul class="pgw-today">
       <li><span class="hi-ic">🎯</span><span>${m.restToday ? 'Rest day today. Revisions only if you feel like it.' : m.beforeStart ? `Your plan starts on ${fmtDayLong(st.start)}.` : doneToday ? '<b>Today’s new videos are done.</b> Anything more is a head start.' : m.target > 0 ? `<b>${mins(left)}</b> of new videos today` : 'WOR is watched: no new videos left'}</span></li>
       <li><span class="hi-ic">🧠</span><span>${m.due.length ? `<b>${plural(m.due.length, 'revision')}</b> due` : 'No revisions due'}</span></li>
@@ -64,6 +65,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
   // Back after half an hour or more feels like a fresh start.
   if (hiddenAt && Date.now() - hiddenAt > 30 * 60 * 1000 && startScreen()) {
+    closeSheet(); // a fresh start on Today, without last session's sheet over it
     document.dispatchEvent(new Event('pg27:render'));
     showHello();
   }

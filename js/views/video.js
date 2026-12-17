@@ -9,7 +9,9 @@ import { getPack, countFor } from './pyt.js';
 let ctx = null; // { id, kind, speed, date }
 
 function body() {
-  const v = BY[ctx.id], p = prog(v.id), isBtr = v.src === 'btr';
+  const v = BY[ctx?.id];
+  if (!v) return '<h3>Not in your list</h3><div class="sub">This lecture was removed (here or on another device).</div><button class="btn block" data-act="close">Close</button>';
+  const p = prog(v.id), isBtr = v.src === 'btr';
   const head = `<h3>${h(v.title)}</h3>
     <div class="sub num">${subjDot(v.subject)}${h(v.subject)}${isBtr ? ' · CoreBTR' : v.block != null ? ` · Block ${v.block}` : ''} · <button class="link num" data-act="vs-rt">${mins(v.mins)} runtime${S.runtimes[v.id] ? ' (corrected)' : ''} ✎</button></div>
     ${ctx.rt ? `<div class="field rt-edit"><label for="vs-rt">Runtime in ${isBtr ? 'CoreBTR' : 'Marrow'} (minutes)</label>
@@ -91,7 +93,7 @@ function body() {
 export function openMark(id) { ctx = { id, kind: 'mark', speed: S.settings.speed, date: today() }; openSheet(body); }
 export function openVideo(id) { ctx = { id, kind: 'detail', speed: S.settings.speed, editK: null }; openSheet(body); }
 
-export const actions = {
+const ACTS = {
   'vs-rt': () => { ctx.rt = true; ctx.rtVal = null; return () => document.getElementById('vs-rt')?.select(); },
   'vs-rt-cancel': () => { ctx.rt = false; },
   'vs-rt-save': () => {
@@ -139,7 +141,9 @@ export const actions = {
     const d = document.getElementById('vs-rev-date').value || today();
     if (!(m >= 1 && m <= 600)) { toast('Enter the minutes spent revising (1–600)'); return; }
     if (d > today()) { toast("That day hasn't come yet"); return; }
-    if (S.progress[id]?.fr?.d && d < S.progress[id].fr.d) { toast(`Revision date can't be before first watch (${fmtDay(S.progress[id].fr.d)})`); return; }
+    // Not before the pass it follows (R2 after R1, R1 after the first watch).
+    const ks = Object.keys(PLABEL), pk = ks[ks.indexOf(k) - 1], pd = pk && S.progress[id]?.[pk]?.d;
+    if (pd && d < pd) { toast(`${PLABEL[k]} can't be before ${pk === 'fr' ? 'the first watch' : PLABEL[pk]} (${fmtDay(pd)})`); return; }
     (S.progress[id] ||= {})[k] = { d, m, ...(d === today() ? { t: new Date().toISOString() } : {}) };
     ctx.logK = null; save();
     toast(`${PLABEL[k]} logged for ${v.title} (${mins(m)})`, () => { delete S.progress[id][k]; save(); });
@@ -158,12 +162,18 @@ export const actions = {
   },
   'vs-mistake': () => openMistake({ video: ctx.id, subject: BY[ctx.id].subject }),
 };
+// Every action on this sheet needs its lecture: one deleted meanwhile does nothing (the sheet says so).
+const NEEDS = new Set(Object.keys(ACTS).filter(k => k.startsWith('vs-')));
+export const actions = Object.fromEntries(Object.entries(ACTS).map(([k, f]) => [k, NEEDS.has(k) ? (...a) => (ctx && BY[ctx.id] ? f(...a) : undefined) : f]));
 
-let noteTimer;
+let noteTimer, pendingNote = null;
+const writeNote = () => { clearTimeout(noteTimer); const x = pendingNote; pendingNote = null; if (!x) return; if (x.val.trim()) S.notes[x.id] = x.val; else delete S.notes[x.id]; save(); };
 export function onInput(e) {
   if (e.target.id !== 'v-notes' || !ctx) return false;
-  const id = ctx.id, val = e.target.value;
-  clearTimeout(noteTimer);
-  noteTimer = setTimeout(() => { if (val.trim()) S.notes[id] = val; else delete S.notes[id]; save(); }, 500);
+  pendingNote = { id: ctx.id, val: e.target.value };
+  clearTimeout(noteTimer); noteTimer = setTimeout(writeNote, 500);
   return true;
 }
+// Closing the sheet (or the page going away) within half a second of typing keeps the last words.
+export function onSheetClose() { writeNote(); }
+addEventListener('pagehide', writeNote);

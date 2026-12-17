@@ -2,6 +2,7 @@
 // Nothing has to remember to log itself: after each redraw we compare the saved state
 // with the last snapshot and record what's different.
 import { S, BY, PASSES, PLABEL, REASONS, TEST_TYPES, FOCUS_KINDS, testScore, uid, save, fmtDay, sp, h, iso } from './core.js';
+import { closeSheet } from './ui.js';
 
 const MAX = 5000;
 const reasonName = Object.fromEntries(REASONS);
@@ -166,6 +167,6 @@ export function view() {
 
 export const actions = {
   'history': () => { S.ui.histBack = S.ui.tab; S.ui.tab = 'history'; S.ui.histKey = null; return 'enter'; },
-  'hist-open': el => { S.ui.histKey = el.dataset.v; S.ui.histFromList = S.ui.tab === 'history'; if (S.ui.tab !== 'history') S.ui.histBack = S.ui.tab; S.ui.tab = 'history'; return 'enter'; },
+  'hist-open': el => { closeSheet(); S.ui.histKey = el.dataset.v; S.ui.histFromList = S.ui.tab === 'history'; if (S.ui.tab !== 'history') S.ui.histBack = S.ui.tab; S.ui.tab = 'history'; return 'enter'; },
   'hist-filter': el => { S.ui.histFilter = el.dataset.v; },
 };

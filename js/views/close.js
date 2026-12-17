@@ -63,13 +63,13 @@ function sheet() {
 export const actions = {
   'close-open': el => { const d = el?.dataset?.d || today(), was = S.closes?.[d]; cx = { d, b: [...(was?.b || [])], note: was?.note || '' }; openSheet(sheet); },
   'close-b': el => {
-    cx.note = document.getElementById('cl-note')?.value || cx.note;
+    cx.note = document.getElementById('cl-note')?.value ?? cx.note; /* a cleared note stays cleared */
     const k = el.dataset.v;
     // "Nothing: good day" and the blockers exclude each other.
     if (k === 'none') cx.b = cx.b.includes('none') ? [] : ['none'];
     else cx.b = cx.b.includes(k) ? cx.b.filter(x => x !== k) : [...cx.b.filter(x => x !== 'none'), k];
   },
-  'close-plan': el => { cx.note = document.getElementById('cl-note')?.value || cx.note; import('./planner.js').then(p => p.openPlanner(el.dataset.v)); },
+  'close-plan': el => { cx.note = document.getElementById('cl-note')?.value ?? cx.note; /* a cleared note stays cleared */ import('./planner.js').then(p => p.openPlanner(el.dataset.v)); },
   'close-save': () => {
     const d = cx.d, note = (document.getElementById('cl-note')?.value || '').trim(), was = S.closes?.[d];
     S.closes ||= {};

@@ -132,7 +132,7 @@ export function bestHours() {
   const max = Math.max(...bands.map(b => b.m));
   const top = bands.map((b, i) => ({ i, m: b.m })).sort((a, b) => b.m - a.m)[0];
   const recall = bands.map((b, i) => ({ i, q: b.qn >= 2 ? b.q / b.qn : 0 })).filter(x => x.q).sort((a, b) => b.q - a.q)[0];
-  const lab = i => { const s = i * 2; return `${s % 12 || 12}${s < 12 ? 'am' : 'pm'}`; };
+  const lab = i => { const s = (i * 2) % 24; return `${s % 12 || 12}${s < 12 ? 'am' : 'pm'}`; };
   return `<section class="card"><div class="hours">${bands.map((b, i) => `<div class="hr"><span class="hb2" style="height:${max ? Math.max(2, (b.m / max) * 100) : 2}%"></span><span class="hl2">${i % 2 ? '' : lab(i)}</span></div>`).join('')}</div>
     <p class="small" style="margin:10px 0 0">You study most between <b>${lab(top.i)}–${lab(top.i + 1)}</b>${recall ? `, and recall best when revising around <b>${lab(recall.i)}</b>` : ''}. Put the hardest subjects there.</p></section>`;
 }

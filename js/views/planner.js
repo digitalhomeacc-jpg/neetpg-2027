@@ -109,7 +109,8 @@ export const actions = {
     const id = el.dataset.id;
     // A lecture lives on one day: adding it here takes it off any other day.
     for (const d of Object.keys(S.plan)) if (d !== ctx.date) { S.plan[d] = S.plan[d].filter(x => x !== id); if (!S.plan[d].length) delete S.plan[d]; }
-    list().push(id); tidy();
+    if (!list().includes(id)) list().push(id); // a double tap doesn't add it twice
+    tidy();
   },
   'pl-remove': el => { S.plan[ctx.date] = list().filter(x => x !== el.dataset.id); tidy(); },
   'pl-up': el => { const l = list(), i = l.indexOf(el.dataset.id); if (i > 0) [l[i - 1], l[i]] = [l[i], l[i - 1]]; tidy(); },
@@ -117,6 +118,7 @@ export const actions = {
   'pl-fill': () => {
     const m = metrics(), target = needed(m, ctx.date).newMins || 60, l = list(), d = ctx.date, was = [...l];
     let real = covered(m, ctx.date, l);
+    if (real >= target) { toast('Already filled: nothing left to add'); return; } // the day already has its share
     const taken = new Set(Object.values(S.plan).flat());
     const pool = VIDS.filter(v => !prog(v.id).fr && !taken.has(v.id) && (!ctx.subject || v.subject === ctx.subject));
     for (const v of pool) {
