@@ -312,7 +312,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && sheetOpen(
 // redrawing would replace it, closing an open time wheel or keyboard under your finger. They run
 // as soon as you leave the field.
 let deferred = false;
-const busyField = () => { const a = document.activeElement; return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.closest('#sheet-root, #view')); };
+const busyField = () => { const a = document.activeElement; return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.closest('#sheet-root, #view, #focus-root')); };
 document.addEventListener('pg27:render', () => { if (busyField()) { deferred = true; return; } render(); });
 document.addEventListener('pg27:sheetclose', e => { for (const m of MODULES) m.onSheetClose?.(e.detail); });
 document.addEventListener('focusout', () => { if (deferred) setTimeout(() => { if (deferred && !busyField()) { deferred = false; render(); } }, 0); });

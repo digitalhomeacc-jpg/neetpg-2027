@@ -91,7 +91,8 @@ const plain = x => !!x && typeof x === 'object' && !Array.isArray(x);
 // Changed on both sides (a day's blocks edited here and there): merged a level deeper, so both
 // edits stay; only the very same field changed on both goes to this device.
 function deep3(mine, theirs, base, depth) {
-  if (base === undefined) return theirs !== undefined ? theirs : mine;
+  // New on both sides since the last sync (a day both devices started): keys from both, not one side's.
+  if (base === undefined) return depth < 3 && plain(mine) && plain(theirs) ? dict3(mine, theirs, {}, false, depth + 1) : theirs !== undefined ? theirs : mine;
   if (same(mine, base)) return theirs;
   if (same(theirs, base) || same(mine, theirs)) return mine;
   if (depth < 3 && plain(mine) && plain(theirs)) return dict3(mine, theirs, plain(base) ? base : {}, false, depth + 1);

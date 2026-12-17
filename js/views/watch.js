@@ -56,7 +56,7 @@ function tick() {
   }
   const e = elapsed(), expect = (BY[w.id]?.mins || 0) / pace() * 60;
   const c = document.getElementById('w-clock'); if (c) c.textContent = clock(e);
-  const bar = document.getElementById('w-bar'); if (bar) bar.style.strokeDashoffset = 2 * Math.PI * 48 * (1 - Math.min(1, e / expect));
+  const bar = document.getElementById('w-bar'); if (bar) bar.style.strokeDashoffset = 2 * Math.PI * 48 * (1 - (expect > 0 ? Math.min(1, e / expect) : 0)); // its video gone: no 0/0
   const pill = document.getElementById('watch-pill-time'); if (pill) pill.textContent = w.phase === 'ready' ? '' : clock(e);
 }
 // The lecture is filed under the day its timer started (not the day the countdown began).
@@ -87,7 +87,7 @@ clearInterval(ticker); ticker = setInterval(tick, 500);
 
 export function watchPill() {
   const w = S.watch; if (!w) return '';
-  if (!BY[w.id]) { S.watch = null; return ''; } // its video was deleted (or another device removed it)
+  if (!BY[w.id]) { S.watch = null; save(); return ''; } // its video was deleted (or another device removed it)
   return `<button class="focus-pill" data-act="watch-open"><span class="pulse"></span><span class="grow">${w.phase === 'ready' ? 'Getting ready: ' : 'Watching: '}${h(BY[w.id].title)}${w.running === false ? ' (paused)' : ''}</span><span class="num" id="watch-pill-time">${w.phase === 'run' ? clock(elapsed()) : ''}</span></button>`;
 }
 
