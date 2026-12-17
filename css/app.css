@@ -324,6 +324,9 @@ body.scrolled .navbar {
 .check.on svg { opacity: 1; stroke-dashoffset: 0; }
 .check.sm { width: 23px; height: 23px; }
 .check.sm svg { width: 13px; height: 13px; }
+/* Rows ticked only from their circle: give the circle a finger-sized hit area. */
+[data-act] > .check { position: relative; }
+[data-act] > .check::after { content: ''; position: absolute; inset: -10px -8px -10px -12px; border-radius: 50%; }
 
 .bar-line { height: 6px; border-radius: 99px; background: var(--ring-track); overflow: hidden; }
 .bar-line > i { display: block; height: 100%; background: var(--grad); border-radius: 99px; transition: width .5s var(--ease-spring); }

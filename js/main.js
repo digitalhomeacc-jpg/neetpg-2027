@@ -212,11 +212,19 @@ document.addEventListener('animationend', e => {
   if (e.animationName === 'rowGlow') e.target.classList.remove('row-changed');
 });
 
+// A row with a tick circle is ticked only from its circle, so a tap meant to scroll or read
+// never marks a goal or a checklist line done. The circle has a wider invisible hit area (CSS).
+let tickHint = 0;
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
   if (!el) return;
   const fn = ACTIONS[el.dataset.act];
   if (!fn) return;
+  if (el.querySelector(':scope > .check') && !e.target.closest('.check')) {
+    e.preventDefault();
+    if (Date.now() - tickHint > 8000) { tickHint = Date.now(); toast('Tap the circle to tick it'); }
+    return;
+  }
   const r = fn(el, e);
   save();
   const isNav = r === 'enter' || r === 'push' || r === 'pop';
@@ -226,17 +234,35 @@ document.addEventListener('click', e => {
   if (typeof r === 'function') r();
 });
 
-document.addEventListener('change', e => {
+function runChange(e) {
   for (const m of MODULES) {
     const r = m.onChange?.(e);
     if (r === 'sheet') { renderSheet(); return; }
     if (r) { render(); return; }
   }
   if (e.target.id === 'whatif') render();
+}
+// Date and time pickers: iOS fires change while the wheel is still turning, and the redraw that
+// follows closed the picker or kept a half-picked date. A picker's value is taken once, when it
+// closes (or on a change that comes after it closed), and never twice for the same value.
+const PICK = 'input[type="date"],input[type="time"],input[type="datetime-local"],input[type="month"]';
+const isPick = el => el instanceof HTMLInputElement && el.matches(PICK);
+const TOOK = new WeakMap();
+function takePick(el) {
+  if (!el.isConnected || TOOK.get(el) === el.value) return;
+  TOOK.set(el, el.value);
+  runChange({ target: el, type: 'change' });
+}
+document.addEventListener('focusin', e => { if (isPick(e.target)) TOOK.set(e.target, e.target.value); });
+document.addEventListener('focusout', e => { if (isPick(e.target) && TOOK.has(e.target)) takePick(e.target); });
+document.addEventListener('change', e => {
+  if (isPick(e.target)) { if (document.activeElement !== e.target) takePick(e.target); return; }
+  runChange(e);
 });
 
 let qTimer;
 document.addEventListener('input', e => {
+  if (isPick(e.target)) return;
   // Searches redraw only their results, so the keyboard stays open while typing.
   if (e.target.id === 'q') {
     S.ui.q = e.target.value;
