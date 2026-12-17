@@ -236,11 +236,12 @@ export function syncSegs(root = document) {
 }
 
 /* ---------- bottom sheet ---------- */
-let sheetFn = null;
-export function openSheet(fn) {
+let sheetFn = null, sheetGuard = null, dismissing = false;
+export function openSheet(fn, opts = {}) {
   const existing = document.querySelector('#sheet-root .sheet:not(.leave):not(.gone)');
   const prev = sheetFn, swap = !!existing && sheetFn && sheetFn !== fn;
   sheetFn = fn;
+  sheetGuard = typeof opts?.guard === 'function' ? opts.guard : null;
   if (prev && prev !== fn) document.dispatchEvent(new CustomEvent('pg27:sheetclose', { detail: prev }));
   if (swap) {
     const content = existing.querySelector('.sheet-content');
@@ -258,7 +259,7 @@ export function openSheet(fn) {
 }
 export function closeSheet() {
   const prev = sheetFn;
-  sheetFn = null; document.body.classList.remove('locked');
+  sheetFn = null; sheetGuard = null; document.body.classList.remove('locked');
   if (prev) document.dispatchEvent(new CustomEvent('pg27:sheetclose', { detail: prev }));
   const root = document.getElementById('sheet-root'), sh = root.querySelector('.sheet');
   if (!sh || matchMedia('(prefers-reduced-motion: reduce)').matches) { root.innerHTML = ''; return; }
@@ -268,6 +269,19 @@ export function closeSheet() {
   sh.classList.remove('enter'); sh.classList.add('leave');
   root.querySelectorAll('[data-act]').forEach(el => el.removeAttribute('data-act'));
   setTimeout(() => { if (!sheetFn && root.querySelector('.sheet.leave')) root.innerHTML = ''; }, 280);
+}
+export async function dismissSheet() {
+  if (!sheetFn || dismissing) return false;
+  const g = sheetGuard ? sheetGuard() : null;
+  if (g) {
+    dismissing = true;
+    const ok = await askConfirm(g);
+    dismissing = false;
+    if (!ok) return false;
+  }
+  closeSheet();
+  document.dispatchEvent(new Event('pg27:render'));
+  return true;
 }
 export const sheetOpen = () => !!sheetFn;
 export function renderSheet(first = false) {
@@ -335,8 +349,16 @@ function dragToClose(sh, scrim) {
     sh.classList.remove('dragging');
     if (!wasEngaged) return;
     if (d > 95 || (d > 28 && v > 0.55)) {
+      if (sheetGuard && sheetGuard()) {
+        sh.style.transition = 'transform .36s var(--ease-spring, cubic-bezier(.22, 1, .36, 1))';
+        sh.style.transform = '';
+        if (scrim) { scrim.style.transition = 'opacity .25s ease'; scrim.style.opacity = ''; }
+        snapTimer = setTimeout(() => { sh.style.transition = ''; if (scrim) scrim.style.transition = ''; }, 360);
+        dismissSheet();
+        return;
+      }
       const root = document.getElementById('sheet-root'), prev = sheetFn;
-      sheetFn = null;
+      sheetFn = null; sheetGuard = null;
       document.body.classList.remove('locked');
       if (prev) document.dispatchEvent(new CustomEvent('pg27:sheetclose', { detail: prev }));
       root.querySelectorAll('[data-act]').forEach(el => el.removeAttribute('data-act'));
@@ -425,3 +447,105 @@ export const more = (id, label, html) => !String(html).trim() ? '' : `<div class
 // A compact grid of shortcuts: [act, icon, label, extra attributes].
 export const tools = items => `<div class="tools">${items.map(([act, ic, label, attrs = '']) => `<button class="tool" data-act="${act}" ${attrs}><span class="tool-i">${ic}</span><span class="tool-l">${label}</span></button>`).join('')}</div>`;
 export const sectionH = (title, aside = '') => `<div class="section-h"><h2>${title}</h2>${aside ? `<span class="aside">${aside}</span>` : ''}</div>`;
+
+/* ---------- in-app OLED confirm / prompt dialogs ---------- */
+let dlgResolve = null, dlgValidate = null, dlgRoot = null, dlgCancelVal = false;
+const ensureDlgRoot = () => {
+  if (dlgRoot && dlgRoot.isConnected) return dlgRoot;
+  dlgRoot = document.getElementById('dialog-root');
+  if (!dlgRoot) {
+    dlgRoot = document.createElement('div');
+    dlgRoot.id = 'dialog-root';
+    document.body.appendChild(dlgRoot);
+  }
+  if (!dlgRoot._bound) {
+    dlgRoot._bound = true;
+    dlgRoot.addEventListener('click', e => {
+      const btn = e.target.closest('[data-dlg]');
+      if (!btn) return;
+      e.stopPropagation();
+      if (btn.dataset.dlg === 'cancel') { closeDialog(dlgCancelVal); return; }
+      if (btn.dataset.dlg === 'ok') submitDialog();
+    });
+    dlgRoot.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && e.target?.matches?.('#dlg-input')) { e.preventDefault(); submitDialog(); }
+    });
+  }
+  return dlgRoot;
+};
+function submitDialog() {
+  const inp = dlgRoot?.querySelector('#dlg-input');
+  if (inp) {
+    const val = inp.value;
+    if (dlgValidate) {
+      const err = dlgValidate(val);
+      if (err) {
+        const em = dlgRoot.querySelector('.dlg-err');
+        if (em) em.textContent = err;
+        haptic('cap');
+        inp.focus();
+        return;
+      }
+    }
+    closeDialog(val);
+    return;
+  }
+  closeDialog(true);
+}
+export const dialogOpen = () => !!dlgResolve;
+export function closeDialog(val = dlgCancelVal) {
+  const res = dlgResolve;
+  dlgResolve = null; dlgValidate = null;
+  if (dlgRoot) {
+    const sh = dlgRoot.querySelector('.dlg-sheet'), sc = dlgRoot.querySelector('.dlg-scrim');
+    if (sh && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      sh.classList.add('leave');
+      sc?.classList.add('leave');
+      setTimeout(() => { if (!dlgResolve && dlgRoot) dlgRoot.innerHTML = ''; }, 240);
+    } else {
+      dlgRoot.innerHTML = '';
+    }
+  }
+  if (res) res(val);
+}
+function showDialog({ title, body = '', ok = 'Confirm', cancel = 'Cancel', danger = false, input = null, cancelVal = false, validate = null }) {
+  if (dlgResolve) closeDialog(dlgCancelVal);
+  const root = ensureDlgRoot();
+  dlgCancelVal = cancelVal;
+  dlgValidate = validate;
+  const bodyHtml = body ? `<p class="dlg-body">${String(body).split('\n').map(l => h(l)).join('<br>')}</p>` : '';
+  const inputHtml = input ? `<div class="dlg-field"><input id="dlg-input" class="inp dlg-in" type="${h(input.type || 'text')}"${input.inputmode ? ` inputmode="${h(input.inputmode)}"` : ''}${input.min != null ? ` min="${h(input.min)}"` : ''}${input.max != null ? ` max="${h(input.max)}"` : ''}${input.step != null ? ` step="${h(input.step)}"` : ''}${input.placeholder ? ` placeholder="${h(input.placeholder)}"` : ''} value="${h(input.value ?? '')}" autocomplete="off"><div class="dlg-err" role="alert"></div></div>` : '';
+  root.innerHTML = `<div class="dlg-scrim" data-dlg="cancel"></div>
+    <div class="dlg-sheet" role="alertdialog" aria-modal="true" aria-label="${h(title || 'Confirm')}">
+      <div class="grab-area"><div class="grab"></div></div>
+      ${title ? `<h3 class="dlg-title">${h(title)}</h3>` : ''}
+      ${bodyHtml}${inputHtml}
+      <div class="dlg-acts">
+        <button type="button" class="btn" data-dlg="cancel">${h(cancel)}</button>
+        <button type="button" class="btn ${danger ? 'dlg-danger' : 'primary'}" data-dlg="ok">${h(ok)}</button>
+      </div>
+    </div>`;
+  if (input) {
+    setTimeout(() => {
+      const inp = root.querySelector('#dlg-input');
+      if (inp) { inp.focus(); inp.select?.(); }
+    }, 60);
+  }
+  return new Promise(resolve => { dlgResolve = resolve; });
+}
+export function askConfirm(opts) {
+  const o = typeof opts === 'string' ? { title: 'Confirm', body: opts } : opts;
+  return showDialog({ ...o, cancelVal: false });
+}
+export function askPrompt(opts) {
+  const { validate, ...rest } = opts || {};
+  return showDialog({
+    title: rest.title || 'Enter value',
+    body: rest.body || '',
+    ok: rest.ok || 'Save',
+    cancel: rest.cancel || 'Cancel',
+    cancelVal: null,
+    validate: typeof validate === 'function' ? validate : null,
+    input: { type: rest.type || 'text', inputmode: rest.inputmode || '', min: rest.min, max: rest.max, step: rest.step, placeholder: rest.placeholder || '', value: rest.value ?? '' },
+  });
+}

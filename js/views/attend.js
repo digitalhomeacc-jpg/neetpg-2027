@@ -5,7 +5,7 @@
 // internship, counted as present (no extension). Leaves beyond that limit and any unapproved missed
 // days extend the internship day-for-day, in that posting.
 import { S, save, today, addDays, parse, fmtDow, fmtDay, h, plural, mins, shiftsOf, shiftMins, dutyHours } from '../core.js';
-import { openSheet, closeSheet, toast } from '../ui.js';
+import { openSheet, closeSheet, toast, haptic } from '../ui.js';
 
 const hhmm = s => +String(s).slice(0, 2) * 60 + +String(s).slice(3, 5);
 const pad = m => { m = ((m % 1440) + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
@@ -65,7 +65,7 @@ function mark(d, s, extra = {}, quiet = false) {
   S.attend = S.attend || {};
   S.attend[d] = { s, at: Date.now(), src: 'tap', ...extra };
   save();
-  if (quiet) return;
+  if (quiet) { haptic('log'); return; }
   const sm = summary(), [em, name] = STATES[s];
   const tail = s === 'leave'
     ? ` · ${sm.leaves} of ${sm.limit} allowed leaves${sm.leaveOver ? ` (+${sm.leaveOver} over)` : ''}`
@@ -233,7 +233,7 @@ export const actions = {
     toast(`🏠 Off duty at ${ampm(nm)} · ${mins(x.mins)} on duty${freed ? ` · ${mins(freed)} of the shift is yours again` : ''}`, () => { if (was) S.attend[d] = was; else delete S.attend[d]; save(); });
   },
   'att-hours': el => { const d = el.dataset.d; hoursFor = d; back = inSheet(); partWas = { d, a: S.attend?.[d] ? JSON.parse(JSON.stringify(S.attend[d])) : null }; openSheet(hoursSheet); },
-  'att-full': el => { const a = S.attend?.[el.dataset.d]; if (a) { delete a.from; delete a.to; save(); } openSheet(hoursSheet); },
+  'att-full': el => { const a = S.attend?.[el.dataset.d]; if (a) { delete a.from; delete a.to; save(); } haptic('log'); openSheet(hoursSheet); },
   'att-done': () => {
     const d = hoursFor; hoursFor = null; const x = hoursOf(d), w = partWas && partWas.d === d ? partWas : null; partWas = null;
     // Undo puts the day back to how it was before "Part of it" (or before the hours were edited).

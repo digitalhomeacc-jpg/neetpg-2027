@@ -3,7 +3,7 @@
 // (js/data-anki.js, made by tools/anki_map.py); the mapping is automatic, so some cards sit
 // under a neighbouring video. Fix those in Anki as you meet them.
 import { S, D, BY, ANKI, ankiOf, pgTag, usePg, prog, save, ankiQuery, h, pctOf, roundTo, plural, fmtDayYear, subjDot, subjHue } from '../core.js';
-import { ICON, sectionH } from '../ui.js';
+import { ICON, sectionH, haptic } from '../ui.js';
 import { chapterCounts } from './pyt.js';
 
 const tagShort = v => pgTag(v).split('::').slice(1).join(' › ').replace(/_/g, ' ');
@@ -221,12 +221,12 @@ export function view() {
 }
 
 export const actions = {
-  'ak-pick': el => { const k = el.dataset.v; pick.off.has(k) ? pick.off.delete(k) : pick.off.add(k); },
-  'ak-all': () => { const v = BY[pick.vid]; const items = pickItems(v); pick.off = pick.off.size ? new Set() : new Set(items.map(x => x.k)); },
-  'ak-susp': el => { pick.susp = el.dataset.v === '1'; },
+  'ak-pick': el => { const k = el.dataset.v; pick.off.has(k) ? pick.off.delete(k) : pick.off.add(k); haptic('log'); },
+  'ak-all': () => { const v = BY[pick.vid]; const items = pickItems(v); pick.off = pick.off.size ? new Set() : new Set(items.map(x => x.k)); haptic('log'); },
+  'ak-susp': el => { pick.susp = el.dataset.v === '1'; haptic('log'); },
   anki: () => { S.ui.ankiBack = S.ui.tab === 'anki' ? S.ui.ankiBack : S.ui.tab; S.ui.tab = 'anki'; return 'enter'; },
   'ak-mode': el => { S.ui.ankiMode = el.dataset.v; },
   'ak-subj-go': el => { S.ui.ankiMode = 'videos'; S.ui.ankiSubj = el.dataset.v; return 'top'; },
   'ak-subj': el => { S.ui.ankiSubj = el.dataset.v; },
-  'ak-tagged': el => { S.settings.ankiTagged = el.checked; save(); },
+  'ak-tagged': el => { S.settings.ankiTagged = el.checked; save(); haptic('log'); },
 };

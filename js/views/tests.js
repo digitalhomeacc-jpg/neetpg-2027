@@ -2,7 +2,7 @@ import {
   S, VIDS, BY, SUBJECTS, frSource, save, today, uid, testScore, TARGET_PCT, REASONS, TEST_TYPES,
   h, pct, fmtDay, subjDot, plural,
 } from '../core.js';
-import { openSheet, closeSheet, toast, seg, sectionH, CHECK, ICON } from '../ui.js';
+import { openSheet, closeSheet, toast, seg, sectionH, CHECK, ICON, askConfirm, haptic } from '../ui.js';
 
 const typeName = Object.fromEntries(TEST_TYPES);
 const reasonName = Object.fromEntries(REASONS);
@@ -209,7 +209,7 @@ export const actions = {
     const note = document.getElementById('qr-note').value.trim(), video = document.getElementById('qr-video').value || null;
     if (!note && !video) { toast('Add a line or pick a video'); return; }
     S.mistakes.unshift({ id: uid(), date: today(), subject: qctx.subject, video, reason: qctx.reason, note, test: qctx.test, done: false });
-    qctx.added++; qctx.video = ''; save();
+    qctx.added++; qctx.video = ''; save(); haptic('log');
     return () => document.getElementById('qr-note')?.focus();
   },
   'qr-done': () => { const n = qctx.added; closeSheet(); if (n) toast(`${n} mistake${n > 1 ? 's' : ''} added to your diary`); },
@@ -231,11 +231,14 @@ export const actions = {
     // Undo: a new test goes away; an edited one gets its old numbers back.
     toast(`${t.name}: ${testScore(t).score}/${testScore(t).max}`, () => { S.tests = was ? S.tests.map(x => x.id === id ? was : x) : S.tests.filter(x => x.id !== id); save(); });
   },
-  'del-test': () => {
-    if (!confirm('Delete this test?')) return;
-    const gone = S.tests.find(x => x.id === tctx.id);
-    S.tests = S.tests.filter(x => x.id !== tctx.id); save(); closeSheet();
+  'del-test': async () => {
+    const id = tctx?.id;
+    if (!id || !await askConfirm({ title: 'Delete this test?', body: 'You can undo right after from the toast.', ok: 'Delete', danger: true })) return;
+    const gone = S.tests.find(x => x.id === id);
+    if (!gone) return;
+    S.tests = S.tests.filter(x => x.id !== id); save(); closeSheet();
     toast('Test deleted', () => { S.tests.push(gone); save(); });
+    document.dispatchEvent(new Event('pg27:render'));
   },
   'new-mistake': el => openMistake({ ...(el.dataset.test ? { test: el.dataset.test } : {}), ...(el.dataset.subj ? { subject: el.dataset.subj } : {}) }),
   'edit-mistake': el => { mctx = { ...S.mistakes.find(x => x.id === el.dataset.id) }; openSheet(mistakeBody); },

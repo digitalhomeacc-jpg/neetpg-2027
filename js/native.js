@@ -4,7 +4,7 @@
 // start a focus session, pause or resume it, each at the time it was tapped, once.
 import { S, save, today, onSave, alarmsOut, FOCUS_KINDS, uid, BY, metrics, revInfo, prog, estSpeed, exams, roadmap } from './core.js';
 import { digestOf } from './bridge.js';
-import { toast } from './ui.js';
+import { toast, haptic } from './ui.js';
 import { actions as FA } from './views/focus.js';
 import { actions as WA } from './views/watch.js';
 
@@ -134,7 +134,7 @@ function apply(x) {
   }
   if (verb === 'focus-right' || verb === 'focus-wrong') {
     if (!f || f.startedAt == null || f.ask || !ASKQ(f.kind)) return null;
-    const k = verb === 'focus-right' ? 'qr' : 'qw'; f[k] = (f[k] || 0) + 1; return null; // counted quietly
+    const k = verb === 'focus-right' ? 'qr' : 'qw'; f[k] = (f[k] || 0) + 1; haptic(verb === 'focus-right' ? 'done' : 'log'); return null; // counted quietly
   }
   if (verb === 'focus-finish') return finish('end', at);
   if (verb === 'focus-break') return f?.sprint ? finish('break', at) : null;

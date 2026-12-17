@@ -3,7 +3,7 @@
 import { S, BY, save, today, metrics, h, mins, sp, subjDot } from '../core.js';
 // The time a video should take: its runtime at the pace the rest of the app uses for estimates.
 const pace = () => metrics().planSpeed || S.settings.speed || 1;
-import { toast, confetti, closeSheet, patchDOM, ICON } from '../ui.js';
+import { toast, confetti, closeSheet, patchDOM, ICON, askConfirm, haptic } from '../ui.js';
 
 let ticker = null;
 const el = () => document.getElementById('watch-root');
@@ -60,7 +60,7 @@ function tick() {
   const pill = document.getElementById('watch-pill-time'); if (pill) pill.textContent = w.phase === 'ready' ? '' : clock(e);
 }
 // The lecture is filed under the day its timer started (not the day the countdown began).
-function start() { Object.assign(S.watch, { phase: 'run', startedAt: now(), first: now(), breaks: 0, elapsed: 0, running: true, d: today() }); save(); }
+function start() { Object.assign(S.watch, { phase: 'run', startedAt: now(), first: now(), breaks: 0, elapsed: 0, running: true, d: today() }); save(); haptic('start'); }
 function render() {
   if (!S.ui.watchOpen || !S.watch) return;
   const box = el(), cur = box.firstElementChild;
@@ -72,7 +72,7 @@ function render() {
   patchDOM(box, html());
   document.body.classList.add('locked');
 }
-function close() {
+export function closeWatch() {
   S.ui.watchOpen = false;
   document.body.classList.remove('locked');
   const box = el(), cur = box.firstElementChild;
@@ -92,26 +92,34 @@ export function watchPill() {
 }
 
 export const actions = {
-  'study-now': el => {
-    if (S.watch && BY[S.watch.id] && S.watch.id !== el.dataset.id && !confirm(`Stop timing “${BY[S.watch.id].title}” and start this one?`)) return;
-    S.watch = { id: el.dataset.id, phase: 'ready', readyEnds: now() + (S.settings.breath ?? 120) * 1000, d: today() };
+  'study-now': async el => {
+    const id = el.dataset.id;
+    if (S.watch && BY[S.watch.id] && S.watch.id !== id && !await askConfirm({ title: 'Switch lecture timer?', body: `Stop timing “${BY[S.watch.id].title}” and start this one?`, ok: 'Switch timer' })) return;
+    S.watch = { id, phase: 'ready', readyEnds: now() + (S.settings.breath ?? 120) * 1000, d: today() };
     if (!(S.settings.breath ?? 120)) start();
-    S.ui.watchOpen = true; save(); closeSheet();
+    else haptic('start');
+    S.ui.watchOpen = true; save(); closeSheet(); render();
+    document.dispatchEvent(new Event('pg27:render'));
   },
   'watch-open': () => { S.ui.watchOpen = true; },
-  'watch-min': () => close(),
+  'watch-min': () => { haptic('log'); closeWatch(); },
   'watch-go': () => start(),
-  'watch-toggle': () => { const w = S.watch; if (w.running) { w.elapsed = elapsed(); w.running = false; w.breaks = (w.breaks || 0) + 1; } else { w.startedAt = now(); w.running = true; } save(); },
-  'watch-cancel': () => { if (S.watch.phase === 'run' && elapsed() > 60 && !confirm('Stop without marking it watched?')) return; S.watch = null; save(); close(); },
+  'watch-toggle': () => { const w = S.watch; if (!w) return; if (w.running) { w.elapsed = elapsed(); w.running = false; w.breaks = (w.breaks || 0) + 1; haptic('stop'); } else { w.startedAt = now(); w.running = true; haptic('start'); } save(); },
+  'watch-cancel': async () => {
+    if (S.watch?.phase === 'run' && elapsed() > 60 && !await askConfirm({ title: 'Stop without logging?', body: 'This lecture won’t be marked watched.', ok: 'Stop timer', danger: true })) return;
+    S.watch = null; save(); closeWatch(); haptic('undo');
+    document.dispatchEvent(new Event('pg27:render'));
+  },
   'watch-done': () => {
     const w = S.watch, v = w && BY[w.id], m = Math.max(1, Math.round(elapsed() / 60));
-    if (!v) { S.watch = null; save(); close(); toast('That lecture is no longer in your list'); return; }
+    if (!v) { S.watch = null; save(); closeWatch(); toast('That lecture is no longer in your list'); return; }
     // The speed you effectively watched at: runtime over real time, kept to 1×–3×.
     const s = Math.min(3, Math.max(1, Math.round((v.mins / m) * 4) / 4));
     // Only studied time counts; the start-to-finish span and breaks are kept for the record.
     const span = Math.round((now() - (w.first || now())) / 60000);
     (S.progress[v.id] ||= {}).fr = { d: w.d || today(), t: new Date().toISOString(), s, m, ...(w.breaks ? { span, breaks: w.breaks } : {}) };
-    S.watch = null; save(); close();
+    S.watch = null; save(); closeWatch();
+    haptic('done');
     setTimeout(confetti, 100);
     toast(`Watched: ${v.title} in ${mins(m)}`, () => { delete S.progress[v.id].fr; if (!Object.keys(S.progress[v.id]).length) delete S.progress[v.id]; save(); });
   },

@@ -1,7 +1,7 @@
 // Full-screen focus timer for study that isn't a video: Anki, Q-bank, PYQs, notes.
 // The running session lives in state (timestamps), so it survives closing the app.
 import { S, save, today, uid, FOCUS_KINDS, SUBJECTS, h, mins, subjDot } from '../core.js';
-import { toast, patchDOM, ICON, closeSheet } from '../ui.js';
+import { toast, patchDOM, ICON, closeSheet, askConfirm, haptic } from '../ui.js';
 
 const KIND = Object.fromEntries(FOCUS_KINDS);
 const LENGTHS = [[25, '25 min'], [50, '50 min'], ['sp', '50/10 sprints'], [0, 'Open']];
@@ -34,7 +34,8 @@ function html() {
   // Q-bank and PYQs: how many questions, and how many right. It feeds the daily question goal.
   if (asking()) {
     const a = f.ask;
-    return `<div class="focus">
+    return `<div class="focus is-asking">
+      <button class="icon-btn fx" data-act="focus-close" aria-label="Minimise">${ICON.down}</button>
       <div class="f-kind">${h(KIND[f.kind])} · ${mins(a.m)}</div>
       <div class="large-title" style="text-align:center;margin:0"><h1>How many questions?</h1></div>
       <div class="f-qs"><label><span>Questions done</span><input id="f-q" type="number" inputmode="numeric" min="0" max="999" placeholder="e.g. 40" value="${a.qv ?? ''}"></label><label><span>Right</span><input id="f-c" type="number" inputmode="numeric" min="0" max="999" placeholder="optional" value="${a.cv ?? ''}"></label></div>
@@ -85,7 +86,7 @@ function tick() {
     const f = S.focus, e = (Date.now() - f.brk) / 1000, left = BREAK * 60 - e, c = document.getElementById('f-clock');
     if (c) c.textContent = left > 0 ? clock(left) : `+${clock(-left)}`;
     const bar = document.getElementById('f-bar'); if (bar) bar.style.strokeDashoffset = 2 * Math.PI * 48 * (1 - Math.min(1, e / (BREAK * 60)));
-    if (left <= 0 && !f.alerted) { f.alerted = true; save(); renderFocus(); toast('Break over. Next sprint?');
+    if (left <= 0 && !f.alerted) { f.alerted = true; save(); haptic('sprint'); renderFocus(); toast('Break over. Next sprint?');
       navigator.serviceWorker?.ready.then(r => r.showNotification('Break over', { body: `Sprint ${f.n + 1} is next: 50 minutes.`, tag: 'pg27-focus', icon: 'icons/icon-192.png' })).catch(() => {}); }
     return;
   }
@@ -98,7 +99,7 @@ function tick() {
   const pill = document.getElementById('focus-pill-time');
   if (pill) pill.textContent = clock(e);
   if (goal && !f.alerted && e >= goal) {
-    f.alerted = true; save();
+    f.alerted = true; save(); haptic(f.sprint ? 'sprint' : 'done');
     toast(f.sprint ? '50 minutes: take your 10-minute break.' : `${mins(f.goal)} done. Finish, or keep going.`); renderFocus();
     navigator.serviceWorker?.ready.then(r => r.showNotification('Focus session done', { body: `${mins(f.goal)} of ${KIND[f.kind]}. Nice work.`, tag: 'pg27-focus', icon: 'icons/icon-192.png' })).catch(() => {});
   }
@@ -111,7 +112,7 @@ function endSession(next) {
   const a = { m, next, d: f.d || today(), kind: f.kind, sp: f.sprint && m >= 45 ? 1 : 0, ...(f.subj ? { subj: f.subj } : {}) };
   // Right/Wrong counted on the iPhone Lock Screen fill in the numbers.
   if (f.qr || f.qw) Object.assign(a, { qv: (f.qr || 0) + (f.qw || 0), cv: f.qr || 0 });
-  if (ASKQ(f.kind)) { const e = elapsed(); f.running = false; f.elapsed = e; f.ask = a; save(); renderFocus(); return; } // the time so far, before the clock stops
+  if (ASKQ(f.kind)) { const e = elapsed(); f.running = false; f.elapsed = e; f.ask = a; save(); haptic(f.sprint ? 'sprint' : 'done'); renderFocus(); return; } // the time so far, before the clock stops
   logSession(a, {});
 }
 function logSession(a, extra) {
@@ -120,6 +121,7 @@ function logSession(a, extra) {
   const subj = extra.q && a.subj ? { subj: a.subj } : {};
   S.sessions.push({ id, d: a.d, t: new Date().toISOString(), m: a.m, kind: a.kind, ...(a.sp ? { sp: 1 } : {}), ...extra, ...subj });
   const n = (f?.n || 0) + (a.sp ? 1 : 0);
+  if (a.sp) haptic('sprint');
   toast(`Logged ${mins(a.m)} of ${KIND[a.kind]}${extra.q ? ` · ${extra.q} questions${extra.c != null ? `, ${extra.c} right` : ''}${a.subj ? ` · ${a.subj}` : ''}` : ''}${a.sp ? ` · sprint ${n}` : ''}`, () => { S.sessions = S.sessions.filter(x => x.id !== id); save(); });
   if (a.next === 'break') { S.focus = { kind: a.kind, sprint: 1, n, brk: Date.now(), d: today(), ...(a.subj ? { subj: a.subj } : {}) }; save(); renderFocus(); return; }
   S.focus = null; save(); closeFocus();
@@ -139,21 +141,21 @@ export function openWith(id = '') {
 }
 export function openFocus() {
   S.ui.focusOpen = true;
-  el().innerHTML = html().replace('class="focus"', 'class="focus enter"');
+  el().innerHTML = html().replace(/class="focus\b(?! enter)/, 'class="focus enter');
   document.body.classList.add('locked');
 }
 export function renderFocus() {
   if (!S.ui.focusOpen) return;
   const box = el(), cur = box.firstElementChild;
   if (!cur || cur.classList.contains('leave')) {
-    box.innerHTML = html().replace('class="focus"', 'class="focus enter"');
+    box.innerHTML = html().replace(/class="focus\b(?! enter)/, 'class="focus enter');
     document.body.classList.add('locked');
     return;
   }
   patchDOM(box, html().replace('focus enter', 'focus'));
   document.body.classList.add('locked');
 }
-function closeFocus() {
+export function closeFocus() {
   S.ui.focusOpen = false;
   document.body.classList.remove('locked');
   const box = el(), cur = box.firstElementChild;
@@ -165,7 +167,22 @@ function closeFocus() {
 }
 clearInterval(ticker); ticker = setInterval(tick, 500);
 
+// Keep Q-bank inputs scrolled cleanly above the iOS keyboard when focused.
+const keepInView = target => {
+  if (target?.matches?.('#focus-root input, #focus-root textarea')) {
+    setTimeout(() => target.scrollIntoView({ behavior: 'smooth', block: 'center' }), 240);
+  }
+};
+document.addEventListener('focusin', e => keepInView(e.target));
+window.visualViewport?.addEventListener('resize', () => { if (S.ui.focusOpen) keepInView(document.activeElement); });
+document.addEventListener('keydown', e => {
+  if (!S.ui.focusOpen || e.key !== 'Enter') return;
+  if (e.target?.id === 'f-q') { e.preventDefault(); document.getElementById('f-c')?.focus(); }
+  else if (e.target?.id === 'f-c') { e.preventDefault(); document.querySelector('#focus-root [data-act="focus-q-save"]')?.click(); }
+});
+
 export function focusPill() {
+  if (asking()) return `<button class="focus-pill" data-act="focus-open"><span class="pulse"></span><span class="grow">Log ${h(KIND[S.focus.kind])} questions</span><span class="num">${mins(S.focus.ask.m)}</span></button>`;
   if (onBreak()) return `<button class="focus-pill" data-act="focus-open"><span class="grow">Break · sprint ${S.focus.n} done</span><span class="num">☕</span></button>`;
   if (!running()) return '';
   return `<button class="focus-pill" data-act="focus-open"><span class="pulse"></span><span class="grow">${h(KIND[S.focus.kind])} session${S.focus.running ? '' : ' (paused)'}</span><span class="num" id="focus-pill-time">${clock(elapsed())}</span></button>`;
@@ -175,25 +192,29 @@ export const actions = {
   'focus-open': () => openFocus(),
   // From a planned block on Today: open Focus set to that block's kind.
   'focus-as': e => { closeSheet(); if (!running() && !onBreak()) { if (FOCUS_KINDS.some(([k]) => k === e.dataset.v)) pick.kind = e.dataset.v; pick.subj = e.dataset.subj || null; } openFocus(); },
-  'focus-close': () => closeFocus(),
-  'focus-kind': e => { pick.kind = e.dataset.v; renderFocus(); },
-  'focus-subj': e => { const a = S.focus?.ask; if (!a) return; a.qv = document.getElementById('f-q')?.value || ''; a.cv = document.getElementById('f-c')?.value || ''; a.subj = e.dataset.v || null; save(); renderFocus(); },
-  'focus-len': e => { const v = e.dataset.v; pick.goal = v === 'sp' ? 'sp' : +v; renderFocus(); }, // 'sp' (sprints) isn't a number
-  'focus-start': () => { const sp = pick.goal === 'sp'; S.focus = { kind: pick.kind, goal: sp ? 50 : pick.goal, ...(sp ? { sprint: 1, n: 0 } : {}), ...(pick.subj && ASKQ(pick.kind) ? { subj: pick.subj } : {}), startedAt: Date.now(), elapsed: 0, running: true, d: today() }; pick.subj = null; save(); renderFocus(); },
+  'focus-close': () => { haptic('log'); closeFocus(); },
+  'focus-kind': e => { haptic('log'); pick.kind = e.dataset.v; renderFocus(); },
+  'focus-subj': e => { const a = S.focus?.ask; if (!a) return; haptic('log'); a.qv = document.getElementById('f-q')?.value || ''; a.cv = document.getElementById('f-c')?.value || ''; a.subj = e.dataset.v || null; save(); renderFocus(); },
+  'focus-len': e => { haptic('log'); const v = e.dataset.v; pick.goal = v === 'sp' ? 'sp' : +v; renderFocus(); }, // 'sp' (sprints) isn't a number
+  'focus-start': () => { const sp = pick.goal === 'sp'; S.focus = { kind: pick.kind, goal: sp ? 50 : pick.goal, ...(sp ? { sprint: 1, n: 0 } : {}), ...(pick.subj && ASKQ(pick.kind) ? { subj: pick.subj } : {}), startedAt: Date.now(), elapsed: 0, running: true, d: today() }; pick.subj = null; save(); haptic('start'); renderFocus(); },
   'focus-toggle': () => {
-    const f = S.focus;
-    if (f.running) { f.elapsed = elapsed(); f.running = false; } else { f.startedAt = Date.now(); f.running = true; }
+    const f = S.focus; if (!f) return;
+    if (f.running) { f.elapsed = elapsed(); f.running = false; haptic('stop'); } else { f.startedAt = Date.now(); f.running = true; haptic('start'); }
     save(); renderFocus();
   },
   'focus-finish': () => endSession('end'),
   'focus-break': () => endSession('break'),
   'focus-q-save': () => {
     const q = Math.max(0, Math.min(999, Math.round(+document.getElementById('f-q')?.value || 0))), cv = document.getElementById('f-c')?.value, c = cv === '' || cv == null ? null : Math.max(0, Math.min(q, Math.round(+cv || 0)));
-    if (!q) return toast('Type how many questions, or Skip.');
+    if (!q) { haptic('cap'); return toast('Type how many questions, or Skip.'); }
     logSession(S.focus.ask, { q, ...(c != null ? { c } : {}) });
   },
   'focus-q-skip': () => logSession(S.focus.ask, {}),
-  'focus-next': () => { const f = S.focus; S.focus = { kind: f.kind, goal: 50, sprint: 1, n: f.n, ...(f.subj ? { subj: f.subj } : {}), startedAt: Date.now(), elapsed: 0, running: true, d: today() }; save(); renderFocus(); },
-  'focus-stop': () => { S.focus = null; save(); closeFocus(); },
-  'focus-discard': () => { if (confirm('Discard this session without logging it?')) { S.focus = null; save(); closeFocus(); } },
+  'focus-next': () => { const f = S.focus; S.focus = { kind: f.kind, goal: 50, sprint: 1, n: f.n, ...(f.subj ? { subj: f.subj } : {}), startedAt: Date.now(), elapsed: 0, running: true, d: today() }; save(); haptic('start'); renderFocus(); },
+  'focus-stop': () => { S.focus = null; save(); haptic('stop'); closeFocus(); },
+  'focus-discard': async () => {
+    if (!await askConfirm({ title: 'Discard session?', body: 'Discard this session without logging it?', ok: 'Discard', danger: true })) return;
+    S.focus = null; save(); haptic('undo'); closeFocus();
+    document.dispatchEvent(new Event('pg27:render'));
+  },
 };

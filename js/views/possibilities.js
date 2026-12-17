@@ -186,10 +186,10 @@ function examCard(ex, p, t, startDay, todayStudy) {
     ${banner}
 
     <div class="cap-grid" style="margin-top:10px">
-      <div class="cap-cell"><div class="k">Min for FR</div><div class="v num">${fmtReq(E.reqClock(0))}</div><div class="s num">${E.frVideoLeft > 0 ? `${mins(Math.ceil(E.reqVideoFr))} video` : 'done'}</div></div>
-      <div class="cap-cell"><div class="k">Min + 2 revs</div><div class="v num">${fmtReq(E.reqClock(2))}</div><div class="s num">${hrs(E.frClockLeft + E.revMinsByN[2])} total</div></div>
-      <div class="cap-cell"><div class="k">Min + 4 revs</div><div class="v num">${fmtReq(E.reqClock(4))}</div><div class="s num">${hrs(E.frClockLeft + E.revMinsByN[4])} total</div></div>
-      <div class="cap-cell"><div class="k">At ${p.hours}h/day</div><div class="v num ${E.frFits ? 'good-t' : 'bad-t'}">${E.frFits ? `${E.maxRevsFit} rev${E.maxRevsFit === 1 ? '' : 's'}` : 'Over'}</div><div class="s num">${E.frFits ? (E.spareAfterFit ? `${E.spareAfterFit}d spare` : 'exact fit') : `${E.frOverDays}d late`}</div></div>
+      <div class="cap-cell"><span>Min for FR</span><b class="num">${fmtReq(E.reqClock(0))}</b><em class="num">${E.frVideoLeft > 0 ? `${mins(Math.ceil(E.reqVideoFr))} video` : 'done'}</em></div>
+      <div class="cap-cell"><span>Min + 2 revs</span><b class="num">${fmtReq(E.reqClock(2))}</b><em class="num">${hrs(E.frClockLeft + E.revMinsByN[2])} total</em></div>
+      <div class="cap-cell"><span>Min + 4 revs</span><b class="num">${fmtReq(E.reqClock(4))}</b><em class="num">${hrs(E.frClockLeft + E.revMinsByN[4])} total</em></div>
+      <div class="cap-cell"><span>At ${p.hours}h/day</span><b class="num ${E.frFits ? 'good-t' : 'bad-t'}">${E.frFits ? `${E.maxRevsFit} rev${E.maxRevsFit === 1 ? '' : 's'}` : 'Over'}</b><em class="num">${E.frFits ? (E.spareAfterFit ? `${E.spareAfterFit}d spare` : 'exact fit') : `${E.frOverDays}d late`}</em></div>
     </div>
 
     <div class="rounds" style="margin-top:10px">

@@ -1,6 +1,6 @@
 // Video panels: quick "mark watched" and the full detail with passes, Anki tags and mistakes.
 import { S, BY, PASSES, PLABEL, prog, save, today, h, mins, sp, fmtDay, fmtDow, fmtDayLong, subjDot, REASONS, revInfo, passMins, passTimed, estSpeed, passBudget, ratingName, plannedOn } from '../core.js';
-import { openSheet, closeSheet, toast, clockTime } from '../ui.js';
+import { openSheet, closeSheet, toast, clockTime, askConfirm, haptic } from '../ui.js';
 import { openMistake } from './tests.js';
 import { pinBox } from './pins.js';
 import { ankiBlock, chaptersList } from './anki.js';
@@ -96,22 +96,24 @@ export function openVideo(id) { ctx = { id, kind: 'detail', speed: S.settings.sp
 const ACTS = {
   'vs-rt': () => { ctx.rt = true; ctx.rtVal = null; return () => document.getElementById('vs-rt')?.select(); },
   'vs-rt-cancel': () => { ctx.rt = false; },
-  'vs-rt-save': () => {
+  'vs-rt-save': async () => {
     const v = BY[ctx.id], n = Math.round(+document.getElementById('vs-rt').value);
     if (!(n >= 1 && n <= 300)) { toast('Enter the runtime in minutes'); return; }
     if (n === Math.round(v.mins)) { ctx.rt = false; return; }
     ctx.rtVal = n; // keep the typed number if the panel redraws
-    if (!confirm(`Change the runtime of "${v.title}" from ${mins(v.mins)} to ${mins(n)}?\n\nIts revision limits and your plans will use ${mins(n)}.`)) return;
+    if (!await askConfirm({ title: 'Change runtime?', body: `Change "${v.title}" from ${mins(v.mins)} to ${mins(n)}?\n\nIts revision limits and your plans will use ${mins(n)}.`, ok: 'Change runtime' })) return;
     const was = S.runtimes[v.id];
     if (n === Math.round(v.sheetMins)) delete S.runtimes[v.id]; else S.runtimes[v.id] = n;
-    ctx.rt = false; ctx.rtVal = null; save();
+    if (ctx) { ctx.rt = false; ctx.rtVal = null; } save();
     toast(`Runtime set to ${mins(n)}`, () => { if (was) S.runtimes[v.id] = was; else delete S.runtimes[v.id]; save(); });
+    document.dispatchEvent(new Event('pg27:render'));
   },
-  'vs-rt-reset': () => {
+  'vs-rt-reset': async () => {
     const v = BY[ctx.id], was = S.runtimes[v.id];
-    if (!confirm(`Go back to the sheet's runtime, ${mins(v.sheetMins)}?`)) return;
-    delete S.runtimes[v.id]; ctx.rt = false; save();
+    if (!await askConfirm({ title: 'Reset runtime?', body: `Go back to the sheet's runtime, ${mins(v.sheetMins)}?`, ok: 'Reset' })) return;
+    delete S.runtimes[v.id]; if (ctx) ctx.rt = false; save();
     toast(`Runtime back to ${mins(v.sheetMins)}`, () => { S.runtimes[v.id] = was; save(); });
+    document.dispatchEvent(new Event('pg27:render'));
   },
   'mark': el => openMark(el.dataset.id),
   'open-video': el => openVideo(el.dataset.id),
