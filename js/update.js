@@ -16,7 +16,10 @@ export async function latestVersion() {
 const busy = () => !!(S.focus || S.watch || document.querySelector('#sheet-root .sheet') ||
   (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)));
 
-export async function applyUpdate() {
+// One update at a time (a second tap or check waits for the same one).
+let applying = null;
+export function applyUpdate() { return applying ||= doUpdate().finally(() => { applying = null; }); }
+async function doUpdate() {
   try { localStorage.setItem(KEY, String(upd.latest || '')); } catch { /* ignore */ }
   const reg = await navigator.serviceWorker?.getRegistration().catch(() => null);
   if (reg && !upd.stuck) {
@@ -25,13 +28,19 @@ export async function applyUpdate() {
     try { await reg.update(); } catch { /* offline */ }
     const sw = reg.installing || reg.waiting;
     if (sw) {
-      await new Promise(res => { const t = setTimeout(res, 15000); sw.addEventListener('statechange', () => { if (sw.state === 'activated' || sw.state === 'redundant') { clearTimeout(t); res(); } }); });
+      // Saved and waiting: told to take over now (it waits for this). Already done: no wait at all.
+      await new Promise(res => {
+        const t = setTimeout(res, 15000);
+        const look = () => { if (sw.state === 'installed') sw.postMessage({ t: 'skip' }); if (sw.state === 'activated' || sw.state === 'redundant') { clearTimeout(t); res(); } };
+        sw.addEventListener('statechange', look); look();
+      });
       location.reload(); return;
     }
   }
   // No new worker came (or a previous try didn't stick): start the offline copy afresh.
-  try { for (const r of await navigator.serviceWorker?.getRegistrations() || []) await r.unregister(); } catch { /* ignore */ }
-  try { for (const k of await caches.keys()) if (k !== 'pg27-data') await caches.delete(k); } catch { /* ignore */ }
+  // Only PG27's own: DayPulse lives on the same site and keeps its offline copy.
+  try { if (reg) await reg.unregister(); } catch { /* ignore */ }
+  try { for (const k of await caches.keys()) if (k.startsWith('pg27-') && k !== 'pg27-data') await caches.delete(k); } catch { /* ignore */ }
   location.reload();
 }
 

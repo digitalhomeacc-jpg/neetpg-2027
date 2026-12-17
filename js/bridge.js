@@ -21,7 +21,7 @@ export function digestOf() {
   const at = {}, named = new Map(), lec = blockLectures(t), hm = n => `${String(Math.floor(n / 60) % 24).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
   for (const b of blocksOn(t)) {
     const [hh, mm] = String(b.from).split(':').map(Number); let a = hh * 60 + (mm || 0);
-    const keys = b.kind === 'lectures' ? (lec.get(b.id) || []).map(id => [`new:${id}`, id])
+    const keys = b.kind === 'lectures' ? (lec.get(b.id) || []).filter(id => BY[id]).map(id => [`new:${id}`, id]) // a deleted custom video is skipped
       : b.kind === 'revision' ? (b.revs || []).map(r => String(r).split(':')).filter(([id, k]) => BY[id] && k).map(([id, k]) => [`rev:${id}:${k}`, id, k]) : [];
     if (!keys.length) continue;
     named.set(b.id, keys);
@@ -77,9 +77,13 @@ export function applyDp(pd) {
   for (const [k, x] of Object.entries(pd)) {
     if (A[k] || !x?.d) continue;
     const [kind, id, pass] = k.split(':'), v = BY[id], m = +x.m > 0 ? { m: Math.round(+x.m) } : {};
+    // Marked as taken in only when it was written here, or is already there (done in PG27 too).
+    // A revision ticked before its first watch is in waits, and is taken in once it can be.
     if (kind === 'rev' && v && /^r\d+$/.test(pass || '') && prog(id).fr && !prog(id)[pass]) { (S.progress[id] ||= {})[pass] = { d: x.d, ...m, dp: 1 }; names.push(`${pass.toUpperCase()} · ${v.title}`); }
     else if (kind === 'new' && v && !prog(id).fr) { (S.progress[id] ||= {}).fr = { d: x.d, ...m, dp: 1 }; names.push(v.title); }
-    else if (kind !== 'rev' && kind !== 'new') continue;
+    else if (kind === 'rev' && v && prog(id)[pass]) { /* already done here */ }
+    else if (kind === 'new' && v && prog(id).fr) { /* already watched here */ }
+    else continue;
     A[k] = { d: x.d }; ch = true;
   }
   // Unticked in DayPulse (last 12 days): taken back here, if it's still the one DayPulse wrote.

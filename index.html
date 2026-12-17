@@ -33,7 +33,7 @@
     b.innerHTML = '<div style="text-align:center;font:16px -apple-system,sans-serif;color:#8a9aa8;padding:24px"><b style="display:block;margin-bottom:12px">PG 2027 didn\'t start</b>Your data is safe on this phone.<br><br><button id="boot-fix" style="font:600 17px -apple-system,sans-serif;padding:12px 22px;border-radius:12px;border:0;background:#0b7c8a;color:#fff">Reload</button></div>';
     document.getElementById('boot-fix').onclick = function () {
       var done = function () { location.reload(); };
-      try { (caches.keys().then(function (k) { return Promise.all(k.filter(function (x) { return x !== 'pg27-data'; }).map(function (x) { return caches.delete(x); })); })).then(function () { return navigator.serviceWorker ? navigator.serviceWorker.getRegistrations() : []; }).then(function (r) { return Promise.all(r.map(function (x) { return x.unregister(); })); }).then(done, done); } catch (e) { done(); }
+      try { (caches.keys().then(function (k) { return Promise.all(k.filter(function (x) { return x.indexOf('pg27-') === 0 && x !== 'pg27-data'; }).map(function (x) { return caches.delete(x); })); })).then(function () { return navigator.serviceWorker ? navigator.serviceWorker.getRegistrations() : []; }).then(function (r) { var base = location.href.split('#')[0].split('?')[0].replace(/[^\/]*$/, ''); return Promise.all(r.filter(function (x) { return x.scope.indexOf(base) === 0; }).map(function (x) { return x.unregister(); })); }).then(done, done); } catch (e) { done(); }
     };
   }, 6000);
 </script>

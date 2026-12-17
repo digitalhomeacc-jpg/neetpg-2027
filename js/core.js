@@ -394,7 +394,7 @@ export function runBlocks({ from, until, revCap, watch = null, record = false, w
   for (let d = from, g = 0; d <= stopAt && g < 1800; d = addDays(d, 1), g++) {
     const chosenDay = S.revTime?.[d] > 0;
     let cap = waitAll && !allDone && !chosenDay ? 0 : revCap(d, allDone), used = 0;
-    while (cap > 0) {
+    for (let guard = 0; cap > 0 && guard < 5000; guard++) {
       const entries = Object.entries(openAt);
       if (!entries.length) break;
       // Once all videos are done (or on a day you explicitly chose to revise), don't sit idle waiting for a gap.
@@ -406,7 +406,8 @@ export function runBlocks({ from, until, revCap, watch = null, record = false, w
       const v = subjVids[s].find(x => done[x.id] === o.r - 1);
       if (!v) { refresh(s); continue; }
       const b = passBudget(v, k, d);
-      if (cap - used < b && !(cap - used >= b * 0.5)) break;
+      // A pass longer than a whole day's revision time goes on a day of its own (never stuck forever).
+      if (cap - used < b && !(cap - used >= b * 0.5) && !(used === 0 && b > cap)) break;
       used += b; done[v.id] = o.r; last[v.id] = d;
       if (record && !due[v.id]) due[v.id] = { k, due: d, budget: b };
       if (--passLeft[k] === 0) passDone[k] = d;
@@ -414,10 +415,11 @@ export function runBlocks({ from, until, revCap, watch = null, record = false, w
     }
     revTotal += used; revPeak = Math.max(revPeak, used);
     if (watch && !isRest(d) && queue.length) {
-      let avail = watch.newCap(d, used);
+      let avail = watch.newCap(d, used); const full = avail;
       while (queue.length && avail > 0) {
         const v = queue[0], real = v.mins / watch.speed;
-        if (real > avail && avail < real * 0.5) break;
+        // Longer than a whole day's time: taken on a day nothing else was (never stuck forever).
+        if (real > avail && avail < real * 0.5 && !(avail === full && real > full)) break;
         queue.shift(); avail -= real; newTotal += real; done[v.id] = 0; last[v.id] = d;
         if (subjVids[v.subject].every(x => done[x.id] >= 0)) refresh(v.subject);
         if (!queue.length) { finish = d; allDone = VIDS.every(x => done[x.id] >= 0); }
@@ -706,7 +708,8 @@ export function simulate(capMin, { until = S.settings.exam } = {}) {
     revPeak = Math.max(revPeak, revToday); revTotal += revToday;
     while (queue.length && avail > 0 && !isRest(d)) {
       const v = queue[0], real = v.mins / m.planSpeed;
-      if (real > avail && avail < real * 0.5) break;
+      // A video longer than a whole day's study time is taken on a day with at least half of it free.
+      if (real > avail && avail < real * 0.5 && !(real > capMin && avail >= capMin * 0.5)) break;
       queue.shift(); avail -= real; newTotal += real;
       const room = Math.max(1, dayDiff(d, latest)), sq = Math.min(1, room / PASSES.slice(1).reduce((a, kk) => a + REV[kk].gap, 0));
       revs.push({ due: addDays(d, Math.max(1, Math.round(REV.r1.gap * sq))), v, i: 1 });
@@ -758,15 +761,23 @@ export const shiftsOf = x => Array.isArray(x) ? x : x && typeof x === 'object' ?
 export const dutyHours = x => x == null ? null : typeof x === 'number' ? x : shiftsOf(x).reduce((a, y) => a + shiftMins(y), 0) / 60;
 // Duty inside calendar day d: its own shifts (up to midnight) plus any of yesterday's that ran past
 // midnight. Overlapping shifts count once. segs are minutes from 00:00; hours-only duty has no place.
+// Yesterday's attendance, as the hours it ran: your own hours if you gave them, none if missed or on leave.
+const hoursIn = a => { const f = hhmm(a.from), n = ((hhmm(a.to) - f + 1440) % 1440) || 1440; return [f, f + n]; };
+// How far yesterday's night shift ran into day d, in minutes past midnight (0 = it didn't).
+function spillInto(d) {
+  const y = addDays(d, -1), a = S.attend?.[y];
+  if (a?.s === 'missed' || a?.s === 'leave') return 0;
+  if (a?.s === 'in' && a.from && a.to) return Math.max(0, hoursIn(a)[1] - 1440);
+  let e = 0; for (const z of shiftsOf(S.duty?.[y])) e = Math.max(e, hhmm(z.from) + shiftMins(z) - 1440); return e;
+}
+const joinSegs = raw => { raw.sort((a, b) => a[0] - b[0]); const segs = []; for (const r of raw) { const l = segs[segs.length - 1]; if (l && r[0] <= l[1]) l[1] = Math.max(l[1], r[1]); else segs.push([...r]); } return segs; };
 export function dutyOn(d) {
   const raw = []; let untimed = 0, entered = false;
-  const x = S.duty?.[d], y = S.duty?.[addDays(d, -1)];
+  const x = S.duty?.[d];
   if (typeof x === 'number') { untimed = x * 60; entered = true; }
   for (const z of shiftsOf(x)) { const a = hhmm(z.from); raw.push([a, Math.min(1440, a + shiftMins(z))]); entered = true; }
-  for (const z of shiftsOf(y)) { const end = hhmm(z.from) + shiftMins(z) - 1440; if (end > 0) { raw.push([0, end]); entered = true; } }
-  raw.sort((a, b) => a[0] - b[0]);
-  const segs = [];
-  for (const r of raw) { const l = segs[segs.length - 1]; if (l && r[0] <= l[1]) l[1] = Math.max(l[1], r[1]); else segs.push([...r]); }
+  const sp = spillInto(d); if (sp > 0) { raw.push([0, Math.min(1440, sp)]); entered = true; }
+  const segs = joinSegs(raw);
   return { segs, untimed, mins: untimed + segs.reduce((a, [p, q]) => a + q - p, 0), entered };
 }
 // Probable sleep a night: your average over the last 7 finished nights (a night is filed under the
@@ -787,7 +798,8 @@ export function sleepGuess(t = today()) {
 export function dutyNetOn(d) {
   const a = S.attend?.[d];
   if (a?.s === 'missed' || a?.s === 'leave') return { segs: [], untimed: 0, mins: 0, entered: true, off: a.s };
-  if (a?.s === 'in' && a.from && a.to) { const f = hhmm(a.from), n = ((hhmm(a.to) - f + 1440) % 1440) || 1440, seg = [f, Math.min(1440, f + n)]; return { segs: [seg], untimed: 0, mins: seg[1] - seg[0], entered: true, part: true }; }
+  // Your own hours today, plus what's left of last night's shift (that was yesterday's to answer).
+  if (a?.s === 'in' && a.from && a.to) { const [f, e] = hoursIn(a), sp = spillInto(d), segs = joinSegs([[f, Math.min(1440, e)], ...(sp > 0 ? [[0, Math.min(1440, sp)]] : [])]); return { segs, untimed: 0, mins: segs.reduce((x, [p, q]) => x + q - p, 0), entered: true, part: true }; }
   return dutyOn(d);
 }
 export function dayHours(d, g = sleepGuess(), now = new Date()) {
@@ -876,6 +888,8 @@ export function roadmap() {
     }
     let d = cur, n = 0, from = null, to = null;
     for (let g = 0; g < 3000 && n < s.days; d = addDays(d, 1), g++) if (!isRest(d)) { if (!from) from = d; to = d; n++; }
+    // Every day of the week a rest day: no study days to lay it on (Settings says so), never a crash.
+    if (!to) { s.from = s.to = null; s.noDays = true; return cur; }
     s.from = from; s.to = to; return addDays(to, 1);
   };
   // Lay the stages on study days, from today (or your start date, if that's later), passing each

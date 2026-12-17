@@ -34,14 +34,16 @@ async function call(path, { method = 'GET', body, token, headers = {} } = {}) {
 }
 const keep = d => saveAuth({ token: d.access_token, refresh: d.refresh_token, exp: Date.now() + (d.expires_in - 60) * 1000, uid: d.user.id, email: d.user.email });
 
-export async function signIn(email, password) { keep(await call('/auth/v1/token?grant_type=password', { method: 'POST', body: { email, password } })); S.sync = { lastPulled: null, dirty: true }; save(); return syncNow(); }
+// A new sign-in starts without a sync base: what this device agreed with another account (or an
+// old sign-in) must never decide this merge.
+export async function signIn(email, password) { keep(await call('/auth/v1/token?grant_type=password', { method: 'POST', body: { email, password } })); dropBase(); S.sync = { lastPulled: null, dirty: true }; save(); return syncNow(); }
 export async function signUp(email, password) {
   const d = await call('/auth/v1/signup', { method: 'POST', body: { email, password } });
   if (!d.access_token) return 'confirm'; // the project asks new accounts to confirm their email first
-  keep(d); S.sync = { lastPulled: null, dirty: true }; save(); await syncNow(); return 'ok';
+  keep(d); dropBase(); S.sync = { lastPulled: null, dirty: true }; save(); await syncNow(); return 'ok';
 }
 export const resetPassword = email => call('/auth/v1/recover', { method: 'POST', body: { email } });
-export function signOut() { saveAuth(null); S.sync = null; save(); }
+export function signOut() { saveAuth(null); dropBase(); S.sync = null; save(); }
 
 // The sign-in lasts an hour and is renewed with a one-time refresh code. Only the server saying
 // "this sign-in is no longer valid" signs you out. No connection, a slow network, the app being
@@ -59,7 +61,7 @@ async function token() {
       if (auth && auth.refresh !== used) return; // renewed meanwhile
       if (e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429) {
         try { localStorage.setItem('pg27.lastEmail', auth.email); } catch { /* ignore */ }
-        saveAuth(null); throw new Error('Signed out. Please sign in again.');
+        saveAuth(null); dropBase(); throw new Error('Signed out. Please sign in again.');
       }
       throw e; // offline or server trouble: stay signed in
     } finally { refreshing = null; }
@@ -85,11 +87,22 @@ function pick3(mine, theirs, base) {
   if (!same(mine, base)) return mine;       // changed here: keep it (even if that's a deletion)
   return theirs;                             // unchanged here: take theirs (their edit or deletion)
 }
-function dict3(mine = {}, theirs = {}, base) {
+const plain = x => !!x && typeof x === 'object' && !Array.isArray(x);
+// Changed on both sides (a day's blocks edited here and there): merged a level deeper, so both
+// edits stay; only the very same field changed on both goes to this device.
+function deep3(mine, theirs, base, depth) {
+  if (base === undefined) return theirs !== undefined ? theirs : mine;
+  if (same(mine, base)) return theirs;
+  if (same(theirs, base) || same(mine, theirs)) return mine;
+  if (depth < 3 && plain(mine) && plain(theirs)) return dict3(mine, theirs, plain(base) ? base : {}, false, depth + 1);
+  return mine;
+}
+// keepNull: null is a mark ("unlinked") that must travel, not an empty value.
+function dict3(mine = {}, theirs = {}, base, keepNull = false, depth = 0) {
   const out = {};
-  for (const k of new Set([...Object.keys(mine), ...Object.keys(theirs), ...Object.keys(base || {})])) {
-    const v = base ? pick3(mine[k], theirs[k], base[k]) : (theirs[k] !== undefined ? theirs[k] : mine[k]);
-    if (v !== undefined && v !== null) out[k] = v;
+  for (const k of new Set([...Object.keys(mine || {}), ...Object.keys(theirs || {}), ...Object.keys(base || {})])) {
+    const v = base ? deep3(mine?.[k], theirs?.[k], base[k], depth) : (theirs?.[k] !== undefined ? theirs[k] : mine?.[k]);
+    if (v !== undefined && (v !== null || keepNull)) out[k] = v;
   }
   return out;
 }
@@ -120,9 +133,11 @@ export function merge(mine, theirs, theirsNewer, base = null) {
     out[k] = [...new Set([...M.keys(), ...T.keys()])].map(id => pick3(M.get(id), T.get(id), B.get(id))).filter(Boolean);
   }
   out.history = byId(older.history, newer.history).sort((x, y) => y.at.localeCompare(x.at)).slice(0, 5000);
-  for (const k of ['plan', 'notes', 'health', 'days', 'goals', 'badges', 'reflect', 'runtimes', 'duty', 'attend', 'revTime', 'pytLinks', 'mastery', 'blocks', 'recall', 'closes']) out[k] = base ? dict3(mine[k], theirs[k], base[k]) : { ...(older[k] || {}), ...(newer[k] || {}) };
+  for (const k of ['plan', 'notes', 'health', 'days', 'goals', 'badges', 'reflect', 'runtimes', 'duty', 'attend', 'revTime', 'pytLinks', 'mastery', 'blocks', 'recall', 'closes', 'dpApplied']) out[k] = base ? dict3(mine[k], theirs[k], base[k], k === 'pytLinks') : { ...(older[k] || {}), ...(newer[k] || {}) };
   out.settings = base ? dict3(mine.settings, theirs.settings, base.settings) : { ...older.settings, ...newer.settings };
   if (mine.btrVideos || theirs.btrVideos) { const bv = base ? pick3(mine.btrVideos, theirs.btrVideos, base.btrVideos) : (newer.btrVideos || older.btrVideos); if (bv?.length) out.btrVideos = bv; else delete out.btrVideos; }
+  // Ticks made here for DayPulse: both devices' (each tick is kept once), the last 200.
+  if (mine.dpTicks || theirs.dpTicks) { const seen = new Set(); out.dpTicks = [...(theirs.dpTicks || []), ...(mine.dpTicks || [])].filter(x => { const k = `${x?.d}|${x?.k}|${x?.at}`; if (!x || seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => (a.at || 0) - (b.at || 0)).slice(-200); }
   // The test alarm: the one set most recently wins, whichever device set it.
   const ta = [mine.testAlarm, theirs.testAlarm].filter(x => x?.at).sort((x, y) => y.at.localeCompare(x.at))[0];
   if (ta) out.testAlarm = ta; else delete out.testAlarm;
@@ -135,6 +150,7 @@ export function merge(mine, theirs, theirsNewer, base = null) {
 const BASE_KEY = 'pg27.syncbase';
 const readBase = () => { try { return JSON.parse(localStorage.getItem(BASE_KEY)); } catch { return null; } };
 const writeBase = d => { try { localStorage.setItem(BASE_KEY, JSON.stringify(d)); } catch { /* full or private: falls back to two-way */ } };
+function dropBase() { try { localStorage.removeItem(BASE_KEY); } catch { /* ignore */ } }
 
 let pushTimer = null, busy = false, quiet = false;
 export async function syncNow() {
@@ -145,7 +161,7 @@ export async function syncNow() {
   let pushed = null;
   try {
     const tk = await token();
-    let next = S, stamp = null;
+    let next = S, stamp = null, ok = false;
     // Read, merge, then write only if nobody wrote in between; otherwise go round again.
     for (let attempt = 0; attempt < 4; attempt++) {
       const rows = await call(`/rest/v1/pg27_state?user_id=eq.${auth.uid}&select=data,updated_at`, { token: tk });
@@ -161,7 +177,7 @@ export async function syncNow() {
         next = merged;
       }
       stamp = remote?.updated_at || null;
-      if (!(next.sync?.dirty ?? true) && remote) break;
+      if (!(next.sync?.dirty ?? true) && remote) { ok = true; break; }
       const at = new Date().toISOString();
       const body = { user_id: auth.uid, data: strip(next), updated_at: at };
       pushed = JSON.parse(JSON.stringify(body.data)); // a frozen copy: later edits mustn't change it
@@ -172,9 +188,12 @@ export async function syncNow() {
           { method: 'PATCH', token: tk, headers: { Prefer: 'return=representation' }, body: { data: body.data, updated_at: at } });
         if (!done?.length) continue; // someone wrote first: re-read and merge
       }
-      stamp = at;
+      stamp = at; ok = true;
       break;
     }
+    // Another device kept saving first, four times: nothing was written. Your changes stay waiting
+    // (still marked to send, the sync base untouched) and it tries again shortly.
+    if (!ok) { clearTimeout(pushTimer); pushTimer = setTimeout(syncNow, 5000); throw new Error('Your other device was saving at the same moment. Trying again…'); }
     const finalSync = { lastPulled: stamp, dirty: false };
     if (saveCount === startVersion) writeBase(pushed || strip(next));
     if (saveCount !== startVersion) {
@@ -186,6 +205,7 @@ export async function syncNow() {
       clearTimeout(pushTimer); pushTimer = setTimeout(syncNow, 300);
     } else if (next !== S) { next.sync = finalSync; quiet = true; replaceState(next); startHistory(); quiet = false; document.dispatchEvent(new Event('pg27:render')); }
     else { S.sync = finalSync; saveQuiet(); }
+    lastSig = sigNow(); // what's synced now is the starting point for 'did anything change'
     status.state = 'ok'; status.at = new Date();
     await syncPack(tk);
     await syncHealth(tk);
@@ -299,9 +319,13 @@ export async function resendAlarms() {
 }
 
 function saveQuiet() { quiet = true; save(); quiet = false; }
-let saveCount = 0;
+let saveCount = 0, lastSig = null;
+// Only a real change is sent: opening a screen or switching tabs saves too, but changes nothing
+// that syncs (those taps no longer push to the cloud).
+const sigNow = () => { try { return JSON.stringify(strip(S)); } catch { return null; } };
 onSave(() => {
   if (quiet || !auth || !configured()) return;
+  const sig = sigNow(); if (sig && sig === lastSig) return; lastSig = sig;
   saveCount++;
   if (!S.sync?.dirty) { S.sync = { ...(S.sync || {}), dirty: true }; saveQuiet(); }
   clearTimeout(pushTimer); pushTimer = setTimeout(syncNow, 2500);
