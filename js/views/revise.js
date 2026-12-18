@@ -4,7 +4,8 @@ import {
   S, VIDS, SUBJECTS, BY, PASSES, PLABEL, RATINGS, save, today, revInfo, nextPass, passBudget, roundTo, revCount, ankiQuery, vTags, REASONS,
   h, mins, plural, fmtDay, subjDot,
 } from '../core.js';
-import { openSheet, closeSheet, seg, toast } from '../ui.js';
+import { openSheet, closeSheet, seg, toast, haptic } from '../ui.js';
+import { playSfx } from '../sfx.js';
 import { pinBox } from './pins.js';
 
 let ctx = null; // { id, k, step, dump, q, startedAt, elapsed, running }
@@ -87,11 +88,22 @@ function body() {
     ${vTags(v).length ? `<div class="spacer"></div><button class="btn block" data-act="copy" data-q="${h(ankiQuery([v], false))}">Copy Anki search for this topic</button>` : ''}`;
 }
 
+function reviseGuard() {
+  if (!ctx) return null;
+  const dumpEl = document.getElementById('rv-dump');
+  if (dumpEl) ctx.dump = dumpEl.value;
+  const dump = (ctx.dump || '').trim();
+  const active = ctx.running || elapsed() >= 5;
+  if (active) return { title: 'Discard revision?', body: 'A revision timer is running. Closing now discards this session without saving.', ok: 'Discard', danger: true };
+  if (dump) return { title: 'Discard recall notes?', body: 'You have an unsaved brain dump in this revision.', ok: 'Discard', danger: true };
+  return null;
+}
+
 export function openRevise(id) {
   logCtx = null;
   ctx = { id, step: 'recall', dump: '', q: null, startedAt: 0, elapsed: 0, running: false };
   clearInterval(timer); timer = setInterval(tick, 500);
-  openSheet(body);
+  openSheet(body, { guard: reviseGuard });
 }
 
 // Topics of a subject eligible for their next revision round: watched topics that still have a pass left.
@@ -173,7 +185,7 @@ export const actions = {
       const k = nextPass(S.progress[id] || {});
       if (!k || k === 'fr') return;
       (S.progress[id] ||= {})[k] = { d, m: total, ...stamp };
-      save(); closeSheet();
+      save(); closeSheet(); playSfx('tick');
       toast(`${PLABEL[k]} logged for ${v.title} (${mins(total)})`, () => { delete S.progress[id][k]; save(); });
       return;
     }
@@ -184,23 +196,25 @@ export const actions = {
     const shares = roundTo(weights.map(w => (w / sumW) * total), total);
     const ids = info.items.map(v => v.id), k = info.k, subj = logCtx.subject;
     ids.forEach((id, i) => { (S.progress[id] ||= {})[k] = { d, m: shares[i], ...stamp }; });
-    save(); closeSheet();
+    save(); closeSheet(); playSfx('tick');
     toast(`${PLABEL[k]} logged for ${subj} (${plural(ids.length, 'topic')} · ${mins(total)})`, () => {
       for (const id of ids) if (S.progress[id]) delete S.progress[id][k];
       save();
     });
   },
   'rv-reveal': () => { ctx.dump = document.getElementById('rv-dump')?.value.trim() || ''; ctx.step = 'rate'; },
-  'rv-rate': el => { ctx.q = +el.dataset.v; ctx.step = 'timer'; ctx.startedAt = Date.now(); ctx.first = Date.now(); ctx.breaks = 0; ctx.running = true; },
+  'rv-rate': el => { ctx.q = +el.dataset.v; ctx.step = 'timer'; ctx.startedAt = Date.now(); ctx.first = Date.now(); ctx.breaks = 0; ctx.running = true; haptic('log'); },
   'rv-toggle': () => {
     if (ctx.running) { ctx.elapsed = elapsed(); ctx.running = false; ctx.breaks = (ctx.breaks || 0) + 1; }
     else { ctx.startedAt = Date.now(); ctx.running = true; }
+    haptic(ctx.running ? 'start' : 'stop');
   },
   'rv-finish': () => {
     const r = revInfo(BY[ctx.id]);
     ctx.elapsed = elapsed(); ctx.running = false;
     ctx.spent = ctx.elapsed >= 45 ? Math.round(ctx.elapsed / 60) : r.budget;
     ctx.step = 'log';
+    haptic('done');
   },
   'rv-time': el => { const i = document.getElementById('rv-min'); ctx.spent = Math.max(1, (+i.value || 0) + +el.dataset.v); },
   'rv-save': () => {
@@ -208,12 +222,17 @@ export const actions = {
     const spent = Math.max(1, Math.round(+document.getElementById('rv-min').value || ctx.spent));
     const span = ctx.first ? Math.round((Date.now() - ctx.first) / 60000) : null;
     (S.progress[v.id] ||= {})[r.k] = { d: today(), t: new Date().toISOString(), m: spent, q: ctx.q ?? 3, ...(ctx.breaks && span ? { span, breaks: ctx.breaks } : {}) };
-    save(); clearInterval(timer); closeSheet();
+    save(); clearInterval(timer); closeSheet(); playSfx('tick');
     const nx = revInfo(v);
     toast(nx?.k ? `${r.k.toUpperCase()} done in ${mins(spent)}. ${nx.k.toUpperCase()} ${nx.due ? `planned ${fmtDay(nx.due)}` : nx.afterFr ? 'scheduled after first read' : `when the rest of ${v.subject} has had ${r.k.toUpperCase()}`}` : `All ${totalRevs} revision${totalRevs > 1 ? 's' : ''} done for ${v.title}`,
       () => { delete S.progress[v.id][r.k]; save(); });
   },
 };
+
+export function onInput(e) {
+  if (e.target.id === 'rv-dump' && ctx) { ctx.dump = e.target.value; return true; }
+  return false;
+}
 
 export function onChange(e) {
   if (!logCtx) return false;

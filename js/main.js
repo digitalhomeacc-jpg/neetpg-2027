@@ -1,5 +1,6 @@
 import { S, save, today, metrics, h } from './core.js';
-import { closeSheet, openSheet, renderSheet, sheetOpen, copy, toast, runToastUndo, patchDOM, syncSegs, ICON } from './ui.js';
+import { playSfx } from './sfx.js';
+import { closeSheet, dismissSheet, openSheet, renderSheet, sheetOpen, dialogOpen, closeDialog, haptic, copy, toast, runToastUndo, patchDOM, syncSegs, ICON } from './ui.js';
 import * as todayV from './views/today.js';
 import * as planV from './views/plan.js';
 import * as videosV from './views/videos.js';
@@ -38,7 +39,7 @@ import { quoteFor } from './quotes.js';
 import { writeSummary } from './notify.js';
 import { startSync } from './sync.js';
 import * as historyV from './history.js';
-import { phases } from './core.js';
+import { phases, dutyOn } from './core.js';
 
 // The five tabs, and the screens you reach from them (with a back button).
 const VIEWS = { today: todayV, plan: planV, videos: videosV, tests: testsV, hindsight: pastV, settings: settingsV, history: historyV, times: timesV, pins: pinsV, revisions: revisionsV, anki: ankiV, ankilib: ankiLibV, pyts: pytV, day: dayV, possibilities: possibilitiesV, recall: recallV, subjects: subjectsV };
@@ -67,8 +68,8 @@ function quickActions() {
 }
 
 const ACTIONS = Object.assign({
-  tab: el => { const changed = S.ui.tab !== el.dataset.v; S.ui.tab = el.dataset.v; closeSheet(); return changed ? 'enter' : 'top'; },
-  close: () => closeSheet(),
+  tab: el => { const changed = S.ui.tab !== el.dataset.v; if (changed) haptic('log'); S.ui.tab = el.dataset.v; closeSheet(); return changed ? 'enter' : 'top'; },
+  close: () => { dismissSheet(); },
   more: el => { const m = (S.ui.more ||= {}); m[el.dataset.v] = !m[el.dataset.v]; save(); },
   copy: el => copy(el.dataset.q),
   settings: () => { S.ui.back = S.ui.tab; S.ui.tab = 'settings'; return 'push'; },
@@ -109,6 +110,20 @@ function applyTheme() {
 }
 
 let lastTab = null;
+
+// The ambient glow at the top of the screen: warm gold once the day's target is hit, teal while a
+// study timer runs, steel-crimson on a duty day. Hitting the target plays the chime once a day
+// (only when it happens here, not on opening the app with it already done).
+let goalWas = null, chimed = null;
+function ambient(m) {
+  const hit = m.goal > 0 && m.doneToday >= m.goal;
+  if (hit && goalWas === `${m.t}|false` && chimed !== m.t) { chimed = m.t; setTimeout(() => playSfx('done'), 260); }
+  goalWas = `${m.t}|${hit}`;
+  const studying = focusS.running() || watchS.active();
+  const duty = dutyOn(m.t).mins > 0;
+  const mode = hit ? 'goal' : studying ? 'focus' : duty ? 'duty' : '';
+  if ((document.body.dataset.glow || '') !== mode) { if (mode) document.body.dataset.glow = mode; else delete document.body.dataset.glow; }
+}
 
 function render({ top = false, enter = false, navDir = '' } = {}) {
   applyTheme();
@@ -157,6 +172,7 @@ function render({ top = false, enter = false, navDir = '' } = {}) {
   }
 
   const m = metrics();
+  ambient(m);
   document.querySelectorAll('#tabs button').forEach(b => {
     b.setAttribute('aria-current', b.dataset.v === tab ? 'page' : 'false');
     const existingBadge = b.querySelector('.badge-n');
@@ -307,12 +323,19 @@ document.addEventListener('toggle', e => syncSegs(e.target), true);
 // which doesn't swallow quick taps the way a touchend hack would.)
 document.addEventListener('gesturestart', e => e.preventDefault());
 
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && sheetOpen()) { closeSheet(); render(); } });
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (dialogOpen()) closeDialog();
+  else if (sheetOpen()) dismissSheet();
+  else if (focusS.cockpitOpen()) { focusS.closeCockpit(); render(); }
+  else if (S.ui.focusOpen) { focusS.closeFocus(); render(); }
+  else if (S.ui.watchOpen) { watchS.closeWatch(); render(); }
+});
 // Background redraws (another device's sync, new Health data) wait while you're using a field:
 // redrawing would replace it, closing an open time wheel or keyboard under your finger. They run
 // as soon as you leave the field.
 let deferred = false;
-const busyField = () => { const a = document.activeElement; return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.closest('#sheet-root, #view, #focus-root')); };
+const busyField = () => { const a = document.activeElement; return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.closest('#sheet-root, #view, #focus-root, #dialog-root')); };
 document.addEventListener('pg27:render', () => { if (busyField()) { deferred = true; return; } render(); });
 document.addEventListener('pg27:sheetclose', e => { for (const m of MODULES) m.onSheetClose?.(e.detail); });
 document.addEventListener('focusout', () => { if (deferred) setTimeout(() => { if (deferred && !busyField()) { deferred = false; render(); } }, 0); });
@@ -370,3 +393,6 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
   navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
 }
 import './native.js';
+import './charts.js';
+import { bindSwipes } from './gestures.js';
+bindSwipes(document);

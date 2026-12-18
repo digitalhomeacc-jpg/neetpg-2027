@@ -2,7 +2,7 @@
 // iPhone Shortcut (web apps can't read Health directly, but a Shortcut can open this app
 // with last night's numbers in the link).
 import { S, save, today, addDays, parse, iso, MON, h, mins, hrs, fmtDow } from '../core.js';
-import { toast, copy } from '../ui.js';
+import { toast, copy, askConfirm } from '../ui.js';
 import * as sync from '../sync.js';
 
 const ENERGY = [[1, '😴'], [2, '😕'], [3, '🙂'], [4, '😊'], [5, '⚡']];
@@ -363,7 +363,7 @@ export const actions = {
     catch (e) { toast(/alarms_sent/.test(e.message) ? 'Run tools/supabase_alarms.sql in Supabase first' : `Couldn't do that: ${e.message}`); }
   },
   'hk-newkey': async () => {
-    if (!confirm('Make a new key? The old one stops working right away, so paste the new key into your Shortcut.')) return;
+    if (!await askConfirm({ title: 'Make a new key?', body: 'The old one stops working right away, so paste the new key into your Shortcut.', ok: 'Make new key', danger: true })) return;
     try { await sync.newHealthKey(); document.dispatchEvent(new Event('pg27:render')); toast('New key made. Copy it into the k field of both URL actions in your Shortcut.'); }
     catch (e) { toast(`Couldn't make a new key: ${e.message}`); }
   },

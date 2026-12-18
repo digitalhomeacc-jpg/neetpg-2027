@@ -4,7 +4,7 @@
 // "Fact: answer" (or —, =, →) splits into a question and its answer; anything else asks you to say
 // the fact from its topic. Schedules live in S.recall[cardId] = { due, iv, n, l, last }.
 import { S, BY, REASONS, save, today, addDays, h, plural, subjDot, fmtDay } from '../core.js';
-import { sectionH, toast, closeSheet } from '../ui.js';
+import { sectionH, toast, closeSheet, haptic } from '../ui.js';
 
 const reasonName = Object.fromEntries(REASONS);
 const MAX = 20;          // cards in one sitting
@@ -114,7 +114,7 @@ export const actions = {
     if (S.ui.tab !== 'recall') { S.ui.recallBack = S.ui.tab; S.ui.tab = 'recall'; return 'enter'; }
   },
   'recall': () => { S.ui.rc = null; if (S.ui.tab !== 'recall') { S.ui.recallBack = S.ui.tab; S.ui.tab = 'recall'; } return 'enter'; },
-  'recall-show': () => { if (S.ui.rc) S.ui.rc.shown = true; },
+  'recall-show': () => { if (S.ui.rc) { S.ui.rc.shown = true; haptic('log'); } },
   'recall-rate': el => {
     const R = S.ui.rc, id = R?.ids[R.i], r = el.dataset.v; if (!id) return;
     S.recall ||= {};
@@ -125,13 +125,13 @@ export const actions = {
     R.tally[r]++;
     // Again: once more at the end of this sitting, so you leave having got it right.
     if (requeue) { R.again.push(id); R.ids.push(id); }
-    R.i++; R.shown = false; save();
+    R.i++; R.shown = false; save(); haptic(r === 'again' ? 'log' : 'done');
   },
   'recall-undo': () => {
     const R = S.ui.rc, x = R?.hist.pop(); if (!x) return;
     if (x.prev) S.recall[x.id] = x.prev; else delete S.recall[x.id];
     R.tally[x.r]--; R.ids.length = x.len; if (x.requeue) R.again = R.again.filter(y => y !== x.id);
-    R.i = x.i; R.shown = true; save();
+    R.i = x.i; R.shown = true; save(); haptic('undo');
   },
   'recall-end': () => { S.ui.rc = null; S.ui.tab = S.ui.recallBack || 'today'; return 'pop'; },
 };

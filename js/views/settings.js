@@ -2,7 +2,8 @@ import {
   S, VIDS, D, DB, SOURCES, MAX_REVS, REV, btrVideos, btrReady, frSource, srcName, revCount, parseBtrText,
   metrics, roadmap, speedLabel, mins, fmtDay, fmtDayFar, DOW, DOW_LONG, SPEEDS, save, today, h, hrs, sp, plural, mergeState, replaceState, resetProgress,
 } from '../core.js';
-import { seg, sectionH, toast, copy, ICON } from '../ui.js';
+import { seg, sectionH, toast, copy, ICON, askConfirm } from '../ui.js';
+import { playSfx } from '../sfx.js';
 import { fitVerdict } from './plan.js';
 import { pushSupported, isInstalled, isIOS, enablePush, testNotification, summaryLine } from '../notify.js';
 import * as sync from '../sync.js';
@@ -184,7 +185,9 @@ export function view() {
   <section class="card">${reminders()}</section>
 
   ${sectionH('Appearance')}
-  <section class="card">${seg('theme', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], st.theme)}</section>
+  <section class="card">${seg('theme', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], st.theme)}
+    <div class="field" style="margin-bottom:0"><span class="lbl">UI sounds</span>${seg('sfx', [['on', 'On'], ['off', 'Off']], st.sfx === false ? 'off' : 'on')}
+      <p class="hint">A soft tick when you log something, a chime when the day's target is hit, a gong when a sprint or break ends. In DoctorMe they mix in, so your music keeps playing.</p></div></section>
 
   ${sectionH('PYT pack')}
   <section class="card">
@@ -292,10 +295,11 @@ export const actions = {
     a.href = url; a.download = 'corebtr-videos.csv'; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
-  'btr-reset': () => {
-    if (!confirm(DB.videos.length ? 'Go back to the built-in CoreBTR video list?' : 'Remove the custom CoreBTR video list from this device?')) return;
+  'btr-reset': async () => {
+    if (!await askConfirm({ title: DB.videos.length ? 'Reset CoreBTR list?' : 'Remove custom list?', body: DB.videos.length ? 'Go back to the built-in CoreBTR video list?' : 'Remove the custom CoreBTR video list from this device?', ok: DB.videos.length ? 'Use built-in' : 'Remove', danger: true })) return;
     delete S.btrVideos; delete S.ui.frWhat; save();
     toast(DB.videos.length ? 'Using built-in CoreBTR list' : 'Custom CoreBTR list cleared');
+    rerender();
   },
   // Planning by your real pace ignores this speed; say so rather than show an unchanged figure.
   'speed': el => {
@@ -317,6 +321,7 @@ export const actions = {
   'revrest': el => { S.settings.revRest = +el.dataset.v; save(); },
   'breath': el => { S.settings.breath = +el.dataset.v; save(); },
   'theme': el => { S.settings.theme = el.dataset.v; save(); },
+  'sfx': el => { S.settings.sfx = el.dataset.v !== 'off'; save(); if (S.settings.sfx) playSfx('tick'); },
   'rest': el => {
     const i = +el.dataset.v, r = S.settings.rest;
     const next = r.includes(i) ? r.filter(x => x !== i) : [...r, i];
@@ -342,7 +347,7 @@ export const actions = {
       .catch(e => { auth.error = friendly(e.message); rerender(); });
   },
   'sync-now': () => { sync.syncNow(); },
-  'sync-out': () => { if (confirm('Sign out on this device? Your progress stays here, and in your account.')) { sync.signOut(); toast('Signed out'); } },
+  'sync-out': async () => { if (await askConfirm({ title: 'Sign out?', body: 'Your progress stays on this device and in your account.', ok: 'Sign out', danger: true })) { sync.signOut(); toast('Signed out'); rerender(); } },
   'push-on': () => {
     enablePush().then(() => { toast('Reminders on. Finish the GitHub setup below.'); document.dispatchEvent(new Event('pg27:render')); })
       .catch(e => toast(e.message === 'denied' ? 'Notifications were not allowed' : "Couldn't turn on reminders here"));
@@ -368,9 +373,9 @@ export const actions = {
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
-  'reset': () => {
-    if (!confirm('Delete all progress, tests and mistakes on this device? Export a backup first if you might want it back.')) return;
-    resetProgress(); S.ui.tab = 'settings'; save(); toast('Progress reset');
+  'reset': async () => {
+    if (!await askConfirm({ title: 'Reset all progress?', body: 'Delete all progress, tests and mistakes on this device? Export a backup first if you might want it back.', ok: 'Reset everything', danger: true })) return;
+    resetProgress(); S.ui.tab = 'settings'; save(); toast('Progress reset'); rerender();
   },
 };
 
@@ -409,10 +414,10 @@ export function onChange(e) {
     return false;
   }
   if (el.id === 'import-file' && el.files[0]) {
-    el.files[0].text().then(txt => {
+    el.files[0].text().then(async txt => {
       const data = JSON.parse(txt);
       if (data.app !== 'pg27' || !data.state?.progress) throw new Error('bad file');
-      if (!confirm(`Replace everything on this device with the backup from ${data.exported?.slice(0, 10) || 'that file'}?`)) return;
+      if (!await askConfirm({ title: 'Import backup?', body: `Replace everything on this device with the backup from ${data.exported?.slice(0, 10) || 'that file'}?`, ok: 'Replace & import', danger: true })) return;
       const n = mergeState(data.state); n.ui.tab = 'today';
       replaceState(n); document.dispatchEvent(new Event('pg27:render')); toast('Backup imported');
     }).catch(() => toast("That file isn't a PG 2027 backup")).finally(() => { el.value = ''; });

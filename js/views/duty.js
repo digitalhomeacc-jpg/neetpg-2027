@@ -2,7 +2,7 @@
 // where a day's 24 hours went (sleep, duty, study, everything else) that the Day page and Hindsight
 // draw. Free time ahead is in the week planner (Plan tab).
 import { S, VIDS, PASSES, shiftsOf, dutyHours, dutyOn, shiftMins, passMins, iso, save, h, mins, fmtDow } from '../core.js';
-import { openSheet, closeSheet, toast } from '../ui.js';
+import { openSheet, closeSheet, toast, askPrompt, haptic } from '../ui.js';
 import { hoursOf, absent } from './attend.js';
 
 /* ---------- where the day went: sleep, duty, study, everything else ---------- */
@@ -101,7 +101,7 @@ export const actions = {
   'duty-open': () => { closeSheet(); S.ui.tab = 'plan'; return 'enter'; },
   'du-edit': el => { edit = el.dataset.d; pick = {}; dAlarm = S.settings.dutyAlarm === undefined ? 60 : S.settings.dutyAlarm; openSheet(editSheet); },
   'du-alarm': el => { dAlarm = el.dataset.v === '' ? null : +el.dataset.v; S.settings.dutyAlarm = dAlarm; },
-  'du-preset': el => { addShift({ from: el.dataset.a, to: el.dataset.b }); },
+  'du-preset': el => { haptic('log'); addShift({ from: el.dataset.a, to: el.dataset.b }); },
   'du-start': el => { pick.from = el.dataset.v; if (pick.len) addPicked(); },
   'du-len': el => { pick.len = +el.dataset.v; if (pick.from) addPicked(); },
   'du-rm': el => {
@@ -116,14 +116,25 @@ export const actions = {
     if (!/^\d{2}:\d{2}$/.test(a) || !/^\d{2}:\d{2}$/.test(b)) { toast('Pick both times'); return; }
     addShift({ from: a, to: b });
   },
-  'du-hours': el => setDay(+el.dataset.v),
-  'du-clear': () => setDay(null),
-  'duty-other': el => {
-    const cur = dutyHours(S.duty[el.dataset.d]); // a day with shift times holds { from, to }, not hours
-    const v = prompt('Duty hours that day (0–24):', cur == null ? '' : String(Math.round(cur * 10) / 10));
+  'du-hours': el => { haptic('log'); setDay(+el.dataset.v); },
+  'du-clear': () => { haptic('log'); setDay(null); },
+  'duty-other': async el => {
+    const d = el.dataset.d, cur = dutyHours(S.duty[d]); // a day with shift times holds { from, to }, not hours
+    const v = await askPrompt({
+      title: 'Duty hours',
+      body: `${fmtDow(d)} · enter hours between 0 and 24.`,
+      value: cur == null ? '' : String(Math.round(cur * 10) / 10),
+      placeholder: '0–24',
+      type: 'number', inputmode: 'decimal', min: 0, max: 24, step: 0.5, ok: 'Save',
+      validate: raw => {
+        if (String(raw).trim() === '') return 'Enter hours between 0 and 24';
+        const n = Math.round(+raw * 2) / 2;
+        return n >= 0 && n <= 24 ? '' : 'Enter hours between 0 and 24';
+      },
+    });
     if (v == null) return;
     const n = Math.round(+v * 2) / 2;
-    if (!(n >= 0 && n <= 24)) { alert('Enter hours between 0 and 24'); return; }
-    edit = el.dataset.d; setDay(n);
+    edit = d; setDay(n);
+    document.dispatchEvent(new Event('pg27:render'));
   },
 };

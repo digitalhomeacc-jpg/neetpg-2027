@@ -1,8 +1,23 @@
 import {
   S, VIDS, SUBJECTS, PASSES, prog, metrics, isRest, addDays, dayDiff, parse,
-  h, mins, hrs, sp, pctWor, roundTo, speedLabel, fmtDay, MON, subjDot, subjHue, passMins, srcName, revCount, plural,
+  h, mins, hrs, needAtStart, dutyOn, DOW_SHORT, sp, pctWor, roundTo, speedLabel, fmtDay, MON, subjDot, subjHue, passMins, srcName, revCount, plural,
 } from '../core.js';
 import { ring, sectionH, more, tools } from '../ui.js';
+import { qToday } from './focus.js';
+
+// Last 14 days: study (lectures + sessions, real minutes) against what each day asked for when it began.
+function studyCurve(m) {
+  const pts = [];
+  for (let i = 13; i >= 0; i--) {
+    const d = addDays(m.t, -i), dt = parse(d);
+    pts.push({ d, lab: i === 0 ? 'Today' : `${DOW_SHORT[dt.getDay()]} ${dt.getDate()}`, lab2: i === 0 ? 'Today' : fmtDay(d),
+      v: Math.round((m.byDay[d] || 0) + (m.sessDay[d] || 0)), tgt: d < S.settings.start ? 0 : Math.round(needAtStart(d)), q: qToday(d).q, duty: Math.round(dutyOn(d).mins || 0) });
+  }
+  const tot = pts.reduce((a, p) => a + p.v, 0);
+  return `${sectionH('Last 14 days', `${hrs(tot)} studied · drag to scrub`)}
+  <section class="card cx-card"><div class="cx" data-chart="study" data-pts='${h(JSON.stringify(pts))}'><div class="cx-pill"></div><canvas></canvas></div>
+    <div class="legend"><span><i></i>Studied (lectures + sessions)</span><span><i class="plan"></i>What the day asked for</span></div></section>`;
+}
 
 function paceChart(m) {
   const st = S.settings;
@@ -92,6 +107,8 @@ export function progressPart(m = metrics()) {
       <div class="stat"><div class="v num">${hrs(m.realAll)}</div><div class="k">total time watching</div></div>
     </div>
   </section>
+
+  ${studyCurve(m)}
 
   ${tools([['times', '⏱️', 'Revision times'], ['revisions', '🔁', 'Revisions', 'data-v="r1"'], ['anki', '🗂️', 'Anki']])}
 

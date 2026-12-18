@@ -4,6 +4,7 @@
 // tap, or you link them yourself. Your links sync between devices.
 import { S, VIDS, BY, SUBJECTS, prog, save, h, plural, subjDot, subjHue } from '../core.js';
 import { openSheet, closeSheet, toast, sectionH } from '../ui.js';
+import { playSfx } from '../sfx.js';
 
 const KEY = 'pg27.pyt';
 let pack = null, loaded = false;
@@ -277,11 +278,11 @@ export const actions = {
   'pyt-import': () => picker.click(),
   'pyt-open': el => openTopic(el.dataset.k),
   'pyt-video': el => videoSheet(el.dataset.id),
-  'pyt-confirm': el => { const x = find(el.dataset.k); if (!x || !BY[x.guess]) return; (S.pytLinks ||= {})[x.k] = { vid: x.guess, ch: null }; save(); if (ctx) ctx.edit = false; toast(`Linked to ${BY[x.guess].title}`, () => { delete S.pytLinks[x.k]; save(); }); },
+  'pyt-confirm': el => { const x = find(el.dataset.k); if (!x || !BY[x.guess]) return; (S.pytLinks ||= {})[x.k] = { vid: x.guess, ch: null }; save(); playSfx('tick'); if (ctx) ctx.edit = false; toast(`Linked to ${BY[x.guess].title}`, () => { delete S.pytLinks[x.k]; save(); }); },
   'pyt-save': () => {
     const vid = document.getElementById('pyt-vid')?.value, chv = document.getElementById('pyt-ch')?.value;
     if (!vid) { toast('Choose the lecture'); return; }
-    (S.pytLinks ||= {})[ctx.k] = { vid, ch: chv === '' || chv == null ? null : +chv }; save(); closeSheet(); toast('Link saved');
+    (S.pytLinks ||= {})[ctx.k] = { vid, ch: chv === '' || chv == null ? null : +chv }; save(); closeSheet(); playSfx('tick'); toast('Link saved');
   },
   'pyt-unlink': () => { (S.pytLinks ||= {})[ctx.k] = null; save(); closeSheet(); toast('Unlinked'); },
 };

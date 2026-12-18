@@ -17,6 +17,50 @@ import { dutyCard } from './attend.js';
 import { dpStrip } from '../bridge.js';
 import { recallCard } from './recall.js';
 import { closeCard } from './close.js';
+import { due as recallDue } from './recall.js';
+import { haptic } from '../ui.js';
+
+/* ---------- the Exam Command bento ---------- */
+// Left: today's study ring (teal while it fills, molten gold with a glow at 100%) and Start Sprint.
+// Right: days to the exam, the last 7 days' pace against what each day needed, and what's overdue.
+function studyRing(frac) {
+  const r = 46, c = 2 * Math.PI * r, f = Math.max(0, Math.min(1, frac)), full = frac >= 1;
+  return `<svg class="ec-ring${full ? ' full' : ''}" viewBox="0 0 112 112" aria-hidden="true"><circle class="t" cx="56" cy="56" r="${r}"/>
+    <circle class="b" cx="56" cy="56" r="${r}" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${(c * (1 - f)).toFixed(1)}"${f === 0 ? ' style="opacity:0"' : ''}/></svg>`;
+}
+const hm2 = n => { n = Math.max(0, Math.round(n)); return `${Math.floor(n / 60)}<small>h</small> ${String(n % 60).padStart(2, '0')}<small>m</small>`; };
+function weekPace(m) {
+  const fr = {}; for (const v of VIDS) { const f = S.progress[v.id]?.fr; if (f) fr[f.d] = (fr[f.d] || 0) + v.mins; }
+  let tgt = 0, got = 0;
+  for (let i = 1; i <= 7; i++) { const d = addDays(m.t, -i); if (d < S.settings.start) continue; tgt += needAtStart(d); got += fr[d] || 0; }
+  return tgt || got ? got - tgt : null;
+}
+function bento(m, goal, real) {
+  const frac = goal ? real / goal : (real ? 1 : 0), delta = goal - real;
+  const pace = weekPace(m), od = m.due.filter(x => x.r.overdue > 0).length, rc = recallDue().length;
+  const pTxt = pace == null ? '' : Math.abs(pace) < 30 ? 'On pace · 7d' : pace > 0 ? `+${(pace / 60).toFixed(1)}h ahead · 7d` : `−${(-pace / 60).toFixed(1)}h behind · 7d`;
+  return `<div class="ec-bento">
+    <section class="ec-tile ec-study${frac >= 1 ? ' full' : ''}">
+      <span class="ec-k">Today's goal</span>
+      <div class="ec-rw">${studyRing(frac)}<div class="ec-rv"><b class="num">${hm2(real)}</b><span class="num">${goal ? `of ${mins(goal)}` : 'today'}</span></div></div>
+      <span class="ec-d num">${!goal ? 'No target today' : delta > 0 ? `${mins(delta)} to go` : delta < 0 ? `+${mins(-delta)} over target` : 'Target hit'}</span>
+      <button class="ec-go" data-act="sprint-go">${ICON.timer}Start Sprint</button>
+    </section>
+    <section class="ec-tile ec-exam">
+      <span class="ec-k">NEET PG</span>
+      <div class="ec-days"><b class="num">${m.examDays != null ? Math.max(0, m.examDays) : '–'}</b><span>days to exam</span></div>
+      ${pTxt ? `<span class="ec-pace ${pace == null || Math.abs(pace) < 30 ? '' : pace > 0 ? 'good' : 'bad'} num">${pTxt}</span>` : ''}
+      <div class="ec-cnt">
+        <button class="ec-c${od ? ' warn' : ''}" data-act="revisions" data-v="r1"><b class="num">${od}</b><span>overdue</span></button>
+        <button class="ec-c${rc ? ' acc' : ''}" data-act="recall"><b class="num">${rc}</b><span>recall due</span></button>
+      </div>
+    </section>
+  </div>`;
+}
+const FILTERS = [['all', 'All'], ['open', 'Open'], ['videos', 'Videos'], ['pyt', 'PYT'], ['revise', 'Revise']];
+const filterBar = f => `<div class="ec-flt" role="tablist" aria-label="Show">${FILTERS.map(([k, l]) => `<button class="ec-fc" role="tab" aria-selected="${f === k}" data-act="td-filter" data-v="${k}">${l}</button>`).join('')}</div>`;
+// Swipe right to log, left for tomorrow (gestures.js): the rows say what they are.
+const swipeVid = (html, id) => html.replace('<li class="item', `<li data-swipe-row data-sw="vid" data-id="${id}" class="item`);
 
 // When your pace (paceInfo: video runtime watched for the first time a finished study day since
 // your start date, the same figure as Hindsight and Plan) won't make the deadline, offer fixes.
@@ -61,6 +105,7 @@ function quoteStrip() {
 
 export const actions = {
   'quote-next': () => { nextQuote(S.ui); save(); },
+  'td-filter': el => { S.ui.tdFilter = el.dataset.v === 'all' ? '' : el.dataset.v; haptic('log'); },
   'cu-deadline': el => {
     if (el.dataset.v >= S.settings.exam) { return; }
     const was = S.settings.target; S.settings.target = el.dataset.v; save();
@@ -138,7 +183,8 @@ export function view() {
   // Tomorrow's lectures and need in video runtime, the same figures as tomorrow's row on Plan.
   const tmrMins = tmrIds.reduce((a, id) => a + BY[id].mins, 0), tmrNeed = dayNeed(tmr).fresh;
   let nextHtml = '';
-  for (const { v, carried } of todayPlan) nextHtml += videoItem(v, { showBlock: false, showSubject: true, note: carried ? 'carried over' : '' });
+  const F = S.ui.tdFilter || 'all', showF = (...k) => F === 'all' || k.includes(F);
+  for (const { v, carried } of todayPlan) if (F !== 'open' || !prog(v.id).fr) nextHtml += swipeVid(videoItem(v, { showBlock: false, showSubject: true, note: carried ? 'carried over' : '' }), v.id);
 
   const doneToday = VIDS.filter(v => PASSES.some(k => prog(v.id)[k]?.d === m.t));
   const openMistakes = S.mistakes.filter(x => !x.done);
@@ -158,13 +204,14 @@ export function view() {
   ${dpStrip()}
   <div class="ipad-split">
   <div class="ipad-col sticky-col">
-  <section class="card hero-card">
+  ${bento(m, goal, real)}
+  <div class="ph-only">${filterBar(F)}</div>
+  <section class="card hero-card ec-slim">
     <div class="hero-top">
       <span class="hello">${greeting()}</span>
       ${phase ? `<button class="pill accent" data-act="tab" data-v="plan">${h(phase.name)} · until ${fmtDay(phase.end)}</button>` : ''}
     </div>
     <div class="hero">
-      ${ring(frac, goal ? pctOf(Math.min(real, goal * 9.99), goal) : mins(real), goal ? `of ${mins(goal)}` : 'today', 124)}
       <div class="hero-text grow">
         <p class="status">${status}</p>
         <p>${line}</p>
@@ -204,32 +251,33 @@ export function view() {
   </div>
 
   <div class="ipad-col">
-  ${sectionH('Revise today', `${nDue ? `<span class="num">${nDue} due · ${mins(m.dueMins)}</span> · ` : ''}<button class="link" data-act="log-rev">Log revision</button> · <button class="link" data-act="revisions" data-v="r1">All</button>`)}
+  <div class="pad-only">${filterBar(F)}</div>
+  ${showF('open', 'revise') ? `${sectionH('Revise today', `${nDue ? `<span class="num">${nDue} due · ${mins(m.dueMins)}</span> · ` : ''}<button class="link" data-act="log-rev">Log revision</button> · <button class="link" data-act="revisions" data-v="r1">All</button>`)}
   ${nDue ? `<ul class="card flush list">${m.due.slice(0, 5).map(({ v, r }) => {
-    return `<li class="item rev"><span class="rbadge" style="--h:${subjHue(v.subject)}">${r.k.toUpperCase()}</span>
+    return `<li data-swipe-row data-sw="rev" data-id="${v.id}" class="item rev"><span class="rbadge" style="--h:${subjHue(v.subject)}">${r.k.toUpperCase()}</span>
       <button class="open" data-act="revise" data-id="${v.id}"><div class="t">${h(v.title)}</div>
       <div class="s num">${subjDot(v.subject)}${mins(r.budget)} limit · ${r.overdue > 0 ? `<span class="bad-t">${r.overdue}d overdue</span>` : 'due today'}${r.pulled ? ' · from a mistake' : ''}</div></button>
       <button class="btn small-btn" data-act="revise" data-id="${v.id}">Start</button></li>`;
   }).join('')}</ul>${nDue > 5 ? more('rev-all', `${nDue - 5} more due today`, `<ul class="card flush list">${m.due.slice(5).map(({ v, r }) => `<li class="item rev"><span class="rbadge" style="--h:${subjHue(v.subject)}">${r.k.toUpperCase()}</span>
       <button class="open" data-act="revise" data-id="${v.id}"><div class="t">${h(v.title)}</div><div class="s num">${subjDot(v.subject)}${mins(r.budget)} limit${r.overdue > 0 ? ` · <span class="bad-t">${r.overdue}d overdue</span>` : ''}</div></button>
-      <button class="btn small-btn" data-act="revise" data-id="${v.id}">Start</button></li>`).join('')}</ul>`) : ''}` : `<section class="card empty small">${m.revDoneCount ? `<div class="ei">🎉</div><div class="e1">Revisions done for today</div>${m.revDoneCount} finished. Nice.` : `<div class="ei">🧠</div><div class="e1">Nothing to revise yet</div>${afterMode() ? (m.remaining > 0 ? `Revisions wait until your ${h(srcName())} first read is done — then R1–R${revCount()} run from your notes. Revised a finished subject early? Tap “Log revision” above.` : `All ${h(srcName())} videos are watched. Tap “Log revision” above whenever you finish revising a subject or topic from your notes.`) : blockMode() ? `A subject's R1 starts once all its videos are watched. Then it goes round by round, R1 to R${revCount()}, from your notes at the revision time you set each day.` : `Each topic's R1 falls due 3 days after you first watch it, up to R${revCount()} from your notes.`}`}</section>`}
+      <button class="btn small-btn" data-act="revise" data-id="${v.id}">Start</button></li>`).join('')}</ul>`) : ''}` : `<section class="card empty small">${m.revDoneCount ? `<div class="ei">🎉</div><div class="e1">Revisions done for today</div>${m.revDoneCount} finished. Nice.` : `<div class="ei">🧠</div><div class="e1">Nothing to revise yet</div>${afterMode() ? (m.remaining > 0 ? `Revisions wait until your ${h(srcName())} first read is done — then R1–R${revCount()} run from your notes. Revised a finished subject early? Tap “Log revision” above.` : `All ${h(srcName())} videos are watched. Tap “Log revision” above whenever you finish revising a subject or topic from your notes.`) : blockMode() ? `A subject's R1 starts once all its videos are watched. Then it goes round by round, R1 to R${revCount()}, from your notes at the revision time you set each day.` : `Each topic's R1 falls due 3 days after you first watch it, up to R${revCount()} from your notes.`}`}</section>`}` : ''}
 
   ${m.remaining > 0 ? (() => {
     const ids = [...new Set([...todayPlan.map(x => x.v.id), ...VIDS.filter(v => prog(v.id).fr?.d === m.t).map(v => v.id)])];
     const todayTags = [...new Set(ids.flatMap(id => vTags(BY[id])))];
     const tmrTags = [...new Set(tmrIds.flatMap(id => vTags(BY[id])))];
     return `
-  ${sectionH(mineToday ? "Today's plan" : bonus ? 'Suggested · bonus' : 'Suggested for today',
+  ${showF('open', 'videos') ? `${sectionH(mineToday ? "Today's plan" : bonus ? 'Suggested · bonus' : 'Suggested for today',
     `<button class="link" data-act="plan-day" data-v="${m.t}">${mineToday ? 'Edit' : 'Choose myself'}</button>`)}
-  ${todayPlan.length ? `<ul class="card flush list">${nextHtml}</ul>` : `<section class="card empty small"><div class="e1">${mineToday ? 'Everything planned is watched' : 'Nothing left for today'}</div>${mins(m.realToday)} done today.</section>`}
-  ${todayCard(ids)}
-  ${todayTags.length || tmrTags.length ? `<div class="queue-foot">
+  ${nextHtml ? `<ul class="card flush list">${nextHtml}</ul>` : `<section class="card empty small"><div class="e1">${mineToday ? 'Everything planned is watched' : 'Nothing left for today'}</div>${mins(m.realToday)} done today.</section>`}` : ''}
+  ${showF('open', 'pyt') ? todayCard(ids) || (F === 'pyt' ? '<section class="card empty small"><div class="e1">No PYTs in today\'s lectures</div>They show up here once today\'s lectures have PYTs linked.</section>' : '') : ''}
+  ${showF('videos') && (todayTags.length || tmrTags.length) ? `<div class="queue-foot">
     ${todayTags.length ? `<button class="btn" data-act="copy" data-q="${h(ankiQuery(todayTags, false))}">${ICON.copy}Copy today for Anki</button>` : ''}
     ${tmrTags.length ? `<button class="btn" data-act="copy" data-q="${h(ankiQuery(tmrTags, false))}">${ICON.copy}Copy tomorrow for Anki</button>` : ''}
   </div>` : ''}`;
-  })() : ''}
+  })() : F === 'videos' || F === 'pyt' ? `<section class="card empty small"><div class="e1">${h(srcName())} is watched</div>Nothing new to watch.</section>` : ''}
 
-  ${openMistakes.length ? `
+  ${showF('open') && openMistakes.length ? `
   ${sectionH('Mistakes to revisit', `<button class="link" data-act="tab" data-v="tests">${plural(openMistakes.length, 'open')}</button>`)}
   <ul class="card flush list">${openMistakes.slice(0, 3).map(x => `<li class="item">
     <button class="check" data-act="mistake-done" data-id="${x.id}" aria-label="Mark revisited"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
@@ -237,7 +285,7 @@ export function view() {
     <div class="s">${subjDot(x.subject)}${h(x.subject)}${x.video && x.note ? ' · ' + h(BY[x.video]?.title) : ''}</div></button>
     ${reason[x.reason] ? `<div class="end"><span class="pill">${reason[x.reason]}</span></div>` : ''}</li>`).join('')}</ul>` : ''}
 
-  ${more('today', 'Done today, revision budget & milestones', `
+  ${F !== 'all' ? '' : more('today', 'Done today, revision budget & milestones', `
   ${backlogCard(m)}
   ${revTimeChips(m.t)}
   ${upNextHtml()}
