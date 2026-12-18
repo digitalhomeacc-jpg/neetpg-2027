@@ -280,8 +280,19 @@ export function focusPill() {
   return `<button class="focus-pill" data-act="focus-open"><span class="pulse"></span><span class="grow">${h(KIND[S.focus.kind])} session${S.focus.running ? '' : ' (paused)'}</span><span class="num" id="focus-pill-time">${clock(elapsed())}</span></button>`;
 }
 
+// One tap from Today or a subject card: a sprint starts now (or the running one opens). A subject
+// sprint is a Q-bank/PYQ session tagged with that subject, so its question count lands there.
+export function startSprint({ goal = 50, sprint = true, subj = null } = {}) {
+  if (running() || onBreak()) { openFocus(); return false; }
+  const last = [...S.sessions].reverse().find(x => !subj || x.subj === subj);
+  const kind = subj ? (ASKQ(last?.kind) ? last.kind : 'qbank') : (FOCUS_KINDS.some(([k]) => k === last?.kind) ? last.kind : pick.kind);
+  S.focus = { kind, goal, ...(sprint ? { sprint: 1, n: 0 } : {}), ...(subj && ASKQ(kind) ? { subj } : {}), startedAt: Date.now(), elapsed: 0, running: true, d: today() };
+  save(); haptic('start'); playSfx('tick'); openFocus(); return true;
+}
 export const actions = {
   'focus-open': () => openFocus(),
+  'sprint-go': () => { startSprint({ goal: 50, sprint: true }); },
+  'sprint-subj': el => { startSprint({ goal: 25, sprint: false, subj: el.dataset.v || null }); },
   'cockpit-open': () => { if (!ckLive()) return; haptic('log'); cockpit = true; renderCockpit(); },
   'cockpit-close': () => { haptic('log'); closeCockpit(); },
   'cockpit-noise': () => {

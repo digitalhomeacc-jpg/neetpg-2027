@@ -2188,3 +2188,39 @@ body[data-glow="goal"] { --amb: rgba(229, 184, 75, .17); --amb2: rgba(251, 191, 
   .ck-dot { animation: none; }
   .ck-ring .bar { transition: none; }
 }
+
+/* v136 Exam Command: 2-column bento hero, quick filter ----------------------- */
+.ec-bento { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0 0 10px; }
+.ec-tile { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 13px 13px 12px; border-radius: 22px; overflow: hidden;
+  background: radial-gradient(120% 70% at 50% -20%, rgba(76, 201, 192, .10), transparent 60%), var(--surface); box-shadow: var(--shadow-1); border: .5px solid var(--line); }
+.ec-tile::before { content: ''; position: absolute; left: 16%; right: 16%; top: 0; height: 1px; background: linear-gradient(90deg, transparent, rgba(76, 201, 192, .7), transparent); }
+.ec-exam { background: radial-gradient(120% 70% at 50% -20%, rgba(229, 184, 75, .12), transparent 60%), var(--surface); }
+.ec-exam::before { background: linear-gradient(90deg, transparent, rgba(229, 184, 75, .75), transparent); }
+.ec-k { font: 650 11px/1 var(--round); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.ec-rw { position: relative; width: 112px; height: 112px; align-self: center; }
+.ec-ring { width: 100%; height: 100%; transform: rotate(-90deg); overflow: visible; }
+.ec-ring circle { fill: none; stroke-width: 10; }
+.ec-ring .t { stroke: var(--ring-track); }
+.ec-ring .b { stroke: #4cc9c0; stroke-linecap: round; transition: stroke-dashoffset .8s var(--ease-spring), stroke .4s; }
+.ec-ring.full .b { stroke: #e5b84b; filter: drop-shadow(0 0 6px rgba(229, 184, 75, .65)); }
+.ec-rv { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.ec-rv b { font-size: 21px; font-weight: 750; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.ec-rv b small { font-size: 12px; font-weight: 600; color: var(--muted); margin-left: 1px; }
+.ec-rv span { font-size: 11.5px; color: var(--muted); }
+.ec-d { text-align: center; font-size: 12.5px; color: var(--muted); }
+.ec-study.full .ec-d { color: #c99a2e; } :root[data-theme="dark"] .ec-study.full .ec-d { color: #e5b84b; }
+.ec-go { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 38px; border-radius: 19px; background: var(--grad); color: var(--on-grad); font-weight: 700; font-size: 14px; box-shadow: var(--glow); margin-top: auto; }
+.ec-go svg { width: 16px; height: 16px; }
+.ec-days { display: flex; flex-direction: column; margin-top: 2px; }
+.ec-days b { font-size: 46px; font-weight: 800; letter-spacing: -.04em; line-height: 1; font-variant-numeric: tabular-nums; }
+.ec-days span { font-size: 12.5px; color: var(--muted); margin-top: 3px; }
+.ec-pace { align-self: flex-start; padding: 4px 9px; border-radius: 10px; font-size: 12px; font-weight: 650; background: var(--surface-3); color: var(--muted); white-space: nowrap; }
+.ec-pace.good { background: rgba(52, 199, 120, .15); color: #23a35d; } .ec-pace.bad { background: var(--bad-soft); color: var(--bad); }
+.ec-cnt { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: auto; }
+.ec-c { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 7px 9px; border-radius: 12px; background: var(--surface-2); text-align: left; min-width: 0; }
+.ec-c b { font-size: 19px; font-weight: 750; font-variant-numeric: tabular-nums; } .ec-c span { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.ec-c.warn b { color: var(--warn); } .ec-c.acc b { color: var(--accent); }
+.ec-flt { display: flex; gap: 3px; padding: 3px; margin: 0 0 12px; border-radius: 13px; background: var(--surface-3); }
+.ec-fc { flex: 1; min-height: 32px; border-radius: 10px; font-size: 13.5px; font-weight: 650; color: var(--muted); transition: background .25s, color .25s; }
+.ec-fc[aria-selected="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 4px rgba(0, 0, 0, .18); }
+.hero-card.ec-slim .hero-top { margin-bottom: 8px; }
