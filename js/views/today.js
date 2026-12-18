@@ -41,7 +41,7 @@ function bento(m, goal, real) {
   const pTxt = pace == null ? '' : Math.abs(pace) < 30 ? 'On pace · 7d' : pace > 0 ? `+${(pace / 60).toFixed(1)}h ahead · 7d` : `−${(-pace / 60).toFixed(1)}h behind · 7d`;
   return `<div class="ec-bento">
     <section class="ec-tile ec-study${frac >= 1 ? ' full' : ''}">
-      <span class="ec-k">Today's study</span>
+      <span class="ec-k">Today's goal</span>
       <div class="ec-rw">${studyRing(frac)}<div class="ec-rv"><b class="num">${hm2(real)}</b><span class="num">${goal ? `of ${mins(goal)}` : 'today'}</span></div></div>
       <span class="ec-d num">${!goal ? 'No target today' : delta > 0 ? `${mins(delta)} to go` : delta < 0 ? `+${mins(-delta)} over target` : 'Target hit'}</span>
       <button class="ec-go" data-act="sprint-go">${ICON.timer}Start Sprint</button>
@@ -202,10 +202,10 @@ export function view() {
   ${focusPill()}
   ${dutyCard()}
   ${dpStrip()}
-  ${bento(m, goal, real)}
-  ${filterBar(F)}
   <div class="ipad-split">
   <div class="ipad-col sticky-col">
+  ${bento(m, goal, real)}
+  <div class="ph-only">${filterBar(F)}</div>
   <section class="card hero-card ec-slim">
     <div class="hero-top">
       <span class="hello">${greeting()}</span>
@@ -251,6 +251,7 @@ export function view() {
   </div>
 
   <div class="ipad-col">
+  <div class="pad-only">${filterBar(F)}</div>
   ${showF('open', 'revise') ? `${sectionH('Revise today', `${nDue ? `<span class="num">${nDue} due · ${mins(m.dueMins)}</span> · ` : ''}<button class="link" data-act="log-rev">Log revision</button> · <button class="link" data-act="revisions" data-v="r1">All</button>`)}
   ${nDue ? `<ul class="card flush list">${m.due.slice(0, 5).map(({ v, r }) => {
     return `<li data-swipe-row data-sw="rev" data-id="${v.id}" class="item rev"><span class="rbadge" style="--h:${subjHue(v.subject)}">${r.k.toUpperCase()}</span>

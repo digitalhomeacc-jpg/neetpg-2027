@@ -2269,3 +2269,19 @@ body[data-glow="goal"] { --amb: rgba(229, 184, 75, .17); --amb2: rgba(251, 191, 
 [data-swipe-row].sw-back { transition: transform .32s cubic-bezier(.2, 1.4, .4, 1); }
 .sw-list { margin: 0 -16px; overflow: hidden; }
 [data-swipe-row].sw-back::before { transition: width .32s cubic-bezier(.2, 1.4, .4, 1); }
+
+/* v136 iPad Pro layout ---------------------------------------------------------- */
+.pad-only { display: none; }
+@media (min-width: 760px) {
+  .view, .nav-inner { max-width: 960px; }
+  .ph-only { display: none; } .pad-only { display: block; }
+  .sm-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .sm-sort { max-width: 520px; }
+  .tabs { width: min(calc(100% - 48px), 520px); max-width: 520px; left: 50%; right: auto; transform: translateX(-50%); }
+  .ec-bento { gap: 12px; }
+  .cx canvas { height: 180px; } .cx.tall canvas { height: 200px; }
+}
+@media (min-width: 760px) {
+  .ipad-col .hero-card .hero-cta { flex-wrap: wrap; }
+  .ipad-col .hero-card .hero-cta .btn.primary { flex: 1 1 100%; }
+}
