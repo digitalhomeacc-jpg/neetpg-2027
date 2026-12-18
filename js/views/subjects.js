@@ -2,7 +2,7 @@
 // your last five tests with a subject breakdown and the Q-bank/PYQ sessions you gave a subject
 // (questions with a "right" count). Each subject opens to what's left and one tap to act on it.
 import { S, VIDS, PASSES, SUBJECTS, prog, save, today, addDays, h, mins, hrs, pct, plural, subjDot, subjHue, fmtDay, revCount } from '../core.js';
-import { sectionH, openSheet, closeSheet } from '../ui.js';
+import { sectionH, openSheet, closeSheet, haptic } from '../ui.js';
 import { due as recallDue } from './recall.js';
 
 const MIN_Q = 20; // fewer answered questions than this isn't an accuracy yet
@@ -41,11 +41,40 @@ function ranked(rows) {
   return [...rows].sort((a, b) => g(a) - g(b) || (a.acc ?? 0) - (b.acc ?? 0) || b.watched - a.watched || b.lost - a.lost);
 }
 const tone = a => a == null ? '' : a < 0.5 ? 'bad' : a < 0.65 ? 'warn' : 'good';
+const aTone = a => a == null ? '' : a >= 0.75 ? 'good' : a >= 0.55 ? 'warn' : 'bad'; // mastery-card thresholds
+const ageD = d => d ? Math.round((Date.parse(today()) - Date.parse(d)) / 864e5) : null;
+const debt = r => r.mis + r.pins + r.rc + Math.min(30, ageD(r.qLast) ?? 30) / 10;
+const SORTS = [['weakest', 'Weakest'], ['overdue', 'Overdue'], ['progress', 'Progress'], ['az', 'A–Z']];
+function sorted(rows, k) {
+  if (k === 'overdue') return [...rows].sort((a, b) => debt(b) - debt(a) || a.sj.localeCompare(b.sj));
+  if (k === 'progress') return [...rows].sort((a, b) => a.frPct - b.frPct || a.sj.localeCompare(b.sj));
+  if (k === 'az') return [...rows].sort((a, b) => a.sj.localeCompare(b.sj));
+  return ranked(rows);
+}
+function mini(f) {
+  const C = 2 * Math.PI * 15;
+  return `<svg class="sm-ring" viewBox="0 0 36 36" aria-hidden="true"><circle class="t" cx="18" cy="18" r="15"/><circle class="b" cx="18" cy="18" r="15" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C * (1 - Math.min(1, f))).toFixed(1)}"/></svg>`;
+}
+function card(r, passes) {
+  const q = ageD(r.qLast), qT = q == null ? '' : q > 28 ? 'bad' : q > 14 ? 'warn' : '';
+  const dots = [['fr', r.frPct], ...passes.map(k => [k, r.vids ? (r.revs[k] || 0) / r.vids : 0])]
+    .map(([k, f]) => `<i class="${f >= 0.9 ? 'on' : f > 0 ? 'part' : ''}" style="--f:${f.toFixed(2)}" title="${k.toUpperCase()} ${Math.round(f * 100)}%"></i>`).join('');
+  return `<div class="sm-card" role="button" tabindex="0" data-act="sb-open" data-v="${h(r.sj)}" style="--h:${subjHue(r.sj)}">
+    <div class="sm-top"><span class="sm-rw">${mini(r.frPct)}<b class="num">${Math.round(r.frPct * 100)}</b></span>
+      <span class="sm-acc num ${aTone(r.acc)}">${r.acc != null && r.ans >= MIN_Q ? pct(r.acc) : '–'}</span></div>
+    <div class="sm-n">${h(r.sj)}</div>
+    <div class="sm-s num">${r.watched}/${r.vids} watched</div>
+    <div class="sm-dots" aria-label="Passes">${dots}</div>
+    <div class="sm-debt num"><span title="Open mistakes">✕${r.mis}</span><span title="Open pins">⚑${r.pins}</span><span title="Recall due">◎${r.rc}</span><span class="${qT}" title="Last questions">${q == null ? 'no Qs' : q === 0 ? 'Qs today' : `Qs ${q}d`}</span></div>
+    <button class="sm-go" data-act="sprint-subj" data-v="${h(r.sj)}">25m Sprint</button>
+  </div>`;
+}
 
 export function view() {
   const rows = ranked(subjectStats()), withAcc = rows.filter(r => r.acc != null);
   const untested = rows.filter(r => r.acc == null && r.frPct >= 0.5);
   const lostTop = [...rows].filter(r => r.lost).sort((a, b) => b.lost - a.lost).slice(0, 2);
+  const sk = S.ui.sbSort || 'weakest', passes = PASSES.filter(k => k !== 'fr').slice(0, revCount());
   const weak = withAcc[0], strong = withAcc[withAcc.length - 1];
   const lines = [];
   if (weak) lines.push(`<li><b>Weakest: ${subjDot(weak.sj)}${h(weak.sj)}</b>, ${pct(weak.acc)} right over ${weak.ans} questions${strong && strong !== weak ? `; strongest ${h(strong.sj)} at ${pct(strong.acc)}` : ''}.</li>`);
@@ -56,12 +85,8 @@ export function view() {
     title: 'Subjects', meta: `${withAcc.length} of ${rows.length} with an accuracy`,
     html: `
   <section class="card"><ul class="conseq">${lines.join('')}</ul></section>
-  ${sectionH('Weakest first', 'accuracy · first read · to revisit')}
-  <ul class="card flush list sb-list">${rows.map(r => `<li><button class="sb-row" data-act="sb-open" data-v="${h(r.sj)}" style="--h:${subjHue(r.sj)}">
-    <span class="sb-top"><span class="sb-n">${subjDot(r.sj)}${h(r.sj)}</span><b class="num sb-acc ${tone(r.acc)}">${r.acc != null ? pct(r.acc) : r.ans ? `${r.ans} Qs` : '—'}</b></span>
-    <span class="sb-bar"><i style="width:${(r.frPct * 100).toFixed(1)}%"></i></span>
-    <span class="sb-s num">First read ${r.watched}/${r.vids}${r.ans ? ` · ${r.ans} Qs` : ''}${r.mis ? ` · ${r.mis} mistake${r.mis > 1 ? 's' : ''}` : ''}${r.rc ? ` · ${r.rc} to recall` : ''}</span>
-  </button></li>`).join('')}</ul>
+  <div class="sm-sort" role="tablist">${SORTS.map(([k, l]) => `<button class="ec-fc" data-act="sb-sort" data-v="${k}" aria-selected="${k === sk}">${l}</button>`).join('')}</div>
+  <div class="sm-grid">${sorted(rows, sk).map(r => card(r, passes)).join('')}</div>
   <p class="hint">Accuracy = right ÷ answered, from your last 5 tests with a subject breakdown plus Q-bank/PYQ sessions logged with a subject and a "right" count. Shown from ${MIN_Q} answered questions.</p>`,
   };
 }
@@ -91,6 +116,7 @@ function sheet() {
 
 export const actions = {
   subjects: () => { if (S.ui.tab !== 'subjects') { S.ui.subjBack = S.ui.tab; S.ui.tab = 'subjects'; } return 'enter'; },
+  'sb-sort': el => { S.ui.sbSort = el.dataset.v; haptic('log'); },
   'sb-open': el => { cur = el.dataset.v; openSheet(sheet); },
   'sb-lib': el => { closeSheet(); S.ui.tab = 'videos'; S.ui.subject = el.dataset.v; S.ui.q = ''; save(); return () => document.getElementById('subject-list')?.scrollIntoView({ block: 'start' }); },
   'sb-plan': el => { import('./planner.js').then(p => p.openPlanner(addDays(today(), new Date().getHours() >= 17 ? 1 : 0), el.dataset.v)); },
