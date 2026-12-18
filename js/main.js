@@ -1,4 +1,5 @@
 import { S, save, today, metrics, h } from './core.js';
+import { playSfx } from './sfx.js';
 import { closeSheet, dismissSheet, openSheet, renderSheet, sheetOpen, dialogOpen, closeDialog, haptic, copy, toast, runToastUndo, patchDOM, syncSegs, ICON } from './ui.js';
 import * as todayV from './views/today.js';
 import * as planV from './views/plan.js';
@@ -38,7 +39,7 @@ import { quoteFor } from './quotes.js';
 import { writeSummary } from './notify.js';
 import { startSync } from './sync.js';
 import * as historyV from './history.js';
-import { phases } from './core.js';
+import { phases, dutyOn } from './core.js';
 
 // The five tabs, and the screens you reach from them (with a back button).
 const VIEWS = { today: todayV, plan: planV, videos: videosV, tests: testsV, hindsight: pastV, settings: settingsV, history: historyV, times: timesV, pins: pinsV, revisions: revisionsV, anki: ankiV, ankilib: ankiLibV, pyts: pytV, day: dayV, possibilities: possibilitiesV, recall: recallV, subjects: subjectsV };
@@ -110,6 +111,20 @@ function applyTheme() {
 
 let lastTab = null;
 
+// The ambient glow at the top of the screen: warm gold once the day's target is hit, teal while a
+// study timer runs, steel-crimson on a duty day. Hitting the target plays the chime once a day
+// (only when it happens here, not on opening the app with it already done).
+let goalWas = null, chimed = null;
+function ambient(m) {
+  const hit = m.goal > 0 && m.doneToday >= m.goal;
+  if (hit && goalWas === `${m.t}|false` && chimed !== m.t) { chimed = m.t; setTimeout(() => playSfx('done'), 260); }
+  goalWas = `${m.t}|${hit}`;
+  const studying = focusS.running() || watchS.active();
+  const duty = dutyOn(m.t).mins > 0;
+  const mode = hit ? 'goal' : studying ? 'focus' : duty ? 'duty' : '';
+  if ((document.body.dataset.glow || '') !== mode) { if (mode) document.body.dataset.glow = mode; else delete document.body.dataset.glow; }
+}
+
 function render({ top = false, enter = false, navDir = '' } = {}) {
   applyTheme();
   const y = window.scrollY;
@@ -157,6 +172,7 @@ function render({ top = false, enter = false, navDir = '' } = {}) {
   }
 
   const m = metrics();
+  ambient(m);
   document.querySelectorAll('#tabs button').forEach(b => {
     b.setAttribute('aria-current', b.dataset.v === tab ? 'page' : 'false');
     const existingBadge = b.querySelector('.badge-n');
@@ -311,6 +327,7 @@ document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (dialogOpen()) closeDialog();
   else if (sheetOpen()) dismissSheet();
+  else if (focusS.cockpitOpen()) { focusS.closeCockpit(); render(); }
   else if (S.ui.focusOpen) { focusS.closeFocus(); render(); }
   else if (S.ui.watchOpen) { watchS.closeWatch(); render(); }
 });

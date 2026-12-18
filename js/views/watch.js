@@ -4,6 +4,7 @@ import { S, BY, save, today, metrics, h, mins, sp, subjDot } from '../core.js';
 // The time a video should take: its runtime at the pace the rest of the app uses for estimates.
 const pace = () => metrics().planSpeed || S.settings.speed || 1;
 import { toast, confetti, closeSheet, patchDOM, ICON, askConfirm, haptic } from '../ui.js';
+import { playSfx } from '../sfx.js';
 
 let ticker = null;
 const el = () => document.getElementById('watch-root');
@@ -119,7 +120,7 @@ export const actions = {
     const span = Math.round((now() - (w.first || now())) / 60000);
     (S.progress[v.id] ||= {}).fr = { d: w.d || today(), t: new Date().toISOString(), s, m, ...(w.breaks ? { span, breaks: w.breaks } : {}) };
     S.watch = null; save(); closeWatch();
-    haptic('done');
+    haptic('done'); playSfx('tick');
     setTimeout(confetti, 100);
     toast(`Watched: ${v.title} in ${mins(m)}`, () => { delete S.progress[v.id].fr; if (!Object.keys(S.progress[v.id]).length) delete S.progress[v.id]; save(); });
   },

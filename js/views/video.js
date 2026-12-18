@@ -1,6 +1,7 @@
 // Video panels: quick "mark watched" and the full detail with passes, Anki tags and mistakes.
 import { S, BY, PASSES, PLABEL, prog, save, today, h, mins, sp, fmtDay, fmtDow, fmtDayLong, subjDot, REASONS, revInfo, passMins, passTimed, estSpeed, passBudget, ratingName, plannedOn } from '../core.js';
 import { openSheet, closeSheet, toast, clockTime, askConfirm, haptic } from '../ui.js';
+import { playSfx } from '../sfx.js';
 import { openMistake } from './tests.js';
 import { pinBox } from './pins.js';
 import { ankiBlock, chaptersList } from './anki.js';
@@ -122,7 +123,7 @@ const ACTS = {
     if (raw && !(n >= 1 && n <= 600)) { toast('Enter the minutes it took (1–600), or leave it blank'); return; }
     if (d > today()) { toast("That day hasn't come yet"); return; }
     (S.progress[ctx.id] ||= {}).fr = { d, ...(raw ? { m: n } : {}), ...(d === today() ? { t: new Date().toISOString() } : {}) };
-    save(); const id = ctx.id, title = BY[id].title; closeSheet();
+    save(); const id = ctx.id, title = BY[id].title; closeSheet(); playSfx('tick');
     toast(`Watched: ${title}`, () => { delete S.progress[id].fr; if (!Object.keys(S.progress[id]).length) delete S.progress[id]; save(); });
   },
   'unmark': el => {
@@ -147,7 +148,7 @@ const ACTS = {
     const ks = Object.keys(PLABEL), pk = ks[ks.indexOf(k) - 1], pd = pk && S.progress[id]?.[pk]?.d;
     if (pd && d < pd) { toast(`${PLABEL[k]} can't be before ${pk === 'fr' ? 'the first watch' : PLABEL[pk]} (${fmtDay(pd)})`); return; }
     (S.progress[id] ||= {})[k] = { d, m, ...(d === today() ? { t: new Date().toISOString() } : {}) };
-    ctx.logK = null; save();
+    ctx.logK = null; save(); playSfx('tick');
     toast(`${PLABEL[k]} logged for ${v.title} (${mins(m)})`, () => { delete S.progress[id][k]; save(); });
   },
   'vs-time': el => { ctx.editK = el.dataset.k; return () => document.getElementById('vs-min')?.select(); },

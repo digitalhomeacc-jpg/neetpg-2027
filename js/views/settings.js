@@ -3,6 +3,7 @@ import {
   metrics, roadmap, speedLabel, mins, fmtDay, fmtDayFar, DOW, DOW_LONG, SPEEDS, save, today, h, hrs, sp, plural, mergeState, replaceState, resetProgress,
 } from '../core.js';
 import { seg, sectionH, toast, copy, ICON, askConfirm } from '../ui.js';
+import { playSfx } from '../sfx.js';
 import { fitVerdict } from './plan.js';
 import { pushSupported, isInstalled, isIOS, enablePush, testNotification, summaryLine } from '../notify.js';
 import * as sync from '../sync.js';
@@ -184,7 +185,9 @@ export function view() {
   <section class="card">${reminders()}</section>
 
   ${sectionH('Appearance')}
-  <section class="card">${seg('theme', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], st.theme)}</section>
+  <section class="card">${seg('theme', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], st.theme)}
+    <div class="field" style="margin-bottom:0"><span class="lbl">UI sounds</span>${seg('sfx', [['on', 'On'], ['off', 'Off']], st.sfx === false ? 'off' : 'on')}
+      <p class="hint">A soft tick when you log something, a chime when the day's target is hit, a gong when a sprint or break ends. In DoctorMe they mix in, so your music keeps playing.</p></div></section>
 
   ${sectionH('PYT pack')}
   <section class="card">
@@ -318,6 +321,7 @@ export const actions = {
   'revrest': el => { S.settings.revRest = +el.dataset.v; save(); },
   'breath': el => { S.settings.breath = +el.dataset.v; save(); },
   'theme': el => { S.settings.theme = el.dataset.v; save(); },
+  'sfx': el => { S.settings.sfx = el.dataset.v !== 'off'; save(); if (S.settings.sfx) playSfx('tick'); },
   'rest': el => {
     const i = +el.dataset.v, r = S.settings.rest;
     const next = r.includes(i) ? r.filter(x => x !== i) : [...r, i];

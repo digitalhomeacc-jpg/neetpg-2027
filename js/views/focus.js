@@ -2,6 +2,7 @@
 // The running session lives in state (timestamps), so it survives closing the app.
 import { S, save, today, uid, FOCUS_KINDS, SUBJECTS, h, mins, subjDot } from '../core.js';
 import { toast, patchDOM, ICON, closeSheet, askConfirm, haptic } from '../ui.js';
+import { playSfx } from '../sfx.js';
 
 const KIND = Object.fromEntries(FOCUS_KINDS);
 const LENGTHS = [[25, '25 min'], [50, '50 min'], ['sp', '50/10 sprints'], [0, 'Open']];
@@ -76,7 +77,8 @@ function html() {
     <div class="f-actions">
       <button class="btn" data-act="focus-toggle">${f.running ? 'Pause' : 'Resume'}</button>
       <button class="btn primary" data-act="focus-finish">Finish</button>
-    </div>${f.sprint && e >= goal ? '<button class="btn primary" data-act="focus-break" style="margin-top:10px">Break · 10 min</button>' : ''}
+    </div>
+    <button class="btn ck-open" data-act="cockpit-open" aria-label="Open the full-screen cockpit">${CK_ICON}Cockpit</button>${f.sprint && e >= goal ? '<button class="btn primary" data-act="focus-break" style="margin-top:10px">Break · 10 min</button>' : ''}
     <button class="btn ghost danger" data-act="focus-discard">Discard</button>
   </div>`;
 }
@@ -86,7 +88,7 @@ function tick() {
     const f = S.focus, e = (Date.now() - f.brk) / 1000, left = BREAK * 60 - e, c = document.getElementById('f-clock');
     if (c) c.textContent = left > 0 ? clock(left) : `+${clock(-left)}`;
     const bar = document.getElementById('f-bar'); if (bar) bar.style.strokeDashoffset = 2 * Math.PI * 48 * (1 - Math.min(1, e / (BREAK * 60)));
-    if (left <= 0 && !f.alerted) { f.alerted = true; save(); haptic('sprint'); renderFocus(); toast('Break over. Next sprint?');
+    if (left <= 0 && !f.alerted) { f.alerted = true; save(); haptic('sprint'); playSfx('gong'); renderFocus(); toast('Break over. Next sprint?');
       navigator.serviceWorker?.ready.then(r => r.showNotification('Break over', { body: `Sprint ${f.n + 1} is next: 50 minutes.`, tag: 'pg27-focus', icon: 'icons/icon-192.png' })).catch(() => {}); }
     return;
   }
@@ -98,8 +100,9 @@ function tick() {
   if (bar) { const len = 2 * Math.PI * 48; bar.style.strokeDashoffset = len * (1 - Math.min(1, goal ? e / goal : (e % 3600) / 3600)); }
   const pill = document.getElementById('focus-pill-time');
   if (pill) pill.textContent = clock(e);
+  if (cockpit) tickCockpit();
   if (goal && !f.alerted && e >= goal) {
-    f.alerted = true; save(); haptic(f.sprint ? 'sprint' : 'done');
+    f.alerted = true; save(); haptic(f.sprint ? 'sprint' : 'done'); playSfx('gong');
     toast(f.sprint ? '50 minutes: take your 10-minute break.' : `${mins(f.goal)} done. Finish, or keep going.`); renderFocus();
     navigator.serviceWorker?.ready.then(r => r.showNotification('Focus session done', { body: `${mins(f.goal)} of ${KIND[f.kind]}. Nice work.`, tag: 'pg27-focus', icon: 'icons/icon-192.png' })).catch(() => {});
   }
@@ -122,6 +125,7 @@ function logSession(a, extra) {
   S.sessions.push({ id, d: a.d, t: new Date().toISOString(), m: a.m, kind: a.kind, ...(a.sp ? { sp: 1 } : {}), ...extra, ...subj });
   const n = (f?.n || 0) + (a.sp ? 1 : 0);
   if (a.sp) haptic('sprint');
+  playSfx('tick');
   toast(`Logged ${mins(a.m)} of ${KIND[a.kind]}${extra.q ? ` · ${extra.q} questions${extra.c != null ? `, ${extra.c} right` : ''}${a.subj ? ` · ${a.subj}` : ''}` : ''}${a.sp ? ` · sprint ${n}` : ''}`, () => { S.sessions = S.sessions.filter(x => x.id !== id); save(); });
   if (a.next === 'break') { S.focus = { kind: a.kind, sprint: 1, n, brk: Date.now(), d: today(), ...(a.subj ? { subj: a.subj } : {}) }; save(); renderFocus(); return; }
   S.focus = null; save(); closeFocus();
@@ -150,13 +154,16 @@ export function renderFocus() {
   if (!cur || cur.classList.contains('leave')) {
     box.innerHTML = html().replace(/class="focus\b(?! enter)/, 'class="focus enter');
     document.body.classList.add('locked');
+    renderCockpit();
     return;
   }
   patchDOM(box, html().replace('focus enter', 'focus'));
   document.body.classList.add('locked');
+  renderCockpit();
 }
 export function closeFocus() {
   S.ui.focusOpen = false;
+  closeCockpit();
   document.body.classList.remove('locked');
   const box = el(), cur = box.firstElementChild;
   if (!cur || matchMedia('(prefers-reduced-motion: reduce)').matches) { box.innerHTML = ''; return; }
@@ -181,6 +188,91 @@ document.addEventListener('keydown', e => {
   else if (e.target?.id === 'f-c') { e.preventDefault(); document.querySelector('#focus-root [data-act="focus-q-save"]')?.click(); }
 });
 
+/* ---------- Cockpit: the running session, full screen on pure black ---------- */
+// A distraction-free view of the running timer: what you're on, a giant clock, the ring, an
+// ambient soundscape (DoctorMe plays it natively), and the controls under your right thumb.
+// Minimising (or Escape) only closes the view: the timer keeps running.
+const CK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/></svg>';
+const NOISES = [['off', 'Off'], ['brown', 'Brown'], ['rain', 'Rain'], ['gotham', 'Gotham']];
+const CK_R = 140, CK_LEN = 2 * Math.PI * CK_R;
+let cockpit = false, noiseK = 'off';
+const native = () => window.webkit?.messageHandlers?.dm;
+// DoctorMe tells the page when the sound stops by itself (a call, another app's audio).
+{
+  const prev = window.__dmNoise;
+  window.__dmNoise = k => { noiseK = k || 'off'; if (cockpit) renderCockpit(); try { prev?.(k); } catch { /* DayPulse's own */ } };
+}
+function setNoise(k) {
+  noiseK = k;
+  try { native()?.postMessage({ t: 'noise', d: { k, vol: 0.45, mins: 0 } }); } catch { /* not in the app */ }
+}
+const ckRoot = () => {
+  let r = document.getElementById('cockpit-root');
+  if (!r) { r = document.createElement('div'); r.id = 'cockpit-root'; document.body.appendChild(r); }
+  return r;
+};
+export const cockpitOpen = () => cockpit;
+const ckLive = () => running() && !onBreak() && !asking();
+function ckState() {
+  const f = S.focus, e = elapsed(), goal = f.goal * 60;
+  const frac = goal ? Math.min(1, e / goal) : (e % 3600) / 3600;
+  return { f, e, goal, frac, gold: !!goal && e / goal >= 0.85, big: goal ? (e <= goal ? clock(goal - e) : `+${clock(e - goal)}`) : clock(e) };
+}
+function cockpitHtml() {
+  const { f, goal, frac, gold, big } = ckState();
+  const title = f.subj || KIND[f.kind];
+  const sub = [f.subj ? KIND[f.kind] : '', f.sprint ? `Sprint ${(f.n || 0) + 1}` : '', goal ? `${mins(f.goal)} session` : 'Open session'].filter(Boolean).join(' · ');
+  const nl = NOISES.find(([k]) => k === noiseK)?.[1] || 'Off';
+  return `<div class="cockpit${f.running ? '' : ' paused'}" role="dialog" aria-modal="true" aria-label="Study cockpit">
+    <button class="icon-btn ck-min" data-act="cockpit-close" aria-label="Minimise cockpit (the timer keeps running)">${ICON.down}</button>
+    <div class="ck-head">
+      <div class="ck-eyebrow">${f.running ? '<span class="ck-dot"></span>' : ''}${f.running ? 'Focus' : 'Paused'}</div>
+      <div class="ck-title">${f.subj ? subjDot(f.subj) : ''}${h(title)}</div>
+      <div class="ck-sub">${h(sub)}</div>
+    </div>
+    <div class="ck-ring${gold ? ' gold' : ''}">
+      <svg viewBox="0 0 320 320" aria-hidden="true"><circle class="trk" cx="160" cy="160" r="${CK_R}"/>
+        <circle id="ck-bar" class="bar" cx="160" cy="160" r="${CK_R}" stroke-dasharray="${CK_LEN}" stroke-dashoffset="${CK_LEN * (1 - frac)}"/></svg>
+      <div class="ck-label"><div class="ck-clock num" id="ck-clock">${big}</div><div class="ck-of" id="ck-of">${goal ? (frac >= 1 ? 'over time' : 'left') : 'elapsed'}</div></div>
+    </div>
+    <button class="ck-noise${noiseK !== 'off' ? ' on' : ''}" data-act="cockpit-noise" aria-label="Soundscape: ${nl}. Tap for the next one.">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/></svg>
+      <span class="ck-nl">${NOISES.map(([k, l]) => `<span${k === noiseK ? ' class="cur"' : ''}>${l}</span>`).join('<i>·</i>')}</span>
+    </button>
+    <div class="ck-dock">
+      <button class="btn" data-act="focus-toggle">${f.running ? 'Pause' : 'Resume'}</button>
+      <button class="btn" data-act="cockpit-plus5">+5m</button>
+      <button class="btn primary" data-act="cockpit-finish">${f.sprint ? 'Finish sprint' : 'Finish'}</button>
+    </div>
+  </div>`;
+}
+function tickCockpit() {
+  if (!ckLive()) return renderCockpit();
+  const { goal, frac, gold, big } = ckState();
+  const c = document.getElementById('ck-clock'); if (c && c.textContent !== big) c.textContent = big;
+  const bar = document.getElementById('ck-bar'); if (bar) bar.style.strokeDashoffset = CK_LEN * (1 - frac);
+  const o = document.getElementById('ck-of'); if (o) o.textContent = goal ? (frac >= 1 ? 'over time' : 'left') : 'elapsed';
+  document.querySelector('#cockpit-root .ck-ring')?.classList.toggle('gold', gold);
+}
+export function renderCockpit() {
+  if (cockpit && !ckLive()) cockpit = false; // the session ended, went on break or is asking for counts
+  const root = document.getElementById('cockpit-root');
+  if (!cockpit) { if (root?.firstElementChild) closeCockpitDom(root); return; }
+  const box = ckRoot(), cur = box.firstElementChild;
+  if (!cur || cur.classList.contains('leave')) { box.innerHTML = cockpitHtml().replace('class="cockpit', 'class="cockpit enter'); return; }
+  patchDOM(box, cockpitHtml());
+}
+function closeCockpitDom(box) {
+  const cur = box.firstElementChild;
+  if (!cur || cur.classList.contains('leave')) return;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { box.innerHTML = ''; return; }
+  cur.classList.remove('enter');
+  cur.classList.add('leave');
+  cur.querySelectorAll('[data-act]').forEach(x => x.removeAttribute('data-act'));
+  setTimeout(() => { if (!cockpit && box.firstElementChild === cur) box.innerHTML = ''; }, 260);
+}
+export function closeCockpit() { cockpit = false; renderCockpit(); }
+
 export function focusPill() {
   if (asking()) return `<button class="focus-pill" data-act="focus-open"><span class="pulse"></span><span class="grow">Log ${h(KIND[S.focus.kind])} questions</span><span class="num">${mins(S.focus.ask.m)}</span></button>`;
   if (onBreak()) return `<button class="focus-pill" data-act="focus-open"><span class="grow">Break · sprint ${S.focus.n} done</span><span class="num">☕</span></button>`;
@@ -190,6 +282,27 @@ export function focusPill() {
 
 export const actions = {
   'focus-open': () => openFocus(),
+  'cockpit-open': () => { if (!ckLive()) return; haptic('log'); cockpit = true; renderCockpit(); },
+  'cockpit-close': () => { haptic('log'); closeCockpit(); },
+  'cockpit-noise': () => {
+    if (!native()) { toast('Soundscapes play in the DoctorMe app'); return; }
+    const i = NOISES.findIndex(([k]) => k === noiseK);
+    setNoise(NOISES[(i + 1) % NOISES.length][0]); haptic('log'); renderCockpit();
+  },
+  'cockpit-plus5': () => {
+    const f = S.focus; if (!f || !ckLive()) return;
+    const e = elapsed();
+    f.goal = f.goal ? f.goal + 5 : Math.ceil(e / 60) + 5; // an open session gets a finish line 5 min out
+    if (e < f.goal * 60) f.alerted = false;
+    save(); haptic('log'); toast(`+5 min · ${mins(f.goal)} session`); renderFocus();
+  },
+  'cockpit-finish': () => {
+    const f = S.focus; if (!f || !ckLive()) return;
+    haptic('done'); playSfx('done');
+    if (noiseK !== 'off') setNoise('off');
+    cockpit = false; renderCockpit();
+    endSession(f.sprint && elapsed() >= f.goal * 60 ? 'break' : 'end');
+  },
   // From a planned block on Today: open Focus set to that block's kind.
   'focus-as': e => { closeSheet(); if (!running() && !onBreak()) { if (FOCUS_KINDS.some(([k]) => k === e.dataset.v)) pick.kind = e.dataset.v; pick.subj = e.dataset.subj || null; } openFocus(); },
   'focus-close': () => { haptic('log'); closeFocus(); },

@@ -2019,3 +2019,172 @@ a.dp-strip:active { transform: scale(.985); }
   padding-bottom: calc(env(safe-area-inset-bottom) + 120px);
 }
 .focus .f-qs input { scroll-margin-bottom: 140px; scroll-margin-top: 80px; }
+
+/* ======================================================================
+   v135 · DoctorMe 2.0 parity with DayPulse: floating glass tab bar,
+   ambient glow, spring sheets, 18px hairline cards, study cockpit
+   ====================================================================== */
+
+/* Floating iOS 26 glass capsule tab bar ------------------------------- */
+:root, :root[data-theme="dark"] { --tabbar: 60px; --r-lg: 18px; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --tabbar: 60px; --r-lg: 18px; } }
+.tabs {
+  left: 50%; right: auto; bottom: calc(env(safe-area-inset-bottom) + 10px);
+  transform: translateX(-50%);
+  width: min(calc(100% - 28px), 520px); height: var(--tabbar);
+  padding: 5px; gap: 2px; border-radius: 28px;
+  background: rgba(12, 15, 20, .82);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, .11);
+  box-shadow: 0 14px 38px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(255, 255, 255, .06);
+}
+.tabs button {
+  height: 100%; min-height: 44px; border-radius: 23px;
+  font-size: 10px; font-weight: 550; gap: 1px;
+  color: rgba(235, 235, 245, .52);
+  transition: color .22s ease, background-color .26s var(--ease-spring), transform .2s var(--ease-spring);
+}
+.tabs button[aria-current="page"] {
+  color: var(--accent); font-weight: 650;
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.tabs button[aria-current="page"] svg { transform: translateY(-1px); stroke-width: 2.1; }
+.tabs button:active { transform: scale(.92); opacity: 1; transition-duration: .07s; }
+.tabs .badge-n { top: 3px; }
+:root[data-theme="light"] .tabs {
+  background: rgba(250, 251, 252, .84);
+  border-color: rgba(15, 35, 60, .1);
+  box-shadow: 0 12px 32px rgba(12, 26, 38, .16), inset 0 1px 0 rgba(255, 255, 255, .7);
+}
+:root[data-theme="light"] .tabs button { color: rgba(22, 40, 58, .5); }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .tabs {
+    background: rgba(250, 251, 252, .84);
+    border-color: rgba(15, 35, 60, .1);
+    box-shadow: 0 12px 32px rgba(12, 26, 38, .16), inset 0 1px 0 rgba(255, 255, 255, .7);
+  }
+  :root:not([data-theme="dark"]) .tabs button { color: rgba(22, 40, 58, .5); }
+}
+/* Bottom fade scrim: scrolling content melts away before it reaches the glass. */
+body::after {
+  content: ''; position: fixed; left: 0; right: 0; bottom: 0; z-index: 8; pointer-events: none;
+  height: calc(env(safe-area-inset-bottom) + var(--tabbar) + 36px);
+  background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--bg) 72%, transparent) 46%, var(--bg) 92%);
+}
+.view { padding-bottom: calc(var(--tabbar) + env(safe-area-inset-bottom) + 46px); }
+.toast { bottom: calc(var(--tabbar) + env(safe-area-inset-bottom) + 22px); }
+
+/* Ambient top glow: teal (studying), steel-crimson (duty day), warm gold (target hit) */
+@property --amb { syntax: '<color>'; inherits: true; initial-value: rgba(76, 201, 192, .07); }
+@property --amb2 { syntax: '<color>'; inherits: true; initial-value: rgba(56, 189, 248, .035); }
+body {
+  --amb: rgba(76, 201, 192, .07); --amb2: rgba(56, 189, 248, .035);
+  transition: --amb .9s ease, --amb2 .9s ease;
+}
+body, :root[data-theme="dark"] body { background: transparent; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) body { background: transparent; } }
+body::before {
+  content: ''; position: fixed; left: 0; right: 0; top: 0; z-index: -1; pointer-events: none;
+  height: 70vh;
+  background:
+    radial-gradient(110% 64% at 50% -14%, var(--amb), transparent 70%),
+    radial-gradient(60% 42% at 92% -8%, var(--amb2), transparent 72%);
+}
+body[data-glow="focus"] { --amb: rgba(76, 201, 192, .17); --amb2: rgba(45, 212, 191, .07); }
+body[data-glow="duty"] { --amb: rgba(176, 58, 76, .15); --amb2: rgba(100, 125, 160, .09); }
+body[data-glow="goal"] { --amb: rgba(229, 184, 75, .17); --amb2: rgba(251, 191, 90, .07); }
+:root[data-theme="light"] body[data-glow] { --amb2: transparent; }
+
+/* Spring sheets & hairline 18px cards ---------------------------------- */
+.sheet { transition: transform .38s cubic-bezier(0.22, 1, 0.36, 1); }
+.sheet.enter { animation: up .44s cubic-bezier(0.22, 1, 0.36, 1); }
+.dlg-sheet { animation: up .34s cubic-bezier(0.22, 1, 0.36, 1); }
+.scrim.enter { animation: fade .3s cubic-bezier(0.22, 1, 0.36, 1); }
+.card, .q2, .dock-card { border-radius: 18px; border: 1px solid var(--line); }
+:root[data-theme="dark"] .card, :root[data-theme="dark"] .q2, :root[data-theme="dark"] .dock-card {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .035);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .card, :root:not([data-theme="light"]) .q2, :root:not([data-theme="light"]) .dock-card {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .035);
+  }
+}
+
+/* Full-screen OLED study cockpit ---------------------------------------- */
+.focus .ck-open {
+  display: inline-flex; align-items: center; gap: 7px; height: 44px; padding: 0 18px;
+  border-radius: 22px; font-weight: 650; font-size: 15px;
+  background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .11); color: var(--text);
+}
+:root[data-theme="light"] .focus .ck-open { background: var(--surface-2); border-color: var(--line-2); }
+.focus .ck-open svg, .ck-noise svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.cockpit {
+  position: fixed; inset: 0; z-index: 95; background: #000; color: #fff;
+  display: flex; flex-direction: column; align-items: center; gap: 18px;
+  padding: calc(env(safe-area-inset-top) + 58px) 20px calc(env(safe-area-inset-bottom) + 18px);
+  overflow-y: auto; overscroll-behavior: contain;
+  --ck: #4CC9C0; --ck-glow: rgba(76, 201, 192, .45);
+}
+.cockpit.enter { animation: ckIn .42s cubic-bezier(0.22, 1, 0.36, 1); }
+.cockpit.leave { animation: ckOut .24s cubic-bezier(.4, 0, 1, 1) forwards; pointer-events: none; }
+@keyframes ckIn { from { opacity: 0; transform: scale(1.04); } to { opacity: 1; transform: none; } }
+@keyframes ckOut { to { opacity: 0; transform: scale(.97); } }
+.cockpit .ck-min {
+  position: absolute; top: calc(env(safe-area-inset-top) + 12px); right: 14px;
+  width: 44px; height: 44px; border-radius: 22px; color: rgba(255, 255, 255, .8);
+  background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 255, 255, .1);
+}
+.ck-head { text-align: center; max-width: 520px; }
+.ck-eyebrow {
+  display: inline-flex; align-items: center; gap: 7px;
+  font-size: 12px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--ck);
+}
+.cockpit.paused .ck-eyebrow { color: rgba(235, 235, 245, .5); }
+.ck-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ck); box-shadow: 0 0 10px var(--ck-glow); animation: ckPulse 2s ease-in-out infinite; }
+@keyframes ckPulse { 50% { opacity: .35; } }
+.ck-title { margin-top: 8px; font-size: 24px; font-weight: 750; letter-spacing: -.02em; line-height: 1.2; }
+.ck-sub { margin-top: 4px; font-size: 14px; color: rgba(235, 235, 245, .55); }
+.ck-ring { position: relative; width: min(80vw, 46vh, 340px); aspect-ratio: 1; flex: none; margin: auto 0; }
+.ck-ring.gold { --ck: #E5B84B; --ck-glow: rgba(229, 184, 75, .5); }
+.ck-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); overflow: visible; }
+.ck-ring circle { fill: none; stroke-width: 7; }
+.ck-ring .trk { stroke: rgba(255, 255, 255, .08); }
+.ck-ring .bar {
+  stroke: var(--ck); stroke-linecap: round;
+  filter: drop-shadow(0 0 9px var(--ck-glow));
+  transition: stroke-dashoffset .5s linear, stroke .6s ease, filter .6s ease;
+}
+.ck-label { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.ck-clock {
+  font-family: var(--round); font-weight: 800; font-size: clamp(54px, 17vw, 92px);
+  line-height: 1; letter-spacing: -.045em; font-variant-numeric: tabular-nums;
+}
+.cockpit.paused .ck-clock { opacity: .55; }
+.ck-of { margin-top: 8px; font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: rgba(235, 235, 245, .45); }
+.ck-noise {
+  display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 16px;
+  border-radius: 22px; color: rgba(235, 235, 245, .7);
+  background: rgba(255, 255, 255, .05); border: 1px solid rgba(255, 255, 255, .09);
+  font-size: 14px; font-weight: 600;
+}
+.ck-noise.on { color: var(--ck); border-color: color-mix(in srgb, var(--ck) 35%, transparent); }
+.ck-nl { display: inline-flex; align-items: center; gap: 6px; }
+.ck-nl span { color: rgba(235, 235, 245, .38); transition: color .2s ease; }
+.ck-nl span.cur { color: #fff; }
+.ck-noise.on .ck-nl span.cur { color: var(--ck); }
+.ck-nl i { font-style: normal; color: rgba(235, 235, 245, .22); }
+.ck-dock {
+  width: 100%; max-width: 440px; display: grid; grid-template-columns: 1fr .8fr 1.5fr; gap: 10px;
+}
+.ck-dock .btn {
+  height: 60px; border-radius: 20px; font-size: 16.5px; font-weight: 650;
+  background: rgba(255, 255, 255, .07); color: #fff; border: 1px solid rgba(255, 255, 255, .1);
+}
+.ck-dock .btn.primary { background: var(--ck); color: #00201D; border-color: transparent; box-shadow: 0 6px 22px var(--ck-glow); }
+.cockpit:has(.ck-ring.gold) .ck-dock .btn.primary { background: #E5B84B; color: #241900; box-shadow: 0 6px 22px rgba(229, 184, 75, .45); }
+@media (prefers-reduced-motion: reduce) {
+  .ck-dot { animation: none; }
+  .ck-ring .bar { transition: none; }
+}

@@ -5,6 +5,7 @@ import {
   h, mins, plural, fmtDay, subjDot,
 } from '../core.js';
 import { openSheet, closeSheet, seg, toast, haptic } from '../ui.js';
+import { playSfx } from '../sfx.js';
 import { pinBox } from './pins.js';
 
 let ctx = null; // { id, k, step, dump, q, startedAt, elapsed, running }
@@ -184,7 +185,7 @@ export const actions = {
       const k = nextPass(S.progress[id] || {});
       if (!k || k === 'fr') return;
       (S.progress[id] ||= {})[k] = { d, m: total, ...stamp };
-      save(); closeSheet();
+      save(); closeSheet(); playSfx('tick');
       toast(`${PLABEL[k]} logged for ${v.title} (${mins(total)})`, () => { delete S.progress[id][k]; save(); });
       return;
     }
@@ -195,7 +196,7 @@ export const actions = {
     const shares = roundTo(weights.map(w => (w / sumW) * total), total);
     const ids = info.items.map(v => v.id), k = info.k, subj = logCtx.subject;
     ids.forEach((id, i) => { (S.progress[id] ||= {})[k] = { d, m: shares[i], ...stamp }; });
-    save(); closeSheet();
+    save(); closeSheet(); playSfx('tick');
     toast(`${PLABEL[k]} logged for ${subj} (${plural(ids.length, 'topic')} · ${mins(total)})`, () => {
       for (const id of ids) if (S.progress[id]) delete S.progress[id][k];
       save();
@@ -221,7 +222,7 @@ export const actions = {
     const spent = Math.max(1, Math.round(+document.getElementById('rv-min').value || ctx.spent));
     const span = ctx.first ? Math.round((Date.now() - ctx.first) / 60000) : null;
     (S.progress[v.id] ||= {})[r.k] = { d: today(), t: new Date().toISOString(), m: spent, q: ctx.q ?? 3, ...(ctx.breaks && span ? { span, breaks: ctx.breaks } : {}) };
-    save(); clearInterval(timer); closeSheet();
+    save(); clearInterval(timer); closeSheet(); playSfx('tick');
     const nx = revInfo(v);
     toast(nx?.k ? `${r.k.toUpperCase()} done in ${mins(spent)}. ${nx.k.toUpperCase()} ${nx.due ? `planned ${fmtDay(nx.due)}` : nx.afterFr ? 'scheduled after first read' : `when the rest of ${v.subject} has had ${r.k.toUpperCase()}`}` : `All ${totalRevs} revision${totalRevs > 1 ? 's' : ''} done for ${v.title}`,
       () => { delete S.progress[v.id][r.k]; save(); });
