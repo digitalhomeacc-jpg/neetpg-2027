@@ -2311,3 +2311,50 @@ body[data-glow="goal"] { --amb: rgba(229, 184, 75, .17); --amb2: rgba(251, 191, 
 .ck-tips { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; align-items: center; font-size: 13px; color: var(--muted); }
 .ck-tips span { padding: 4px 9px; border-radius: 9px; background: var(--surface-3); font-family: ui-monospace, monospace; font-size: 12.5px; }
 .ck-none { padding: 18px 12px; color: var(--muted); font-size: 14px; }
+
+/* v137 Recall Arena: 3D flip deck ------------------------------------------------- */
+.ra-top { display: flex; align-items: center; gap: 10px; margin: 4px 2px 14px; }
+.ra-top > b { font-size: 13px; color: var(--muted); font-weight: 650; }
+.ra-bar { flex: 1; height: 5px; border-radius: 99px; background: var(--ring-track); overflow: hidden; }
+.ra-bar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #c99a2e, #e5b84b); box-shadow: 0 0 10px rgba(229, 184, 75, .55); transition: width .45s cubic-bezier(.2, 1.2, .4, 1); }
+.ra-streak { padding: 3px 8px; border-radius: 10px; background: rgba(229, 184, 75, .15); color: #c99a2e; font-size: 12.5px; font-weight: 700; }
+:root[data-theme="dark"] .ra-streak { color: #e5b84b; }
+.ra-scene { perspective: 1000px; }
+.ra-card { position: relative; min-height: 290px; display: grid; transform-style: preserve-3d; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transform: translateX(var(--dx, 0px)) rotate(var(--rot, 0deg)) rotateY(0deg); transition: transform .6s cubic-bezier(.25, 1.3, .4, 1); }
+.ra-card.flipped { transform: translateX(var(--dx, 0px)) rotate(var(--rot, 0deg)) rotateY(180deg); cursor: grab; touch-action: pan-y; }
+.ra-card.ra-drag { transition: none; }
+.ra-card.ra-enter { transition: none; animation: raIn .42s cubic-bezier(.2, 1.2, .4, 1); }
+.ra-card.ra-fly-l { transition: transform .2s ease-in, opacity .2s; transform: translateX(-130%) rotate(-14deg) rotateY(180deg); opacity: 0; }
+.ra-card.ra-fly-r { transition: transform .2s ease-in, opacity .2s; transform: translateX(130%) rotate(14deg) rotateY(180deg); opacity: 0; }
+@keyframes raIn { from { opacity: 0; transform: translateY(18px) scale(.96); } to { opacity: 1; transform: none; } }
+.ra-face { grid-area: 1 / 1; display: flex; flex-direction: column; gap: 12px; padding: 22px 20px 18px; border-radius: 26px; backface-visibility: hidden; -webkit-backface-visibility: hidden;
+  background: radial-gradient(120% 60% at 50% -10%, rgba(76, 201, 192, .10), transparent 60%), var(--surface); border: .5px solid var(--line); box-shadow: var(--shadow-1), inset 0 1px 0 rgba(255, 255, 255, .06); }
+.ra-back { transform: rotateY(180deg); background: radial-gradient(120% 60% at 50% -10%, rgba(229, 184, 75, .10), transparent 60%), var(--surface); }
+.ra-card.ra-l .ra-back { box-shadow: inset 0 0 0 2px rgba(229, 72, 77, .5), 0 0 30px rgba(229, 72, 77, .18); }
+.ra-card.ra-r .ra-back { box-shadow: inset 0 0 0 2px rgba(47, 196, 137, .55), 0 0 30px rgba(47, 196, 137, .2); }
+.ra-card.ra-arm.ra-l .ra-back { background: linear-gradient(rgba(229, 72, 77, .16), rgba(229, 72, 77, .16)), var(--surface); }
+.ra-card.ra-arm.ra-r .ra-back { background: linear-gradient(rgba(47, 196, 137, .16), rgba(47, 196, 137, .16)), var(--surface); }
+.ra-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.ra-subj { padding: 3px 9px; border-radius: 9px; font-size: 12px; font-weight: 700; color: hsl(var(--h) 65% 55%); background: hsl(var(--h) 65% 50% / .14); }
+.ra-src { padding: 3px 9px; border-radius: 9px; font-size: 12px; font-weight: 700; background: var(--surface-3); color: var(--muted); }
+.ra-src.mistake { color: var(--bad); background: var(--bad-soft); }
+.ra-why { padding: 3px 9px; border-radius: 9px; font-size: 12px; color: var(--muted); background: var(--surface-2); }
+.ra-q { font-size: 23px; font-weight: 750; line-height: 1.28; letter-spacing: -.015em; margin-top: 6px; }
+.ra-topic { font-size: 13.5px; color: var(--muted); }
+.ra-qs { font-size: 14.5px; color: var(--muted); line-height: 1.35; }
+.ra-a { font-size: 21px; font-weight: 700; line-height: 1.35; padding: 14px; border-radius: 16px; background: rgba(229, 184, 75, .1); }
+.ra-meta { margin-top: auto; font-size: 12.5px; }
+.ra-done { position: relative; overflow: hidden; text-align: center; padding: 26px 18px 18px; background: #000; color: #fff; border: .5px solid rgba(229, 184, 75, .35); }
+:root[data-theme="light"] .ra-done { background: #0b0d10; }
+.ra-done .hint { color: rgba(255, 255, 255, .6); }
+.ra-glow { position: absolute; inset: -40% -20% auto; height: 200px; background: radial-gradient(closest-side, rgba(229, 184, 75, .35), transparent); pointer-events: none; animation: raGlow 3s ease-in-out infinite alternate; }
+@keyframes raGlow { to { opacity: .55; transform: scale(1.1); } }
+.ra-dk { position: relative; font: 700 12px/1 var(--round, system-ui); letter-spacing: .12em; text-transform: uppercase; color: #e5b84b; }
+.ra-dgrid { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 18px 0 12px; }
+.ra-dgrid div { display: flex; flex-direction: column; gap: 3px; padding: 12px 6px; border-radius: 16px; background: rgba(255, 255, 255, .06); }
+.ra-dgrid b { font-size: 26px; font-weight: 800; letter-spacing: -.02em; }
+.ra-dgrid span { font-size: 11.5px; color: rgba(255, 255, 255, .6); }
+.ra-split { position: relative; display: flex; justify-content: center; gap: 14px; font-size: 13px; font-weight: 650; }
+.ra-done .btn:not(.primary) { background: rgba(255, 255, 255, .08); color: #fff; }
+@media (prefers-reduced-motion: reduce) { .ra-card, .ra-card.flipped { transition: none; } .ra-card.ra-enter, .ra-glow { animation: none; } }
