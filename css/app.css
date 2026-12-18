@@ -2285,3 +2285,29 @@ body[data-glow="goal"] { --amb: rgba(229, 184, 75, .17); --amb2: rgba(251, 191, 
   .ipad-col .hero-card .hero-cta { flex-wrap: wrap; }
   .ipad-col .hero-card .hero-cta .btn.primary { flex: 1 1 100%; }
 }
+
+/* v137 Study Spotlight ------------------------------------------------------------ */
+.ck-wrap { position: fixed; inset: 0; z-index: 60; display: flex; justify-content: center; align-items: flex-start; padding: calc(env(safe-area-inset-top) + 56px) 12px 12px; }
+.ck-scrim { position: absolute; inset: 0; background: rgba(0, 0, 0, .38); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); opacity: 0; transition: opacity .2s; }
+.ck-panel { position: relative; width: min(100%, 620px); max-height: min(70vh, 620px); display: flex; flex-direction: column; border-radius: 24px; overflow: hidden;
+  background: color-mix(in srgb, var(--surface) 78%, transparent); backdrop-filter: blur(30px) saturate(1.8); -webkit-backdrop-filter: blur(30px) saturate(1.8);
+  border: .5px solid var(--line); box-shadow: 0 24px 70px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .08);
+  transform: translateY(-10px) scale(.97); opacity: 0; transition: transform .32s cubic-bezier(.2, 1.2, .4, 1), opacity .2s; }
+.ck-wrap.show .ck-scrim { opacity: 1; } .ck-wrap.show .ck-panel { transform: none; opacity: 1; }
+.ck-in { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: .5px solid var(--line); }
+.ck-in svg { width: 20px; height: 20px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; flex: none; }
+.ck-in input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--text); font-size: 17px; font-weight: 500; -webkit-appearance: none; }
+.ck-in input::-webkit-search-cancel-button { display: none; }
+.ck-in kbd { font: 600 11px var(--round, system-ui); color: var(--faint); border: .5px solid var(--line); border-radius: 6px; padding: 2px 6px; }
+.ck-res { overflow-y: auto; padding: 6px; overscroll-behavior: contain; }
+.ck-g { padding: 10px 10px 4px; font: 650 11px/1 var(--round, system-ui); letter-spacing: .07em; text-transform: uppercase; color: var(--faint); }
+.ck-it { display: flex; align-items: center; gap: 8px; width: 100%; padding: 9px 10px; border-radius: 12px; text-align: left; }
+.ck-it span { display: flex; flex-direction: column; min-width: 0; }
+.ck-it b { font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ck-it em { font-style: normal; font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ck-it.on { background: var(--accent-soft, rgba(76, 201, 192, .14)); }
+.ck-it.cmd b { color: var(--accent); }
+.ck-bolt { font-style: normal; width: 18px; text-align: center; color: var(--accent); flex: none; }
+.ck-tips { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; align-items: center; font-size: 13px; color: var(--muted); }
+.ck-tips span { padding: 4px 9px; border-radius: 9px; background: var(--surface-3); font-family: ui-monospace, monospace; font-size: 12.5px; }
+.ck-none { padding: 18px 12px; color: var(--muted); font-size: 14px; }

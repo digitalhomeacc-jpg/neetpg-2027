@@ -35,6 +35,7 @@ import * as possibilitiesV from './views/possibilities.js';
 import * as recallV from './views/recall.js';
 import * as subjectsV from './views/subjects.js';
 import * as closeV from './views/close.js';
+import * as cmdk from './cmdk.js';
 import { quoteFor } from './quotes.js';
 import { writeSummary } from './notify.js';
 import { startSync } from './sync.js';
@@ -47,7 +48,7 @@ const MAIN_TABS = ['today', 'plan', 'videos', 'tests', 'hindsight'];
 const SUB = ['settings', 'history', 'times', 'pins', 'revisions', 'anki', 'ankilib', 'pyts', 'day', 'possibilities', 'recall', 'subjects'];
 // Screens that were merged into others: an old saved tab (or back target) opens where they live now.
 const MOVED = { progress: 'hindsight', past: 'hindsight', backlog: 'hindsight', report: 'hindsight', duty: 'plan', pairs: 'tests', concepts: 'videos' };
-const MODULES = [todayV, planV, videosV, testsV, progressV, settingsV, videoS, reviseS, focusS, historyV, plannerS, welcomeV, timesV, watchS, healthS, pinsV, weekS, extrasV, revisionsV, backlogV, ankiV, ankiLibV, dutyV, attendV, revTimeV, pytV, pastV, dayV, possibilitiesV, recallV, subjectsV, closeV];
+const MODULES = [todayV, planV, videosV, testsV, progressV, settingsV, videoS, reviseS, focusS, historyV, plannerS, welcomeV, timesV, watchS, healthS, pinsV, weekS, extrasV, revisionsV, backlogV, ankiV, ankiLibV, dutyV, attendV, revTimeV, pytV, pastV, dayV, possibilitiesV, recallV, subjectsV, closeV, cmdk];
 
 function quickActions() {
   return `<h3>Quick add</h3><div class="sub">Log what you just did.</div>
@@ -152,7 +153,7 @@ function render({ top = false, enter = false, navDir = '' } = {}) {
   document.getElementById('nav-title').textContent = title;
   const navBtnsHtml = SUB.includes(tab)
     ? `<button class="icon-btn" data-act="back" aria-label="Back">${ICON.back}</button>`
-    : `${window.DoctorMe ? '<a class="dm-sw" href="../daypulse/" aria-label="Switch to DayPulse">DayPulse ⇄</a>' : ''}<button class="icon-btn" data-act="settings" aria-label="Settings">${ICON.gear}</button>
+    : `${window.DoctorMe ? '<a class="dm-sw" href="../daypulse/" aria-label="Switch to DayPulse">DayPulse ⇄</a>' : ''}<button class="icon-btn" data-act="cmdk" aria-label="Search (⌘K)"><svg viewBox="0 0 24 24" class="ic"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg></button><button class="icon-btn" data-act="settings" aria-label="Settings">${ICON.gear}</button>
        <button class="icon-btn accent" data-act="quick" aria-label="Quick add">${ICON.plus}</button>`;
   patchDOM(document.getElementById('nav-btns'), navBtnsHtml);
 
