@@ -4,7 +4,7 @@ import {
   S, VIDS, BY, PASSES, srcName, revCount, prog, passMins, passBudget, metrics, paceInfo, needAtStart, roadmap, studyDays, isRest, addDays, today, parse, overCap, speedLabel, roundTo,
   DOW_LONG, lastPlanDay, h, mins, pct, pctWor, plural, fmtDay, fmtDow, fmtDayFar,
 } from '../core.js';
-import { sectionH, closeSheet } from '../ui.js';
+import { sectionH, closeSheet, videoItem } from '../ui.js';
 import { analysis } from './past.js';
 import { blocksOn } from './dayview.js';
 import { ledger } from './duty.js';
@@ -229,6 +229,8 @@ export function backlogParts() {
       ${deficit14 ? `<li>Over the last two weeks you were <b>${mins(deficit14)}</b> of video short of your daily targets in total, and hit the target on ${met14} of ${rows14.length} study days.</li>` : rows14.length ? `<li>You hit the target on ${met14} of ${rows14.length} study days in the last two weeks.</li>` : ''}
       ${openMistakes ? `<li>${openMistakes} open mistake${openMistakes > 1 ? 's' : ''} in the diary not yet revisited.</li>` : ''}
     </ul>
+    ${carried.length ? `<div class="small muted" style="margin:14px 0 6px">Carried lectures · swipe right when watched, left for tomorrow</div>
+    <ul class="list flush sw-list">${carried.slice(0, 8).map(id => videoItem(BY[id], { showSubject: true, showBlock: false }).replace('<li class="item', `<li data-swipe-row data-sw="vid" data-id="${id}" class="item`)).join('')}</ul>` : ''}
     ${backlogTotal > 5 ? `<div class="recover">
       <div class="small muted">Clear it by adding a little each day:</div>
       <div class="rc-opts">${[7, 14, 21].map(n => `<div class="rc"><b class="num">+${mins(backlogTotal / n)}</b><span>a day for ${n} days</span></div>`).join('')}</div>

@@ -2256,3 +2256,16 @@ body[data-glow="goal"] { --amb: rgba(229, 184, 75, .17); --amb2: rgba(251, 191, 
 .cx-pill:empty { display: none; }
 .cx-pill b { color: var(--text); font-weight: 700; }
 .cx-pill .up { color: #23a35d; font-weight: 650; } .cx-pill .down { color: var(--bad); font-weight: 650; }
+
+/* v136 spring swipe rows: the row slides, the colour fills the gap it leaves -------- */
+[data-swipe-row] { position: relative; touch-action: pan-y; transform: translateX(var(--sx, 0px)); }
+[data-swipe-row].sw-drag, [data-swipe-row].sw-r, [data-swipe-row].sw-l { background: var(--surface); z-index: 1; }
+[data-swipe-row]::before { content: none; position: absolute; top: 0; bottom: 0; width: var(--sxa, 0px); display: flex; align-items: center; overflow: hidden; white-space: nowrap; padding: 0 14px; box-sizing: border-box; font-weight: 700; font-size: 13.5px; color: #fff; opacity: .6; pointer-events: none; }
+[data-swipe-row].sw-r::before { content: '✓ Done'; right: 100%; justify-content: flex-start; background: linear-gradient(90deg, #12a36a, #2fc489); }
+[data-swipe-row][data-sw="rev"].sw-r::before { content: '✓ Revise'; }
+[data-swipe-row].sw-l::before { content: 'Tomorrow →'; left: 100%; justify-content: flex-end; background: linear-gradient(270deg, #d98a14, #e8ad3a); }
+[data-swipe-row][data-sw="rev"].sw-l::before { content: 'Keeps interval'; background: var(--surface-3); color: var(--muted); }
+[data-swipe-row].sw-armed::before { opacity: 1; }
+[data-swipe-row].sw-back { transition: transform .32s cubic-bezier(.2, 1.4, .4, 1); }
+.sw-list { margin: 0 -16px; overflow: hidden; }
+[data-swipe-row].sw-back::before { transition: width .32s cubic-bezier(.2, 1.4, .4, 1); }

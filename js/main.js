@@ -394,3 +394,5 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 }
 import './native.js';
 import './charts.js';
+import { bindSwipes } from './gestures.js';
+bindSwipes(document);
