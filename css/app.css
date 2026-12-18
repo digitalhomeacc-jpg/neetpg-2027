@@ -2358,3 +2358,19 @@ body[data-glow="goal"] { --amb: rgba(229, 184, 75, .17); --amb2: rgba(251, 191, 
 .ra-split { position: relative; display: flex; justify-content: center; gap: 14px; font-size: 13px; font-weight: 650; }
 .ra-done .btn:not(.primary) { background: rgba(255, 255, 255, .08); color: #fff; }
 @media (prefers-reduced-motion: reduce) { .ra-card, .ra-card.flipped { transition: none; } .ra-card.ra-enter, .ra-glow { animation: none; } }
+
+/* v137 7-day revision forecast ------------------------------------------------------- */
+.rf-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 10px; }
+.rf-chart { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; height: 150px; align-items: end; }
+.rf-col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; height: 100%; min-width: 0; padding: 4px 0; border-radius: 12px; }
+.rf-col.heavy { background: color-mix(in srgb, var(--bad) 9%, transparent); }
+.rf-col > b { font-size: 12.5px; font-weight: 700; min-height: 15px; }
+.rf-bar { width: 62%; max-width: 30px; min-height: 0; display: flex; flex-direction: column-reverse; border-radius: 7px; overflow: hidden; transition: height .5s cubic-bezier(.2, 1.2, .4, 1); }
+.rf-bar i { display: block; min-height: 3px; } .rf-bar i.od { background: var(--bad); }
+.rf-d { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+.rf-duty { font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 6px; background: var(--surface-3); color: var(--muted); min-height: 14px; }
+.rf-duty.hv { background: var(--bad); color: #fff; } .rf-duty.none { background: none; }
+.rf-key { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 10px; font-size: 11.5px; color: var(--muted); }
+.rf-key i { display: inline-block; width: 8px; height: 8px; border-radius: 3px; margin-right: 4px; vertical-align: 0; }
+.rf-key i.od { background: var(--bad); } .rf-key i.hv { background: color-mix(in srgb, var(--bad) 30%, transparent); }
+.rf-go { margin-top: 12px; }

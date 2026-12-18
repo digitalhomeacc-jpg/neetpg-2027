@@ -134,7 +134,7 @@ export function merge(mine, theirs, theirsNewer, base = null) {
     out[k] = [...new Set([...M.keys(), ...T.keys()])].map(id => pick3(M.get(id), T.get(id), B.get(id))).filter(Boolean);
   }
   out.history = byId(older.history, newer.history).sort((x, y) => y.at.localeCompare(x.at)).slice(0, 5000);
-  for (const k of ['plan', 'notes', 'health', 'days', 'goals', 'badges', 'reflect', 'runtimes', 'duty', 'attend', 'revTime', 'pytLinks', 'mastery', 'blocks', 'recall', 'closes', 'dpApplied']) out[k] = base ? dict3(mine[k], theirs[k], base[k], k === 'pytLinks') : { ...(older[k] || {}), ...(newer[k] || {}) };
+  for (const k of ['plan', 'notes', 'health', 'days', 'goals', 'badges', 'reflect', 'runtimes', 'duty', 'attend', 'revTime', 'pytLinks', 'mastery', 'blocks', 'recall', 'closes', 'revShift', 'dpApplied']) out[k] = base ? dict3(mine[k], theirs[k], base[k], k === 'pytLinks') : { ...(older[k] || {}), ...(newer[k] || {}) };
   out.settings = base ? dict3(mine.settings, theirs.settings, base.settings) : { ...older.settings, ...newer.settings };
   if (mine.btrVideos || theirs.btrVideos) { const bv = base ? pick3(mine.btrVideos, theirs.btrVideos, base.btrVideos) : (newer.btrVideos || older.btrVideos); if (bv?.length) out.btrVideos = bv; else delete out.btrVideos; }
   // Ticks made here for DayPulse: both devices' (each tick is kept once), the last 200.
