@@ -35,6 +35,7 @@ import * as possibilitiesV from './views/possibilities.js';
 import * as recallV from './views/recall.js';
 import * as subjectsV from './views/subjects.js';
 import * as closeV from './views/close.js';
+import * as cmdk from './cmdk.js';
 import { quoteFor } from './quotes.js';
 import { writeSummary } from './notify.js';
 import { startSync } from './sync.js';
@@ -47,7 +48,7 @@ const MAIN_TABS = ['today', 'plan', 'videos', 'tests', 'hindsight'];
 const SUB = ['settings', 'history', 'times', 'pins', 'revisions', 'anki', 'ankilib', 'pyts', 'day', 'possibilities', 'recall', 'subjects'];
 // Screens that were merged into others: an old saved tab (or back target) opens where they live now.
 const MOVED = { progress: 'hindsight', past: 'hindsight', backlog: 'hindsight', report: 'hindsight', duty: 'plan', pairs: 'tests', concepts: 'videos' };
-const MODULES = [todayV, planV, videosV, testsV, progressV, settingsV, videoS, reviseS, focusS, historyV, plannerS, welcomeV, timesV, watchS, healthS, pinsV, weekS, extrasV, revisionsV, backlogV, ankiV, ankiLibV, dutyV, attendV, revTimeV, pytV, pastV, dayV, possibilitiesV, recallV, subjectsV, closeV];
+const MODULES = [todayV, planV, videosV, testsV, progressV, settingsV, videoS, reviseS, focusS, historyV, plannerS, welcomeV, timesV, watchS, healthS, pinsV, weekS, extrasV, revisionsV, backlogV, ankiV, ankiLibV, dutyV, attendV, revTimeV, pytV, pastV, dayV, possibilitiesV, recallV, subjectsV, closeV, cmdk];
 
 function quickActions() {
   return `<h3>Quick add</h3><div class="sub">Log what you just did.</div>
@@ -152,7 +153,7 @@ function render({ top = false, enter = false, navDir = '' } = {}) {
   document.getElementById('nav-title').textContent = title;
   const navBtnsHtml = SUB.includes(tab)
     ? `<button class="icon-btn" data-act="back" aria-label="Back">${ICON.back}</button>`
-    : `${window.DoctorMe ? '<a class="dm-sw" href="../daypulse/" aria-label="Switch to DayPulse">DayPulse ⇄</a>' : ''}<button class="icon-btn" data-act="settings" aria-label="Settings">${ICON.gear}</button>
+    : `${window.DoctorMe ? '<a class="dm-sw" href="../daypulse/" aria-label="Switch to DayPulse">DayPulse ⇄</a>' : ''}<button class="icon-btn" data-act="cmdk" aria-label="Search (⌘K)"><svg viewBox="0 0 24 24" class="ic"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg></button><button class="icon-btn" data-act="settings" aria-label="Settings">${ICON.gear}</button>
        <button class="icon-btn accent" data-act="quick" aria-label="Quick add">${ICON.plus}</button>`;
   patchDOM(document.getElementById('nav-btns'), navBtnsHtml);
 
@@ -166,9 +167,9 @@ function render({ top = false, enter = false, navDir = '' } = {}) {
     else view.removeAttribute('data-nav');
     view.classList.remove('enter');
     void view.offsetWidth;
-    view.classList.add('enter');
+    view.classList.add('enter'); tweenNumbers(view);
   } else {
-    patchDOM(view, nextHtml);
+    patchDOM(view, nextHtml); tweenNumbers(view);
   }
 
   const m = metrics();
@@ -209,6 +210,19 @@ function stateOf() {
   const m = new Map();
   for (const el of document.querySelectorAll('#view [data-act], #sheet-root [data-act], #tabs [data-act]')) m.set(keyOf(el), sigOf(el));
   return m;
+}
+// Numbers that change in place (the study ring, the exam countdown) count to their new value.
+const RM = matchMedia('(prefers-reduced-motion: reduce)');
+const FMT = { hm: n => `${Math.floor(n / 60)}<small>h</small> ${String(n % 60).padStart(2, '0')}<small>m</small>`, n: n => String(n) };
+function tweenNumbers(root) {
+  for (const el of root.querySelectorAll('[data-count]')) {
+    const to = +el.dataset.count, from = el._cv, f = FMT[el.dataset.fmt] || FMT.n; el._cv = to;
+    if (from == null || from === to || RM.matches || !Number.isFinite(to)) continue;
+    cancelAnimationFrame(el._raf); const t0 = performance.now(), dur = 560;
+    const step = now => { const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+      el.innerHTML = f(Math.round(from + (to - from) * e)); if (k < 1) el._raf = requestAnimationFrame(step); };
+    el._raf = requestAnimationFrame(step);
+  }
 }
 function animateChanges(before) {
   for (const el of document.querySelectorAll('#view [data-act], #sheet-root [data-act], #tabs [data-act]')) {

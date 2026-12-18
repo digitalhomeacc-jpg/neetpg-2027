@@ -1,11 +1,79 @@
 // One screen per revision pass (R1–R8): every topic with its due or done date, time limit
 // and the time it really took from your notes, plus totals. Times can be corrected right here.
-import { S, VIDS, PASSES, REV, BLOCK_GAP, afterMode, blockMode, srcName, prog, passMins, passBudget, revInfo, save, today, h, mins, hrs, fmtDay, fmtDow, subjDot } from '../core.js';
-import { openSheet, closeSheet, toast } from '../ui.js';
+import { S, VIDS, PASSES, REV, BLOCK_GAP, afterMode, blockMode, srcName, prog, passMins, passBudget, revInfo, save, today, addDays, dayDiff, dutyOn, h, mins, hrs, fmtDay, fmtDow, subjDot, DOW_SHORT, parse } from '../core.js';
+import { openSheet, closeSheet, toast, haptic } from '../ui.js';
+import { playSfx } from '../sfx.js';
 
 // The limit the plan gives a pass on a day (30% less in the last six weeks before the exam).
 const limitOf = (v, k, d = today()) => passBudget(v, k, d);
 let edit = null; // { id, k }
+
+// ---------- 7-day load, and moving revisions off heavy duty days ----------
+const HEAVY = 720;   // 12h+ of duty: a heavy (or 24h) day
+const MAXON = 6;     // more revisions than this on a heavy duty day is worth smoothing
+// Revisions per day from today: overdue ones count on today. Ten days, so moves can look ahead.
+function load(n = 10) {
+  const t = today(), days = Array.from({ length: n }, (_, i) => { const d = addDays(t, i), du = dutyOn(d); return { d, items: [], duty: du.mins || 0 }; });
+  const at = Object.fromEntries(days.map((x, i) => [x.d, i]));
+  for (const v of VIDS) {
+    const r = revInfo(v, t); if (!r?.k || !r.due) continue;
+    const od = r.due < t, i = at[od ? t : r.due]; if (i == null) continue;
+    days[i].items.push({ v, r, od });
+  }
+  return days;
+}
+function smoothPlan() {
+  const days = load(10), t = today(), cnt = Object.fromEntries(days.map(x => [x.d, x.items.length]));
+  const onDuty = d => (days.find(x => x.d === d)?.duty || 0) > 0, moves = [];
+  for (const day of days.slice(0, 7)) {
+    if (day.duty < HEAVY || cnt[day.d] <= MAXON) continue;
+    // Later passes first (a day either way matters least for them), never overdue or mistake-pulled ones.
+    const cands = day.items.filter(x => !x.od && !x.r.pulled).sort((a, b) => PASSES.indexOf(b.r.k) - PASSES.indexOf(a.r.k));
+    for (const c of cands) {
+      if (cnt[day.d] <= MAXON) break;
+      let best = null;
+      for (const o of [-1, 1, -2, 2]) {
+        const d2 = addDays(day.d, o);
+        if (d2 < t || (c.r.prev && d2 <= c.r.prev) || dayDiff(d2, S.settings.exam) < 3 || onDuty(d2) || !(d2 in cnt)) continue;
+        if (cnt[d2] + 1 >= cnt[day.d]) continue; // only onto a lighter day
+        if (!best || cnt[d2] < cnt[best]) best = d2;
+      }
+      if (!best) continue;
+      moves.push({ id: c.v.id, k: c.r.k, from: c.r.shifted || c.r.due, at: day.d, to: best, v: c.v });
+      cnt[day.d]--; cnt[best]++;
+    }
+  }
+  return moves;
+}
+function forecast() {
+  const days = load(7), max = Math.max(4, ...days.map(x => x.items.length)), revs = PASSES.slice(1);
+  const col = k => `hsl(${172 - revs.indexOf(k) * 14} ${62 - revs.indexOf(k) * 3}% ${44 + revs.indexOf(k) * 4}%)`;
+  const bars = days.map((x, i) => {
+    const od = x.items.filter(y => y.od).length, by = revs.map(k => [k, x.items.filter(y => !y.od && y.r.k === k).length]).filter(([, n]) => n);
+    const segs = `${od ? `<i class="od" style="flex:${od}" title="${od} overdue"></i>` : ''}${by.map(([k, n]) => `<i style="flex:${n};background:${col(k)}" title="${k.toUpperCase()} ${n}"></i>`).join('')}`;
+    const dt = parse(x.d), hv = x.duty >= HEAVY;
+    return `<div class="rf-col${hv ? ' heavy' : ''}"><b class="num">${x.items.length || ''}</b>
+      <div class="rf-bar" style="height:${(x.items.length / max * 100).toFixed(1)}%">${segs}</div>
+      <span class="rf-d">${i === 0 ? 'Today' : DOW_SHORT[dt.getDay()]}</span>
+      ${x.duty ? `<span class="rf-duty${hv ? ' hv' : ''}" title="${mins(x.duty)} on duty">${hv ? (x.duty >= 1320 ? '24h' : mins(x.duty)) : 'Duty'}</span>` : '<span class="rf-duty none"></span>'}</div>`;
+  }).join('');
+  const used = revs.filter(k => days.some(x => x.items.some(y => !y.od && y.r.k === k)));
+  const mv = smoothPlan(), hvDays = [...new Set(mv.map(m => m.at))];
+  return `<section class="card rf">
+    <div class="rf-h"><b>Next 7 days</b><span class="muted small">revisions due · duty days marked</span></div>
+    <div class="rf-chart">${bars}</div>
+    <div class="rf-key"><span><i class="od"></i>Overdue</span>${used.map(k => `<span><i style="background:${col(k)}"></i>${k.toUpperCase()}</span>`).join('')}<span><i class="hv"></i>12h+ duty</span></div>
+    ${mv.length ? `<button class="btn primary block rf-go" data-act="rv-smooth">Smooth around duty · ${mv.length} to move off ${hvDays.map(d => fmtDow(d)).join(', ')}</button>` : ''}
+  </section>`;
+}
+function smoothBody() {
+  const mv = smoothPlan();
+  if (!mv.length) return '<h3>Smooth around duty</h3><div class="sub">Nothing needs moving now.</div>';
+  return `<h3>Smooth around duty</h3>
+    <div class="sub">${mv.length} revision${mv.length > 1 ? 's' : ''} move a day or two onto lighter days off duty. Overdue ones and ones pulled forward by a mistake stay put.</div>
+    <ul class="ins-list">${mv.map(m => `<li class="ins-row"><span>${subjDot(m.v.subject)}${h(m.v.title)} <span class="faint">${m.k.toUpperCase()}</span></span><span class="num">${fmtDow(m.at)} → <b>${fmtDow(m.to)}</b></span></li>`).join('')}</ul>
+    <button class="btn primary block" data-act="rv-smooth-apply" style="margin-top:12px">Apply</button>`;
+}
 
 function rows(k) {
   const t = today();
@@ -41,6 +109,7 @@ export function view() {
     title: 'Revisions',
     meta: `${revPasses.map(kk => `${kk.toUpperCase()} ${counts[kk]}`).join(' · ')} of ${VIDS.length}`,
     html: `
+  ${forecast()}
   <div class="seg rv-tabs">${revPasses.map(kk => `<button data-act="rv-tab" data-v="${kk}" aria-pressed="${kk === k}">${kk.toUpperCase()}</button>`).join('')}</div>
   <section class="card">
     <div class="stats" style="margin:0">
@@ -76,6 +145,16 @@ function editBody() {
 }
 
 export const actions = {
+  'rv-smooth': () => { haptic('log'); openSheet(smoothBody); },
+  'rv-smooth-apply': () => {
+    const mv = smoothPlan(); if (!mv.length) { closeSheet(); return; }
+    const snap = JSON.parse(JSON.stringify(S.revShift || {}));
+    S.revShift ||= {};
+    for (const [id, x] of Object.entries(S.revShift)) if (x.to < today()) delete S.revShift[id]; // lapsed moves
+    for (const m of mv) S.revShift[m.id] = { k: m.k, from: m.from, to: m.to };
+    save(); closeSheet(); playSfx('done'); haptic('done');
+    toast(`Moved ${mv.length} revision${mv.length > 1 ? 's' : ''} off duty days`, () => { S.revShift = snap; save(); document.dispatchEvent(new Event('pg27:render')); });
+  },
   'revisions': el => { S.ui.revBack = S.ui.tab === 'revisions' ? S.ui.revBack : S.ui.tab; S.ui.tab = 'revisions'; if (el?.dataset?.v) S.ui.revTab = el.dataset.v; closeSheet(); return 'enter'; },
   'rv-tab': el => { S.ui.revTab = el.dataset.v; },
   'rv-show': el => { S.ui.revShow = el.dataset.v; },

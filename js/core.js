@@ -170,6 +170,7 @@ function defaults() {
     badges: {},    // achievement id -> date unlocked
     recall: {},    // recall card id ('p:' pin / 'm:' mistake) -> { due, iv, n, l, last }
     closes: {},    // date -> { b: [what got in the way], note, at }: Close the day
+    revShift: {},  // video id -> { k, from, to }: a revision moved off a heavy duty day (Smooth around duty)
     ui: { tab: 'today', subject: null, q: '', whatif: null, phase: null },
   };
 }
@@ -458,8 +459,17 @@ function blockRev(v, t) {
   return { k, due: plan.due, gap: dayDiff(prev.d, plan.due), prev: prev.d, budget, overdue: dayDiff(plan.due, t), block: true };
 }
 
+// A revision you moved around a duty day: applies while the plan still puts it on the day it was
+// moved from (once that pass is logged, or the plan moves it anyway, the move lapses by itself).
+function applyShift(v, r, t) {
+  const sh = S.revShift?.[v.id];
+  if (!r?.k || !r.due || !sh || sh.k !== r.k || sh.from !== r.due || r.pulled) return r;
+  r.due = sh.to; r.shifted = sh.from; r.overdue = dayDiff(r.due, t);
+  const on = r.due > t ? r.due : t; r.budget = passBudget(v, r.k, on); r.tight = dayDiff(on, S.settings.exam) <= 42;
+  return r;
+}
 export function revInfo(v, t = today()) {
-  if (blockMode()) return blockRev(v, t);
+  if (blockMode()) return applyShift(v, blockRev(v, t), t);
   const r = rawRev(v, t);
   if (!r?.k) return r;
   const adj = smoothing(today())[v.id];
@@ -467,7 +477,7 @@ export function revInfo(v, t = today()) {
     r.due = adj.due; r.moved = adj.from; r.overdue = dayDiff(r.due, t);
     const on = r.due > t ? r.due : t; r.budget = passBudget(v, r.k, on); r.tight = dayDiff(on, S.settings.exam) <= 42;
   }
-  return r;
+  return applyShift(v, r, t);
 }
 export function revisionsDue(t = today()) {
   return VIDS.map(v => ({ v, r: revInfo(v, t) })).filter(x => x.r?.k && x.r.due && x.r.due <= t)
