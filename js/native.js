@@ -3,7 +3,7 @@
 // the study-block reminders what they show, and takes in widget taps made while the app was closed:
 // start a focus session, pause or resume it, each at the time it was tapped, once.
 import { S, save, today, onSave, alarmsOut, FOCUS_KINDS, uid, BY, metrics, revInfo, prog, estSpeed, exams, roadmap } from './core.js';
-import { digestOf } from './bridge.js';
+import { digestOf, dpMoves } from './bridge.js';
 import { toast, haptic } from './ui.js';
 import { actions as FA } from './views/focus.js';
 import { actions as WA } from './views/watch.js';
@@ -21,12 +21,13 @@ const toMin = s => { const [a, b] = String(s || '').split(':').map(Number); retu
 
 export function nativeSnap() {
   const g = digestOf(), t = today(), f = S.focus, now = new Date(), nowM = now.getHours() * 60 + now.getMinutes();
-  const openLec = (g.items || []).find(x => (x.kind === 'new' || x.kind === 'rev') && !x.done);
+  const moves = dpMoves(t);
+  const openLec = (g.items || []).find(x => (x.kind === 'new' || x.kind === 'rev') && !x.done && !moves[x.k]?.ib);
   const isLecWrap = b => openLec && (b.kind === 'lectures' || String(b.t || '').startsWith('New lectures'));
   const flow = g.flow?.[t] || [];
   const rawNext = flow.find(b => toMin(b.from) + b.m > nowM && b.got < b.m) || null;
   const mapBlk = b => isLecWrap(b)
-    ? { id: b.id, n: openLec.t, from: openLec.at || b.from, m: openLec.m || b.m, got: b.got }
+    ? { id: b.id, n: openLec.t, from: moves[openLec.k]?.at || openLec.at || b.from, m: openLec.m || b.m, got: b.got }
     : { id: b.id, n: b.t, from: b.from, m: b.m, got: b.got };
   const blocks = flow.map(mapBlk);
   const next = rawNext ? mapBlk(rawNext) : null;

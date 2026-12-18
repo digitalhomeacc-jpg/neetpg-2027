@@ -130,8 +130,10 @@ export function ingestDp(row) {
   if (Array.isArray(row.alarms)) { const was = JSON.stringify(read('pg27.dpalarms') || []); write('pg27.dpalarms', row.alarms); if (was !== JSON.stringify(row.alarms)) save(); }
   if (row.brief?.d) write('pg27.dpbrief', row.brief);
   if (Array.isArray(row.flow)) { const was = JSON.stringify(read('pg27.dpflow') || []); write('pg27.dpflow', row.flow); if (was !== JSON.stringify(row.flow)) document.dispatchEvent(new Event('pg27:render')); }
+  if (row.pgMoves && typeof row.pgMoves === 'object') { const was = JSON.stringify(read('pg27.dpmoves') || {}); write('pg27.dpmoves', row.pgMoves); if (was !== JSON.stringify(row.pgMoves)) document.dispatchEvent(new Event('pg27:render')); }
   applyDp(row.pgDone);
 }
+export const dpMoves = d => (read('pg27.dpmoves') || {})[d] || {};
 
 // Today: one line from DayPulse (the basics, the to-dos, what's next), opening DayPulse.
 const clock = s => { const [a, b] = String(s).split(':').map(Number); return `${a % 12 || 12}${b ? `:${String(b).padStart(2, '0')}` : ''}${a < 12 ? 'a' : 'p'}`; };

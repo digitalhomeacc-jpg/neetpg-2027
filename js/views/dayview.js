@@ -8,6 +8,7 @@ import { sectionH, openSheet, closeSheet, toast, seg } from '../ui.js';
 import { ledger, bar } from './duty.js';
 import { attendOf, absent, hoursOf } from './attend.js';
 import { moveDays } from '../sync.js';
+import { dpMoves } from '../bridge.js';
 
 const PX = 1.1;                       // pixels per minute on the timeline
 const KIND = Object.fromEntries([['lectures', 'New lectures'], ['revision', 'Revision'], ...FOCUS_KINDS]);
@@ -91,6 +92,45 @@ function dayStrip(d) {
   }).join('')}<button class="dv-arrow" data-act="dv-go" data-d="${addDays(d, 1)}" aria-label="Next day">›</button></div>`;
 }
 
+// Apply DayPulse per-item moves/inbox flags (dpMoves) to PG27's planned study blocks so "Your day" matches DayPulse Flow 1-to-1.
+function applyDpMoves(d, blocks) {
+  const moves = dpMoves(d), keys = Object.keys(moves);
+  if (!keys.length) return { blocks, moved: [] };
+  const spd = metrics().planSpeed || S.settings.speed || 1;
+  const emitted = new Set(), moved = [], outBlocks = [];
+  const pushMoved = (k, mv) => {
+    if (!mv || mv.ib || !mv.at || !/^\d{1,2}:\d{2}/.test(mv.at) || emitted.has(k)) return;
+    if (k.startsWith('new:')) {
+      const id = k.slice(4), v = BY[id]; if (!v) return;
+      emitted.add(k);
+      moved.push({ k, id, kind: 'lectures', title: v.title, sub: v.subj || '', at: toMin(mv.at), len: Math.max(10, Math.round((v.mins || 30) / spd)), done: !!prog(id).fr, g: mv.g || null, act: `data-act="study-now" data-id="${id}"` });
+    } else if (k.startsWith('rev:')) {
+      const [, id, pass] = k.split(':'), v = BY[id]; if (!v) return;
+      emitted.add(k);
+      moved.push({ k, id, pass, kind: 'revision', title: `${PLABEL[pass] || pass} · ${v.title}`, sub: v.subj || '', at: toMin(mv.at), len: Math.max(10, Math.round(passMins(v, { k: pass }) || 20)), done: !!prog(id)[pass], g: mv.g || null, act: `data-act="revise" data-id="${id}"` });
+    }
+  };
+  const hasNewMoves = keys.some(k => k.startsWith('new:'));
+  for (const b of blocks) {
+    if (b.kind === 'lectures') {
+      const ids = b.ids || [];
+      for (const id of ids) if (moves[`new:${id}`]) pushMoved(`new:${id}`, moves[`new:${id}`]);
+      const kept = ids.filter(id => !moves[`new:${id}`]);
+      if (ids.length && kept.length < ids.length) {
+        if (kept.length) outBlocks.push({ ...b, ids: kept, mins: Math.max(15, Math.round(kept.reduce((s, id) => s + ((BY[id]?.mins || 30) / spd), 0))) });
+      } else if (!ids.length && hasNewMoves) {
+        // Generic cumulative lectures wrapper suppressed when individual lectures were moved/inboxed in DayPulse.
+      } else outBlocks.push(b);
+    } else if (b.kind === 'revision' && b.revs?.length) {
+      for (const r of b.revs) if (moves[`rev:${r}`]) pushMoved(`rev:${r}`, moves[`rev:${r}`]);
+      const kept = b.revs.filter(r => !moves[`rev:${r}`]);
+      if (kept.length) outBlocks.push({ ...b, revs: kept });
+    } else outBlocks.push(b);
+  }
+  for (const [k, mv] of Object.entries(moves)) pushMoved(k, mv);
+  return { blocks: outBlocks, moved };
+}
+
 function timeline(d) {
   const L = ledger(d), act = actual(d), hl = S.health[d] || {}, du = dutyNetOn(d), t = today();
   const y = m => (m * PX).toFixed(1), H = (b, a) => Math.max(14, (b - a) * PX).toFixed(1);
@@ -98,8 +138,13 @@ function timeline(d) {
     ...(hl.slp || []).map(([a, b]) => `<div class="dv-band sleep" style="top:${y(a)}px;height:${H(b, a)}px"><span>Sleep ${mins(b - a)}</span></div>`),
     ...du.segs.map(([a, b]) => `<div class="dv-band duty" style="top:${y(a)}px;height:${H(b, a)}px"><span>Duty ${clock(a)}–${clock(b % 1440)}</span></div>`),
   ].join('');
-  const planned = blocksOn(d).map(b => { const a = toMin(b.from), e = Math.min(1440, a + b.mins);
-    return `<button class="dv-blk plan k-${b.kind}" data-act="dv-edit" data-id="${b.id}" style="top:${y(a)}px;height:${H(e, a)}px"><b>${b.alarm != null ? '⏰ ' : ''}${h(KIND[b.kind] || 'Study')}</b><span>${clock(a)}–${clock(e)}${b.ids?.length ? ` · ${b.ids.length} lecture${b.ids.length > 1 ? 's' : ''}` : ''}${b.note ? ` · ${h(b.note)}` : ''}</span></button>`; }).join('');
+  const { blocks: tlBlocks, moved: tlMoved } = applyDpMoves(d, blocksOn(d));
+  const planned = [
+    ...tlBlocks.map(b => { const a = toMin(b.from), e = Math.min(1440, a + b.mins);
+      return `<button class="dv-blk plan k-${b.kind}" data-act="dv-edit" data-id="${b.id}" style="top:${y(a)}px;height:${H(e, a)}px"><b>${b.alarm != null ? '⏰ ' : ''}${h(KIND[b.kind] || 'Study')}</b><span>${clock(a)}–${clock(e)}${b.ids?.length ? ` · ${b.ids.length} lecture${b.ids.length > 1 ? 's' : ''}` : ''}${b.note ? ` · ${h(b.note)}` : ''}</span></button>`; }),
+    ...tlMoved.map(mv => { const a = mv.at, e = Math.min(1440, a + mv.len);
+      return `<button class="dv-blk plan k-${mv.kind}" ${mv.act} style="top:${y(a)}px;height:${H(e, a)}px"><b>${h(mv.title)}</b><span>${clock(a)}–${clock(e)}${mv.sub ? ` · ${h(mv.sub)}` : ''} · DayPulse</span></button>`; }),
+  ].join('');
   const done = act.timed.map(x => `<button class="dv-blk done k-${x.kind}${x.live ? ' live' : ''}" ${x.live ? '' : x.sid ? `data-act="pd-edit-s" data-id="${x.sid}"` : `data-act="pd-edit-p" data-id="${x.id}" data-k="${x.k}"`} style="top:${y(x.a)}px;height:${H(x.b, x.a)}px"><b>${h(x.label)}</b><span>${x.sub} · ${clock(x.a)}–${clock(x.b)}</span></button>`).join('');
   const nowLine = d === t ? (() => { const n = new Date(); const m = n.getHours() * 60 + n.getMinutes(); return `<div class="dv-now" id="dv-now" style="top:${y(m)}px"><span>${clock(m)}</span></div>`; })() : '';
   const hours = Array.from({ length: 25 }, (_, i) => `<div class="dv-hr" style="top:${y(i * 60)}px"><span>${i === 24 ? '' : clock(i * 60)}</span></div>`).join('');
@@ -331,17 +376,19 @@ function flowList(d, act, m) {
   const a0 = attendOf(d), off = absent(d), hx = hoursOf(d);
   // Off duty early (or came late): the row is the hours you were there; the planned shift is named in it.
   for (const [a, b] of hx ? [[hx.a, Math.min(1440, hx.a + hx.mins)]] : dutyOn(d).segs) items.push({ at: a, len: b - a, type: 'duty', off, part: hx });
-  for (const b of blocks) items.push({ at: toMin(b.from), len: b.mins, type: 'blk', b, st: blockState(b, did, M) });
+  const { blocks: flBlocks, moved: flMoved } = applyDpMoves(d, blocks);
+  for (const b of flBlocks) items.push({ at: toMin(b.from), len: b.mins, type: 'blk', b, st: blockState(b, did, M) });
+  for (const mv of flMoved) items.push({ at: mv.at, len: mv.len, type: 'mv', mv });
   const DPF = dpFlow(d), dpWake = DPF.filter(x => !x.at);
   for (const x of DPF.filter(y => y.at)) items.push({ at: toMin(x.at), len: Math.max(10, +x.m || 30), type: 'dp', x });
   // Study outside every block: at least half of it fell outside the planned times.
-  const inBlk = x => blocks.reduce((n, b) => n + Math.max(0, Math.min(x.b, toMin(b.from) + b.mins) - Math.max(x.a, toMin(b.from))), 0);
+  const inBlk = x => flBlocks.reduce((n, b) => n + Math.max(0, Math.min(x.b, toMin(b.from) + b.mins) - Math.max(x.a, toMin(b.from))), 0);
   for (const x of act.timed) if (inBlk(x) < (x.b - x.a) / 2) items.push({ at: x.a, len: Math.max(1, x.b - x.a), type: 'did', x });
   items.sort((p, q) => p.at - q.at || (p.type === 'wake' ? -1 : 0));
   const out = []; let end = null, nowPut = !isT;
   const nowRow = txt => `<div class="pf-now" id="dv-now"><span class="pf-tm num">${clock(M)}</span><i></i><span class="pf-nt">Now${txt ? ` · ${txt}` : ''}</span></div>`;
   const gapRow = (a, len, word = 'free') => `<button class="pf-gap" data-act="dv-new" data-at="${Math.min(1410, r5(a))}"><span class="pf-tm num">${clock(a % 1440)}</span><i${pxMin() >= 1.6 ? ` style="height:${Math.round(Math.max(26, Math.min(400, len * pxMin() * 0.6)))}px"` : ''}></i><span class="pf-gt">${mins(len)} ${word} <b>＋</b></span></button>`;
-  const nextName = x => x.type === 'blk' ? blockTitle(x.b) : x.type === 'duty' ? 'Duty' : x.type === 'dp' ? h(x.x.n) : '';
+  const nextName = x => x.type === 'blk' ? blockTitle(x.b) : x.type === 'mv' ? h(x.mv.title) : x.type === 'duty' ? 'Duty' : x.type === 'dp' ? h(x.x.n) : '';
   if (dpWake.length) out.push(`<div class="pf-sec">When you're up · from DayPulse</div>${dpWake.map(x => dpItem(d, { x, at: null, len: Math.max(10, +x.m || 30) }, M)).join('')}`);
   for (const x of items) {
     if (x.type !== 'wake' && end != null && x.at - end >= 30) {
@@ -354,6 +401,7 @@ function flowList(d, act, m) {
       : x.type === 'duty' ? dutyItem(d, x, M, cur, a0)
       : x.type === 'did' ? didItem(x.x)
       : x.type === 'dp' ? dpItem(d, x, M, cur)
+      : x.type === 'mv' ? movedItem(d, x, M, cur)
       : blockItem(d, x, M, running, nextId, dueId));
     if (x.type !== 'wake' && !(x.type === 'duty' && x.off)) end = Math.max(end ?? 0, x.at + x.len);
   }
@@ -392,6 +440,13 @@ function blockItem(d, x, M, running, nextId, dueId) {
   const cls = `pf-i pf-blk s-${st.s}${st.s === 'live' ? ' pf-cur' : ''}`;
   return `<div class="${cls}"><div class="pf-tm num">${clock(st.a)}<small>${clock(st.e)}</small></div><div class="pf-p pf-pv" style="--c:${colK(b.kind)};height:${pillH(b.mins)}px">${fillOf(st.got, b.mins)}<span>${ICONK[b.kind] || '📚'}</span>${st.s === 'live' && running === 'run' ? '<i class="pf-pulse"></i>' : ''}</div>
     <div class="pf-b"><button class="pf-n" data-act="dv-edit" data-id="${b.id}"><b>${h(blockTitle(b))}</b><small>${sub}</small></button>${lecs}${revL}${box}</div></div>`;
+}
+function movedItem(d, x, M, cur) {
+  const mv = x.mv, a = mv.at, e = Math.min(1440, a + mv.len), isT = d === today();
+  const s = mv.done ? 'done' : isT && M >= a && M < e ? 'live' : 'plan';
+  const sub = `${clock(a)}–${clock(e)} · ${mins(mv.len)}${mv.sub ? ` · ${h(mv.sub)}` : ''}${mv.done ? ' · <span class="good-t">✓ done</span>' : ''}${mv.g && typeof mv.g === 'string' ? ` · 📦 ${h(mv.g)}` : ''} · <span class="faint">DayPulse</span>`;
+  return `<div class="pf-i pf-blk s-${s}${cur ? ' pf-cur' : ''}"><div class="pf-tm num">${clock(a)}<small>${clock(e)}</small></div><div class="pf-p pf-pv" style="--c:${colK(mv.kind)};height:${pillH(mv.len)}px">${mv.done ? '<i class="pf-fill" style="height:100%"></i>' : ''}<span>${ICONK[mv.kind] || '🎬'}</span></div>
+    <div class="pf-b"><button class="pf-n" ${mv.act}><b>${h(mv.title)}</b><small>${sub}</small></button></div></div>`;
 }
 // One of DayPulse's tasks: its colour, planned against how it went, tick it here, order food here.
 function dpItem(d, it, M, cur) {
