@@ -42,13 +42,13 @@ function bento(m, goal, real) {
   return `<div class="ec-bento">
     <section class="ec-tile ec-study${frac >= 1 ? ' full' : ''}">
       <span class="ec-k">Today's goal</span>
-      <div class="ec-rw">${studyRing(frac)}<div class="ec-rv"><b class="num">${hm2(real)}</b><span class="num">${goal ? `of ${mins(goal)}` : 'today'}</span></div></div>
+      <div class="ec-rw">${studyRing(frac)}<div class="ec-rv"><b class="num" data-count="${Math.max(0, Math.round(real))}" data-fmt="hm">${hm2(real)}</b><span class="num">${goal ? `of ${mins(goal)}` : 'today'}</span></div></div>
       <span class="ec-d num">${!goal ? 'No target today' : delta > 0 ? `${mins(delta)} to go` : delta < 0 ? `+${mins(-delta)} over target` : 'Target hit'}</span>
       <button class="ec-go" data-act="sprint-go">${ICON.timer}Start Sprint</button>
     </section>
     <section class="ec-tile ec-exam">
       <span class="ec-k">NEET PG</span>
-      <div class="ec-days"><b class="num">${m.examDays != null ? Math.max(0, m.examDays) : '–'}</b><span>days to exam</span></div>
+      <div class="ec-days"><b class="num"${m.examDays != null ? ` data-count="${Math.max(0, m.examDays)}"` : ''}>${m.examDays != null ? Math.max(0, m.examDays) : '–'}</b><span>days to exam</span></div>
       ${pTxt ? `<span class="ec-pace ${pace == null || Math.abs(pace) < 30 ? '' : pace > 0 ? 'good' : 'bad'} num">${pTxt}</span>` : ''}
       <div class="ec-cnt">
         <button class="ec-c${od ? ' warn' : ''}" data-act="revisions" data-v="r1"><b class="num">${od}</b><span>overdue</span></button>

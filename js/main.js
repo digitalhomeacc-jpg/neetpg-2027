@@ -167,9 +167,9 @@ function render({ top = false, enter = false, navDir = '' } = {}) {
     else view.removeAttribute('data-nav');
     view.classList.remove('enter');
     void view.offsetWidth;
-    view.classList.add('enter');
+    view.classList.add('enter'); tweenNumbers(view);
   } else {
-    patchDOM(view, nextHtml);
+    patchDOM(view, nextHtml); tweenNumbers(view);
   }
 
   const m = metrics();
@@ -210,6 +210,19 @@ function stateOf() {
   const m = new Map();
   for (const el of document.querySelectorAll('#view [data-act], #sheet-root [data-act], #tabs [data-act]')) m.set(keyOf(el), sigOf(el));
   return m;
+}
+// Numbers that change in place (the study ring, the exam countdown) count to their new value.
+const RM = matchMedia('(prefers-reduced-motion: reduce)');
+const FMT = { hm: n => `${Math.floor(n / 60)}<small>h</small> ${String(n % 60).padStart(2, '0')}<small>m</small>`, n: n => String(n) };
+function tweenNumbers(root) {
+  for (const el of root.querySelectorAll('[data-count]')) {
+    const to = +el.dataset.count, from = el._cv, f = FMT[el.dataset.fmt] || FMT.n; el._cv = to;
+    if (from == null || from === to || RM.matches || !Number.isFinite(to)) continue;
+    cancelAnimationFrame(el._raf); const t0 = performance.now(), dur = 560;
+    const step = now => { const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+      el.innerHTML = f(Math.round(from + (to - from) * e)); if (k < 1) el._raf = requestAnimationFrame(step); };
+    el._raf = requestAnimationFrame(step);
+  }
 }
 function animateChanges(before) {
   for (const el of document.querySelectorAll('#view [data-act], #sheet-root [data-act], #tabs [data-act]')) {

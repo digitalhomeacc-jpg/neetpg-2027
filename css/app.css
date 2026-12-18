@@ -2374,3 +2374,23 @@ body[data-glow="goal"] { --amb: rgba(229, 184, 75, .17); --amb2: rgba(251, 191, 
 .rf-key i { display: inline-block; width: 8px; height: 8px; border-radius: 3px; margin-right: 4px; vertical-align: 0; }
 .rf-key i.od { background: var(--bad); } .rf-key i.hv { background: color-mix(in srgb, var(--bad) 30%, transparent); }
 .rf-go { margin-top: 12px; }
+
+/* v137 native-grade motion ------------------------------------------------------------ */
+/* Glass bar that thickens with scroll (not a jump at a threshold). */
+.navbar::before { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--glass); opacity: var(--scroll-p, 0); pointer-events: none; }
+.navbar { -webkit-backdrop-filter: saturate(calc(100% + var(--scroll-p, 0) * 90%)) blur(calc(var(--scroll-p, 0) * 24px)); backdrop-filter: saturate(calc(100% + var(--scroll-p, 0) * 90%)) blur(calc(var(--scroll-p, 0) * 24px)); }
+body.scrolled .navbar { background: transparent; }
+/* Press physics and a top specular hairline on bento cards and tiles. */
+.ec-tile, .sm-card, .ec-c, .ec-go, .sm-go, .rf, .ra-face, .card.tomorrow, button.card { transition: transform .38s cubic-bezier(.2, 1.4, .4, 1), box-shadow .25s; will-change: transform; }
+.ec-tile:active, .sm-card:active, .ec-c:active, .card.tomorrow:active, button.card:active { transform: scale(.978); transition-duration: .12s; }
+.ec-go:active, .sm-go:active { transform: scale(.96); transition-duration: .1s; }
+.ec-tile, .sm-card, .rf { box-shadow: var(--shadow-1), inset 0 1px 0 rgba(255, 255, 255, .07); }
+:root[data-theme="light"] .ec-tile, :root[data-theme="light"] .sm-card, :root[data-theme="light"] .rf { box-shadow: var(--shadow-1), inset 0 1px 0 rgba(255, 255, 255, .9); }
+/* Tabs: a quick 150ms crossfade instead of a slide. */
+.view[data-nav="tab-right"].enter, .view[data-nav="tab-left"].enter { animation: tabFade .15s ease-out; }
+@keyframes tabFade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .view.enter, .view[data-nav].enter { animation: none; }
+  .ec-tile, .sm-card, .ec-c, .ec-go, .sm-go, .card.tomorrow, button.card { transition: none; }
+  .ec-tile:active, .sm-card:active, .ec-c:active, .ec-go:active, .sm-go:active, .card.tomorrow:active, button.card:active { transform: none; }
+}
