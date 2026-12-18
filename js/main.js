@@ -393,3 +393,4 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
   navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
 }
 import './native.js';
+import './charts.js';

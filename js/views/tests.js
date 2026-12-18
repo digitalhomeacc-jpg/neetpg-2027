@@ -8,22 +8,13 @@ const typeName = Object.fromEntries(TEST_TYPES);
 const reasonName = Object.fromEntries(REASONS);
 const sorted = () => [...S.tests].sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
 
+// Score fraction = (5·acc − 1)/4 when every question is attempted, so the zone needs acc = (4·zone + 1)/5.
+const ZONE_ACC = (4 * TARGET_PCT + 1) / 5;
 function trend(tests) {
-  const pts = [...tests].reverse().slice(-20);
+  const pts = [...tests].reverse().slice(-20).map(t => { const sc = testScore(t); return { name: h(t.name), date: t.date, score: sc.score, max: sc.max, acc: Math.round((sc.acc ?? sc.frac) * 1000) / 10 }; });
   if (pts.length < 2) return '';
-  const W = 360, H = 150, L = 30, R = 8, T = 10, B = 20;
-  const vals = pts.map(t => testScore(t).frac * 100);
-  const lo = Math.max(0, Math.floor(Math.min(...vals, TARGET_PCT * 100) / 10) * 10 - 10), hi = 100;
-  const x = i => L + (i / (pts.length - 1)) * (W - L - R);
-  const y = v => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
-  const grid = [lo, (lo + hi) / 2, hi].map(v => `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${Math.round(v)}</text>`).join('');
-  const tgt = TARGET_PCT * 100;
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Test scores over time">
-    ${grid}<line class="target" x1="${L}" x2="${W - R}" y1="${y(tgt)}" y2="${y(tgt)}"/>
-    <polyline class="actual" points="${vals.map((v, i) => `${x(i)},${y(v)}`).join(' ')}"/>
-    ${vals.map((v, i) => `<circle class="pt${v >= tgt ? ' hit' : ''}" cx="${x(i)}" cy="${y(v)}" r="3.5"/>`).join('')}
-  </svg>
-  <div class="legend"><span><i></i>Score, % of max</span><span><i class="target"></i>Rank &lt;1,500 zone (~${pct(TARGET_PCT)})</span></div>`;
+  return `<div class="cx tall" data-chart="tests" data-target="${ZONE_ACC * 100}" data-pts='${h(JSON.stringify(pts))}'><div class="cx-pill"></div><canvas></canvas></div>
+  <div class="legend"><span><i></i>Accuracy, % right of attempted · drag to scrub</span><span><i class="target"></i>${pct(ZONE_ACC)} right ≈ the ~${pct(TARGET_PCT)} zone if you attempt every question</span></div>`;
 }
 
 // Where the marks go, how guessing pays, and timing, from the tests that have the data.
