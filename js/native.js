@@ -21,8 +21,15 @@ const toMin = s => { const [a, b] = String(s || '').split(':').map(Number); retu
 
 export function nativeSnap() {
   const g = digestOf(), t = today(), f = S.focus, now = new Date(), nowM = now.getHours() * 60 + now.getMinutes();
-  const blocks = (g.flow?.[t] || []).map(b => ({ id: b.id, n: b.t, from: b.from, m: b.m, got: b.got }));
-  const next = blocks.find(b => toMin(b.from) + b.m > nowM && b.got < b.m) || null;
+  const openLec = (g.items || []).find(x => (x.kind === 'new' || x.kind === 'rev') && !x.done);
+  const isLecWrap = b => openLec && (b.kind === 'lectures' || String(b.t || '').startsWith('New lectures'));
+  const flow = g.flow?.[t] || [];
+  const rawNext = flow.find(b => toMin(b.from) + b.m > nowM && b.got < b.m) || null;
+  const mapBlk = b => isLecWrap(b)
+    ? { id: b.id, n: openLec.t, from: openLec.at || b.from, m: openLec.m || b.m, got: b.got }
+    : { id: b.id, n: b.t, from: b.from, m: b.m, got: b.got };
+  const blocks = flow.map(mapBlk);
+  const next = rawNext ? mapBlk(rawNext) : null;
   const focus = f && f.startedAt != null && !f.ask ? { kind: f.kind, n: KIND[f.kind] || 'Focus', run: f.running ? 1 : 0,
     // While it runs: the moment it would have started with no pauses. Paused: the time so far.
     a: f.running ? f.startedAt - (f.elapsed || 0) * 1000 : 0, el: Math.round(f.elapsed || 0), goal: +f.goal || 0, subj: f.subj || '' } : null;
